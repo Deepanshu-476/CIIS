@@ -21,10 +21,63 @@ import {
   FiPaperclip,
   FiTrash2,
   FiEye,
-  FiImage
+  FiImage,
+  FiChevronDown,
+  FiClock
 } from "react-icons/fi";
 import axios from "../../utils/axiosConfig";
 import "../Css/EmployeeProject.css";
+import "../Css/EmployeeProjectV2.css";
+import {
+  getProjectHealth,
+  getDaysSince,
+  formatShortDate,
+  formatTaskDue,
+  getInitials,
+  getAvatarColor,
+} from "../../utils/projectTaskStatus";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const HEALTH_FILTERS = [
+  { key: "all", label: "All" },
+  { key: "overdue", label: "Overdue" },
+  { key: "at-risk", label: "At risk" },
+  { key: "on-track", label: "On track" },
+  { key: "finished", label: "Finished" },
+];
+
+// Done / open / late numbers for one project. The server sends them; older responses fall back to counts.
+const withProjectNumbers = (project, now = new Date()) => {
+  const total = getProjectTaskTotalStatic(project);
+  const done =
+    typeof project?.completedTaskCount === "number"
+      ? project.completedTaskCount
+      : Array.isArray(project?.tasks)
+      ? project.tasks.filter((t) => String(t?.status || "").trim().toLowerCase() === "completed").length
+      : 0;
+  const open = typeof project?.openTaskCount === "number" ? project.openTaskCount : Math.max(0, total - done);
+  const late = typeof project?.overdueTaskCount === "number" ? project.overdueTaskCount : 0;
+  return {
+    ...project,
+    _total: total,
+    _done: done,
+    _open: open,
+    _late: late,
+    _pct: total ? Math.round((done / total) * 100) : 0,
+    _health: getProjectHealth(
+      { status: project?.status, endDate: project?.endDate, totalTasks: total, openTasks: open, lateTasks: late },
+      now
+    ),
+  };
+};
+
+function getProjectTaskTotalStatic(project) {
+  if (typeof project?.taskCount === "number") return project.taskCount;
+  if (typeof project?.totalTasks === "number") return project.totalTasks;
+  if (Array.isArray(project?.tasks)) return project.tasks.length;
+  return 0;
+}
 import ProjectBulkImportModal from "../components/ProjectBulkImportModal";
 
 const getMinDateTimeLocal = () => {
@@ -102,61 +155,6 @@ const getProjectCompanyCode = (project) =>
       ""
   ).trim();
 
-const formatProjectDate = (value, fallback = "Not set") => {
-  if (!value) return fallback;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return fallback;
-  return parsed.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric"
-  });
-};
-
-const getProjectTaskTotal = (project) => {
-  if (typeof project?.taskCount === "number") return project.taskCount;
-  if (typeof project?.totalTasks === "number") return project.totalTasks;
-  if (Array.isArray(project?.tasks)) return project.tasks.length;
-  return 0;
-};
-
-const getProjectProgressPercent = (project) => {
-  if (!project) return 0;
-  const total = getProjectTaskTotal(project);
-  if (!total) return 0;
-
-  const explicitPct = Number(
-    project.taskProgress ?? project.progressPercentage ?? project.progress ?? NaN
-  );
-  if (!Number.isNaN(explicitPct) && explicitPct > 0) {
-    return Math.max(0, Math.min(100, Math.round(explicitPct)));
-  }
-
-  const completed =
-    typeof project.completedTaskCount === "number"
-      ? project.completedTaskCount
-      : typeof project.completedTasks === "number"
-        ? project.completedTasks
-        : Array.isArray(project.tasks)
-          ? project.tasks.filter(
-              (t) => String(t?.status || "").trim().toLowerCase() === "completed"
-            ).length
-          : 0;
-
-  return Math.max(0, Math.min(100, Math.round((completed / total) * 100)));
-};
-
-const getEffectiveProjectStatus = (project) => {
-  if (!project) return "Active";
-  const raw = String(project.status || "").trim();
-  const lower = raw.toLowerCase();
-  if (["completed", "done", "finished"].includes(lower)) return "Completed";
-  if (getProjectTaskTotal(project) > 0 && getProjectProgressPercent(project) >= 100) {
-    return "Completed";
-  }
-  return raw || "Active";
-};
-
 const Icons = {
   Folder: () => <FiFolder className="EmployeeProject-icon" />,
   CalendarToday: () => <FiCalendar className="EmployeeProject-icon" />,
@@ -183,6 +181,8 @@ const EmployeeProject = () => {
   const [loading, setLoading] = useState(true);
   const [projectSearchTerm, setProjectSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [projectView, setProjectView] = useState("list");
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [snackbar, setSnackbar] = useState({
     open: false,
     message: "",
@@ -399,99 +399,140 @@ const EmployeeProject = () => {
     }
   };
 
-  const getPriorityColor = (priority) => {
-    switch (priority?.toLowerCase()) {
-      case "high":
-        return "#EF5350";
-      case "medium":
-        return "#FFA726";
-      case "low":
-        return "#66BB6A";
-      default:
-        return "#9E9E9E";
-    }
-  };
-
-  const getStatusColor = (status) => {
-    switch (String(status || "").trim().toLowerCase()) {
-      case "completed":
-        return "#66BB6A";
-      case "in progress":
-      case "active":
-        return "#29B6F6";
-      case "pending":
-        return "#FFA726";
-      case "overdue":
-        return "#D32F2F";
-      case "cancelled":
-        return "#EF5350";
-      case "on hold":
-        return "#AB47BC";
-      default:
-        return "#9E9E9E";
-    }
-  };
-
-  // Overall projects stats
-  const projectStats = useMemo(() => {
-    const total = projects.length;
-    const active = projects.filter((p) => {
-      const s = getEffectiveProjectStatus(p).toLowerCase();
-      return ["active", "in progress", "ongoing"].includes(s);
-    }).length;
-    const completed = projects.filter((p) => {
-      const s = getEffectiveProjectStatus(p).toLowerCase();
-      return ["completed", "done", "finished"].includes(s);
-    }).length;
-    const highPriority = projects.filter(
-      (p) => String(p.priority || "").toLowerCase() === "high"
-    ).length;
-    const totalTasks = projects.reduce(
-      (acc, p) => acc + getProjectTaskTotal(p),
-      0
-    );
-
-    return { total, active, completed, highPriority, totalTasks };
+  const enrichedProjects = useMemo(() => {
+    const now = new Date();
+    return projects.map((project) => withProjectNumbers(project, now));
   }, [projects]);
 
-  // Filtering projects
-  const filteredProjects = useMemo(() => {
-    let result = projects;
+  const projectStats = useMemo(() => {
+    const year = new Date().getFullYear();
+    const active = enrichedProjects.filter((p) => !["finished", "cancelled"].includes(p._health.key));
+    const pastEnd = enrichedProjects.filter((p) => p._health.key === "overdue");
+    const mostLate = [...enrichedProjects].sort((a, b) => b._late - a._late)[0];
+    return {
+      active: active.length,
+      finishedThisYear: enrichedProjects.filter(
+        (p) => p._health.key === "finished" && new Date(p.updatedAt || p.endDate || 0).getFullYear() === year
+      ).length,
+      tasksLeft: enrichedProjects.reduce((sum, p) => sum + p._open, 0),
+      lateTasks: enrichedProjects.reduce((sum, p) => sum + p._late, 0),
+      mostLate: mostLate && mostLate._late > 0 ? mostLate : null,
+      pastEnd: pastEnd.length,
+      pastEndOpen: pastEnd.reduce((sum, p) => sum + p._open, 0),
+    };
+  }, [enrichedProjects]);
 
-    if (statusFilter !== "all") {
-      result = result.filter((p) => {
-        const s = getEffectiveProjectStatus(p).toLowerCase();
-        if (statusFilter === "active")
-          return ["active", "in progress", "ongoing"].includes(s);
-        if (statusFilter === "completed")
-          return ["completed", "done", "finished"].includes(s);
-        if (statusFilter === "high priority")
-          return String(p.priority || "").toLowerCase() === "high";
-        return s === statusFilter;
-      });
-    }
+  const healthCounts = useMemo(() => {
+    const counts = { all: enrichedProjects.length };
+    enrichedProjects.forEach((p) => {
+      counts[p._health.key] = (counts[p._health.key] || 0) + 1;
+    });
+    return counts;
+  }, [enrichedProjects]);
+
+  const filteredProjects = useMemo(() => {
+    let result = enrichedProjects;
+    if (statusFilter !== "all") result = result.filter((p) => p._health.key === statusFilter);
 
     const q = projectSearchTerm.trim().toLowerCase();
     if (q) {
-      result = result.filter((project) => {
-        const searchableText = [
-          project.projectName,
-          project.title,
-          project.name,
-          project.description,
-          getEffectiveProjectStatus(project),
-          project.priority,
-        ]
+      result = result.filter((project) =>
+        [project.projectName, project.title, project.name, project.description, project._health.label, project.priority]
           .filter(Boolean)
           .join(" ")
-          .toLowerCase();
-
-        return searchableText.includes(q);
-      });
+          .toLowerCase()
+          .includes(q)
+      );
     }
 
     return result;
-  }, [projects, statusFilter, projectSearchTerm]);
+  }, [enrichedProjects, statusFilter, projectSearchTerm]);
+
+  const timelineRange = useMemo(() => {
+    const now = Date.now();
+    const times = [now];
+    filteredProjects.forEach((p) => {
+      [p.startDate, p.endDate].forEach((value) => {
+        const time = value ? new Date(value).getTime() : NaN;
+        if (!Number.isNaN(time)) times.push(time);
+      });
+    });
+    const start = Math.min(...times) - 3 * DAY_MS;
+    const end = Math.max(...times) + 3 * DAY_MS;
+    return { start, end, todayPct: ((now - start) / Math.max(1, end - start)) * 100 };
+  }, [filteredProjects]);
+
+  const getTimelineBar = (p) => {
+    const startTime = p.startDate ? new Date(p.startDate).getTime() : NaN;
+    const endTime = p.endDate ? new Date(p.endDate).getTime() : NaN;
+    if (Number.isNaN(startTime) && Number.isNaN(endTime)) return null;
+    const from = Number.isNaN(startTime) ? endTime - 7 * DAY_MS : startTime;
+    const to = Number.isNaN(endTime) ? Date.now() : endTime;
+    const span = Math.max(1, timelineRange.end - timelineRange.start);
+    const left = ((from - timelineRange.start) / span) * 100;
+    return { left, width: Math.max(1.5, ((to - from) / span) * 100) };
+  };
+
+  const renderProgress = (p) => {
+    if (!p._total) return <span className="epv-muted">No tasks yet</span>;
+    const openNotLate = Math.max(0, p._open - p._late);
+    return (
+      <span className="epv-progress">
+        <span className="epv-progress-head">
+          <strong>{p._pct}% done</strong>
+          <span>
+            {p._open} left
+            {p._late > 0 && <b className="epv-red"> · {p._late} overdue</b>}
+          </span>
+        </span>
+        <span className="epv-bar" aria-label={`${p._pct}% done, ${p._open} left`}>
+          <i className="epv-bar-done" style={{ width: `${(p._done / p._total) * 100}%` }} />
+          <i className="epv-bar-open" style={{ width: `${(openNotLate / p._total) * 100}%` }} />
+          <i className="epv-bar-late" style={{ width: `${(p._late / p._total) * 100}%` }} />
+        </span>
+      </span>
+    );
+  };
+
+  const renderDeadline = (p) => {
+    if (!p.endDate) return <span className="epv-muted">No end date</span>;
+    if (p._health.key === "overdue") {
+      const days = getDaysSince(p.endDate);
+      return (
+        <span className="epv-deadline epv-red">
+          Ended {formatShortDate(p.endDate)} · {days} day{days === 1 ? "" : "s"} ago
+        </span>
+      );
+    }
+    if (p._health.key === "finished") {
+      return <span className="epv-deadline epv-muted">Ended {formatShortDate(p.endDate, { withYear: true })}</span>;
+    }
+    const daysLeft = Math.max(0, Math.ceil((new Date(p.endDate).getTime() - Date.now()) / DAY_MS));
+    return (
+      <span className={`epv-deadline ${p._health.key === "at-risk" ? "epv-amber" : ""}`}>
+        Due {formatShortDate(p.endDate)} · {daysLeft === 0 ? "today" : `in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`}
+      </span>
+    );
+  };
+
+  const renderTeam = (p) => {
+    const people = (Array.isArray(p.users) ? p.users : []).filter((user) => user && typeof user === "object" && user.name);
+    if (!people.length) {
+      const count = p.userCount ?? (Array.isArray(p.users) ? p.users.length : 0);
+      return <span className="epv-muted">{count} {count === 1 ? "person" : "people"}</span>;
+    }
+    const shown = people.slice(0, 4);
+    return (
+      <span className="epv-team" title={people.map((user) => user.name).join(", ")}>
+        {shown.map((user) => (
+          <span key={user._id || user.id || user.name} className="epv-face" style={{ background: getAvatarColor(user.name) }}>
+            {getInitials(user.name)}
+          </span>
+        ))}
+        {people.length > shown.length && <span className="epv-face epv-face-more">+{people.length - shown.length}</span>}
+      </span>
+    );
+  };
 
   // Navigate to separate Project Details / Tasks page
   const handleProjectClick = (project) => {
@@ -617,7 +658,7 @@ const EmployeeProject = () => {
   );
 
   return (
-    <div className="EmployeeProject-container">
+    <div className="EmployeeProject-container epv-page">
       {snackbar.open && (
         <div className="EmployeeProject-snackbar">
           <div
@@ -639,321 +680,249 @@ const EmployeeProject = () => {
       )}
 
       {/* Page Header */}
-      <div className="EmployeeProject-header">
-        <div className="EmployeeProject-header-content">
-          <div className="EmployeeProject-header-text">
-            <h1 className="EmployeeProject-title">My Projects</h1>
-            <p className="EmployeeProject-subtitle">
-              Select a project to view its details, team members, and all tasks
-            </p>
-          </div>
-          <div className="EmployeeProject-header-actions">
+      <header className="epv-header">
+        <div>
+          <h1 className="epv-title">Projects</h1>
+          <p className="epv-subtitle">Every project, how much is left, and who is doing it.</p>
+        </div>
+        <div className="epv-header-actions">
+          <div className="epv-menu-wrap">
             <button
               type="button"
-              className="EmployeeProject-button EmployeeProject-button-outline"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "#ffffff",
-                borderColor: "#cbd5e1",
-                color: "#334155",
-                fontWeight: 600,
-                padding: "8px 16px",
-                borderRadius: "8px",
-                cursor: "pointer",
-              }}
-              onClick={() => handleOpenBulkImport()}
-              title="Bulk import tasks from Excel into a project"
+              className="epv-btn epv-btn-outline"
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              onClick={() => setMoreMenuOpen((value) => !value)}
             >
-              <Icons.UploadCloud /> Import Tasks (Excel)
+              More <FiChevronDown />
             </button>
-            <button
-              type="button"
-              className="EmployeeProject-button EmployeeProject-button-primary"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "linear-gradient(135deg, #1877f2 0%, #166fe5 100%)",
-                color: "#ffffff",
-                border: "none",
-                fontWeight: 600,
-                padding: "8px 18px",
-                borderRadius: "8px",
-                cursor: "pointer",
-                boxShadow: "0 4px 12px rgba(24, 119, 242, 0.25)",
-              }}
-              onClick={() => handleOpenCreateTask()}
-              title="Create a new task in a project"
-            >
-              <Icons.Add /> Create Task
-            </button>
-          </div>
-        </div>
-
-        {/* Project Overview Stats */}
-        <div className="EmployeeProject-stats-grid">
-          <div className="EmployeeProject-stat-item">
-            <StatCard
-              icon={<Icons.Dashboard />}
-              value={loading && projects.length === 0 ? "..." : projectStats.total}
-              label="Total Projects"
-              color="#667eea"
-              subtext="Assigned to you"
-              active={statusFilter === "all"}
-              onClick={() => setStatusFilter("all")}
-            />
-          </div>
-          <div className="EmployeeProject-stat-item">
-            <StatCard
-              icon={<Icons.Update />}
-              value={loading && projects.length === 0 ? "..." : projectStats.active}
-              label="Active / In Progress"
-              color="#29B6F6"
-              subtext="Ongoing projects"
-              active={statusFilter === "active"}
-              onClick={() =>
-                setStatusFilter(statusFilter === "active" ? "all" : "active")
-              }
-            />
-          </div>
-          <div className="EmployeeProject-stat-item">
-            <StatCard
-              icon={<Icons.CheckCircle />}
-              value={loading && projects.length === 0 ? "..." : projectStats.completed}
-              label="Completed"
-              color="#66BB6A"
-              subtext="Finished projects"
-              active={statusFilter === "completed"}
-              onClick={() =>
-                setStatusFilter(
-                  statusFilter === "completed" ? "all" : "completed"
-                )
-              }
-            />
-          </div>
-          <div className="EmployeeProject-stat-item">
-            <StatCard
-              icon={<Icons.PriorityHigh />}
-              value={loading && projects.length === 0 ? "..." : projectStats.highPriority}
-              label="High Priority"
-              color="#EF5350"
-              subtext="Urgent projects"
-              active={statusFilter === "high priority"}
-              onClick={() =>
-                setStatusFilter(
-                  statusFilter === "high priority" ? "all" : "high priority"
-                )
-              }
-            />
-          </div>
-        </div>
-
-        {/* Search Row */}
-        <div className="EmployeeProject-search-row" style={{ marginTop: "1.5rem" }}>
-          <div className="EmployeeProject-search-box">
-            <Icons.Search />
-            <input
-              type="search"
-              className="EmployeeProject-search-input"
-              value={projectSearchTerm}
-              onChange={(e) => setProjectSearchTerm(e.target.value)}
-              placeholder="Search by project name or description..."
-              aria-label="Search projects by name or title"
-            />
-            {projectSearchTerm && (
-              <button
-                type="button"
-                className="EmployeeProject-search-clear"
-                onClick={() => setProjectSearchTerm("")}
-                title="Clear search"
-                aria-label="Clear project search"
-              >
-                <Icons.Close />
-              </button>
+            {moreMenuOpen && (
+              <>
+                <div className="epv-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
+                <div className="epv-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleOpenCreateTask(); }}>
+                    <FiPlus /> Create a task
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleOpenBulkImport(); }}>
+                    <FiUploadCloud /> Import tasks (Excel)
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); loadProjects(); }}>
+                    <FiRefreshCw /> Refresh
+                  </button>
+                </div>
+              </>
             )}
           </div>
-          <span className="EmployeeProject-search-count">
-            {filteredProjects.length} of {projects.length} projects
-            {statusFilter !== "all" ? ` (${statusFilter})` : ""}
+          <button type="button" className="epv-btn epv-btn-primary" onClick={() => navigate("/ciisUser/adminproject")}>
+            <FiPlus /> New project
+          </button>
+        </div>
+      </header>
+
+      {/* Owner numbers */}
+      <div className="epv-stats">
+        <div className="epv-stat">
+          <span className="epv-stat-label epv-c-brand">Active projects</span>
+          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.active}</strong>
+          <span className="epv-stat-sub">{projectStats.finishedThisYear} finished this year</span>
+        </div>
+        <div className="epv-stat">
+          <span className="epv-stat-label epv-c-amber">Tasks left</span>
+          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.tasksLeft}</strong>
+          <span className="epv-stat-sub">across all projects</span>
+        </div>
+        <div className="epv-stat">
+          <span className="epv-stat-label epv-c-red">Overdue tasks</span>
+          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.lateTasks}</strong>
+          <span className="epv-stat-sub">
+            {projectStats.mostLate
+              ? `${projectStats.mostLate._late} in ${projectStats.mostLate.projectName}`
+              : "none late"}
           </span>
+        </div>
+        <div className="epv-stat">
+          <span className="epv-stat-label epv-c-red">Past end date</span>
+          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.pastEnd}</strong>
+          <span className="epv-stat-sub">{projectStats.pastEnd ? "decide: extend or close" : "all on schedule"}</span>
         </div>
       </div>
 
-      {/* Loading state */}
+      {projectStats.pastEnd > 0 && (
+        <div className="epv-alert" role="status">
+          <FiClock className="epv-alert-icon" />
+          <div className="epv-alert-text">
+            <strong>
+              {projectStats.pastEnd === projectStats.active && projectStats.active > 1
+                ? `All ${projectStats.pastEnd} projects have passed their end date`
+                : `${projectStats.pastEnd} project${projectStats.pastEnd === 1 ? " has" : "s have"} passed the end date`}
+            </strong>
+            <span>
+              {projectStats.pastEndOpen} task{projectStats.pastEndOpen === 1 ? " is" : "s are"} still open. For each project choose:
+              extend the date, or finish the last tasks and close it.
+            </span>
+          </div>
+          <button type="button" className="epv-btn epv-btn-primary" onClick={() => setStatusFilter("overdue")}>
+            Review {projectStats.pastEnd} project{projectStats.pastEnd === 1 ? "" : "s"}
+          </button>
+        </div>
+      )}
+
+      {/* Filters + view */}
+      <div className="epv-toolbar">
+        <div className="epv-pills" role="tablist" aria-label="Filter projects">
+          {HEALTH_FILTERS.map((filter) => (
+            <button
+              type="button"
+              role="tab"
+              key={filter.key}
+              aria-selected={statusFilter === filter.key}
+              className={`epv-pill ${statusFilter === filter.key ? "is-active" : ""}`}
+              onClick={() => setStatusFilter(filter.key)}
+            >
+              {filter.label} {healthCounts[filter.key] || 0}
+            </button>
+          ))}
+        </div>
+        <div className="epv-pills" role="tablist" aria-label="View">
+          {[
+            { key: "list", label: "List" },
+            { key: "cards", label: "Cards" },
+            { key: "timeline", label: "Timeline" },
+          ].map((view) => (
+            <button
+              type="button"
+              role="tab"
+              key={view.key}
+              aria-selected={projectView === view.key}
+              className={`epv-pill ${projectView === view.key ? "is-active" : ""}`}
+              onClick={() => setProjectView(view.key)}
+            >
+              {view.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Loading / empty / content */}
       {loading && projects.length === 0 ? (
         <ProjectLoader />
       ) : projects.length === 0 ? (
-        <div className="EmployeeProject-no-projects">
-          <div className="EmployeeProject-no-projects-content">
-            <div className="EmployeeProject-no-projects-icon">
-              <Icons.NoProjects />
-            </div>
-            <h2 className="EmployeeProject-no-projects-title">
-              No Projects Found
-            </h2>
-            <p className="EmployeeProject-no-projects-message">
-              You haven't been assigned to any projects yet.
-            </p>
-            <p className="EmployeeProject-no-projects-submessage">
-              Once you're assigned to a project, it will appear here.
-            </p>
-          </div>
+        <div className="epv-empty">
+          <FiInbox />
+          <h2>No projects yet</h2>
+          <p>Once you are added to a project, it will appear here.</p>
         </div>
       ) : filteredProjects.length === 0 ? (
-        <div className="EmployeeProject-no-projects">
-          <div className="EmployeeProject-no-projects-content">
-            <div className="EmployeeProject-no-projects-icon">
-              <Icons.Search />
-            </div>
-            <h2 className="EmployeeProject-no-projects-title">
-              No Matching Projects
-            </h2>
-            <p className="EmployeeProject-no-projects-message">
-              No projects match your current filters.
-            </p>
-            <p className="EmployeeProject-no-projects-submessage">
-              Try adjusting your search term or status filter.
-            </p>
+        <div className="epv-empty">
+          <FiSearch />
+          <h2>No matching projects</h2>
+          <p>Try another filter or search.</p>
+          <button type="button" className="epv-btn epv-btn-outline" onClick={() => { setStatusFilter("all"); setProjectSearchTerm(""); }}>
+            Show all projects
+          </button>
+        </div>
+      ) : projectView === "list" ? (
+        <div className="epv-table" role="table">
+          <div className="epv-tr epv-th" role="row">
+            <span role="columnheader">Project</span>
+            <span role="columnheader">Progress – what is left</span>
+            <span role="columnheader">Deadline</span>
+            <span role="columnheader">Team</span>
+            <span role="columnheader" className="epv-right">Status</span>
           </div>
+          {filteredProjects.map((p) => (
+            <div className="epv-tr" role="row" key={p._id} onClick={() => handleProjectClick(p)}>
+              <span className="epv-project" role="cell">
+                <span className="epv-mark" style={{ background: getAvatarColor(p.projectName) }}>
+                  {getInitials(p.projectName)}
+                </span>
+                <span className="epv-project-text">
+                  <strong>{p.projectName}</strong>
+                  {p.description && p.description.trim() !== p.projectName && <small>{p.description}</small>}
+                </span>
+              </span>
+              <span role="cell">{renderProgress(p)}</span>
+              <span role="cell">{renderDeadline(p)}</span>
+              <span role="cell">{renderTeam(p)}</span>
+              <span role="cell" className="epv-status-cell">
+                <span className={`epv-health epv-health-${p._health.key}`}>{p._health.label}</span>
+                <button
+                  type="button"
+                  className="epv-btn epv-btn-outline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleProjectClick(p);
+                  }}
+                >
+                  Open
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : projectView === "cards" ? (
+        <div className="epv-cards">
+          {filteredProjects.map((p) => (
+            <button type="button" className="epv-card" key={p._id} onClick={() => handleProjectClick(p)}>
+              <span className="epv-card-top">
+                <span className="epv-mark" style={{ background: getAvatarColor(p.projectName) }}>
+                  {getInitials(p.projectName)}
+                </span>
+                <span className="epv-project-text">
+                  <strong>{p.projectName}</strong>
+                  {p.description && p.description.trim() !== p.projectName && <small>{p.description}</small>}
+                </span>
+                <span className={`epv-health epv-health-${p._health.key}`}>{p._health.label}</span>
+              </span>
+              {renderProgress(p)}
+              <span className="epv-card-foot">
+                {renderDeadline(p)}
+                {renderTeam(p)}
+              </span>
+              {p.nextDueDate && p._open > 0 && (
+                <span className="epv-next">Next task due {formatTaskDue(p.nextDueDate)}</span>
+              )}
+            </button>
+          ))}
         </div>
       ) : (
-        /* Projects Grid - Clicking any card navigates to separate project details/tasks page */
-        <div className="EmployeeProject-grid">
+        <div className="epv-timeline">
+          <div className="epv-timeline-scale">
+            <span>{formatShortDate(timelineRange.start, { withYear: true })}</span>
+            <span>Today</span>
+            <span>{formatShortDate(timelineRange.end, { withYear: true })}</span>
+          </div>
           {filteredProjects.map((p) => {
-            const effectiveStatus = getEffectiveProjectStatus(p);
+            const bar = getTimelineBar(p);
             return (
-              <div className="EmployeeProject-grid-item" key={p._id}>
-                <div
-                  className="EmployeeProject-card"
-                  onClick={() => handleProjectClick(p)}
-                  style={{ cursor: "pointer" }}
-                  title="Click to view project details and all tasks"
-                >
-                  <div className="EmployeeProject-card-highlight" />
-
-                  <div className="EmployeeProject-card-content">
-                    <div className="EmployeeProject-card-header">
-                      <div className="EmployeeProject-card-title-section">
-                        <div className="EmployeeProject-card-title-row">
-                          <Icons.Folder />
-                          <h3 className="EmployeeProject-card-title">
-                            {p.projectName}
-                          </h3>
-                        </div>
-                        <Chip
-                          label={effectiveStatus}
-                          color={getStatusColor(effectiveStatus)}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="EmployeeProject-chip-container">
-                      <Chip
-                        label={`Priority: ${p.priority || "Medium"}`}
-                        color={getPriorityColor(p.priority)}
-                      />
-                      <Chip
-                        icon={<Icons.Group />}
-                        label={`${p.userCount ?? p.users?.length ?? 0} members`}
-                        variant="outlined"
-                      />
-                      <Chip
-                        icon={<Icons.Task />}
-                        label={`${getProjectTaskTotal(p)} tasks`}
-                        variant="outlined"
-                      />
-                    </div>
-
-                    {p.description && (
-                      <p className="EmployeeProject-card-description">
-                        {p.description.length > 120
-                          ? `${p.description.substring(0, 120)}...`
-                          : p.description}
-                      </p>
-                    )}
-
-                    <div className="EmployeeProject-card-footer">
-                      <div className="EmployeeProject-card-date" title="Project timeline">
-                        <Icons.CalendarToday />
-                        <span>
-                          {p.startDate
-                            ? `Start: ${formatProjectDate(p.startDate)}`
-                            : "Start: Not set"}
-                          {p.endDate ? ` • Due: ${formatProjectDate(p.endDate)}` : ""}
-                        </span>
-                      </div>
-                      <div className="EmployeeProject-card-footer-actions">
-                        <button
-                          type="button"
-                          className="EmployeeProject-button EmployeeProject-button-sm EmployeeProject-button-primary"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            fontWeight: 600,
-                            whiteSpace: "nowrap",
-                            height: "32px",
-                            minHeight: "32px",
-                            padding: "0 12px",
-                            fontSize: "11.5px",
-                            borderRadius: "6px",
-                            lineHeight: 1
-                          }}
-                          title="Create a task in this project"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenCreateTask(p);
-                          }}
-                        >
-                          <Icons.Add /> Create Task
-                        </button>
-                        <button
-                          type="button"
-                          className="EmployeeProject-button EmployeeProject-button-sm EmployeeProject-button-primary"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            fontWeight: 600,
-                            whiteSpace: "nowrap",
-                            height: "32px",
-                            minHeight: "32px",
-                            padding: "0 12px",
-                            fontSize: "11.5px",
-                            borderRadius: "6px",
-                            lineHeight: 1
-                          }}
-                          title="Open project details and tasks"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleProjectClick(p);
-                          }}
-                        >
-                          View Tasks
-                          <Icons.ArrowForward />
-                        </button>
-                      </div>
-                    </div>
-
-                    {(p.pdfFile?.path ||
-                      p.pdfFile?.filename ||
-                      p.pdfFile?.url) && (
-                      <div className="EmployeeProject-card-pdf" title="Project PDF attached">
-                        <div className="EmployeeProject-pdf-info">
-                          <Icons.PictureAsPdf />
-                          <span className="EmployeeProject-pdf-text">
-                            Document attached
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <button type="button" className="epv-timeline-row" key={p._id} onClick={() => handleProjectClick(p)}>
+                <span className="epv-timeline-name">
+                  <strong>{p.projectName}</strong>
+                  <small>{p._open} left{p._late ? ` · ${p._late} late` : ""}</small>
+                </span>
+                <span className="epv-timeline-track">
+                  <span className="epv-timeline-today" style={{ left: `${timelineRange.todayPct}%` }} />
+                  {bar ? (
+                    <span
+                      className={`epv-timeline-bar epv-health-${p._health.key}`}
+                      style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
+                      title={`${formatShortDate(p.startDate, { withYear: true })} – ${formatShortDate(p.endDate, { withYear: true })}`}
+                    />
+                  ) : (
+                    <span className="epv-timeline-nodates">No dates set</span>
+                  )}
+                </span>
+              </button>
             );
           })}
+        </div>
+      )}
+
+      {projectView !== "timeline" && filteredProjects.length > 0 && (
+        <div className="epv-legend">
+          <span><i className="epv-sw epv-sw-done" /> Done</span>
+          <span><i className="epv-sw epv-sw-open" /> Open</span>
+          <span><i className="epv-sw epv-sw-late" /> Overdue</span>
         </div>
       )}
 
@@ -1125,7 +1094,7 @@ const EmployeeProject = () => {
                 {/* Assign to Users */}
                 <div className="EmployeeProject-form-group" style={{ marginTop: "14px" }}>
                   <label style={{ display: "block", fontWeight: 600, marginBottom: "6px", fontSize: "13px", color: "#1e293b" }}>
-                    Assign To
+                    Assign to (one person)
                   </label>
                   <div
                     style={{
@@ -1142,7 +1111,7 @@ const EmployeeProject = () => {
                   >
                     {assignableUsers.map((u) => {
                       const uId = u._id || u.id;
-                      const isSelected = taskForm.assignedUsers.includes(uId);
+                      const isSelected = taskForm.assignedUsers[0] === uId;
                       return (
                         <label
                           key={uId}
@@ -1159,18 +1128,12 @@ const EmployeeProject = () => {
                           }}
                         >
                           <input
-                            type="checkbox"
+                            type="radio"
+                            name="ep-task-owner"
                             checked={isSelected}
-                            onChange={() => {
-                              setTaskForm((prev) => {
-                                const exists = prev.assignedUsers.includes(uId);
-                                return {
-                                  ...prev,
-                                  assignedUsers: exists
-                                    ? prev.assignedUsers.filter((id) => id !== uId)
-                                    : [...prev.assignedUsers, uId],
-                                };
-                              });
+                            onChange={() => setTaskForm((prev) => ({ ...prev, assignedUsers: [uId] }))}
+                            onClick={() => {
+                              if (isSelected) setTaskForm((prev) => ({ ...prev, assignedUsers: [] }));
                             }}
                           />
                           <span

@@ -467,6 +467,7 @@ export default function MyAiChatView({ onBack, onClose }) {
     loadChatSession,
     deleteChatSession,
     startNewChat,
+    refreshChatSessions,
     isAiDisabled,
     aiBlockCode,
     tokenUsage,
@@ -492,7 +493,7 @@ export default function MyAiChatView({ onBack, onClose }) {
     result?.field === 'team' ||
     result?.field === 'projectManager' ||
     result?.field === 'members' ||
-    chips.some((c) => c.action?.type === 'add_member' || c.action?.type === 'add_client_service') ||
+    chips.some((c) => c.action?.type === 'add_member' || c.action?.type === 'remove_member' || c.action?.type === 'add_client_service') ||
     chips.some((c) => c.label === 'Done' || c.label === 'Ho gaya' || c.action?.type === 'finish_members' || c.action?.type === 'finish_client_services')
   );
 
@@ -511,7 +512,12 @@ export default function MyAiChatView({ onBack, onClose }) {
     }
 
     const isHoGaya = c.label?.includes('Done') || c.label?.includes('Ho gaya') || c.action?.type === 'finish_members' || c.action?.type === 'finish_client_services';
-    const isControlChip = c.label === 'Cancel' || c.label === 'Abhi nahi' || c.label === 'Sirf main' || c.label === 'Aur dikhao' || c.action?.type === 'cancel' || c.action?.type === 'cancel_bulk_tasks' || c.action?.type === 'show_more_members';
+    const isShowMoreMembers = c.label === 'Aur dikhao' || c.action?.type === 'show_more_members';
+    if (isShowMoreMembers) {
+      handleChip(c);
+      return;
+    }
+    const isControlChip = c.label === 'Cancel' || c.label === 'Abhi nahi' || c.label === 'Sirf main' || c.action?.type === 'cancel' || c.action?.type === 'cancel_bulk_tasks' || c.action?.type === 'set_only_self';
 
     if (isControlChip) {
       setSelectedMultiChips([]);
@@ -760,7 +766,11 @@ export default function MyAiChatView({ onBack, onClose }) {
           <button
             type="button"
             className={`my-ai-icon-btn ${showHistory ? 'active' : ''}`}
-            onClick={() => setShowHistory((prev) => !prev)}
+            onClick={() => setShowHistory((prev) => {
+              const next = !prev;
+              if (next) refreshChatSessions?.();
+              return next;
+            })}
             title="Chat History"
             aria-label="Chat History"
           >

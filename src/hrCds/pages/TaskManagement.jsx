@@ -5667,6 +5667,7 @@ const UserCreateTask = () => {
         recurringPattern: 'none',
         repeatDays: [],
         nextRecurringDate: null,
+        recurrenceEndDate: null,
         recurrenceStoppedAt: stoppedTask.recurrenceStoppedAt || timestamp,
       });
 

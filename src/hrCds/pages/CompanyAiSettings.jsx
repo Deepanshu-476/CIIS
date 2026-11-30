@@ -27,7 +27,9 @@ import {
   Filter,
   Check,
   X,
+  Link2,
 } from 'lucide-react';
+import McpConnectSection from '../../components/McpConnectSection';
 import './CompanyAiSettings.css';
 
 export default function CompanyAiSettings() {
@@ -563,6 +565,13 @@ export default function CompanyAiSettings() {
           }}
         >
           <History size={16} /> Token Usage & History
+        </button>
+        <button
+          type="button"
+          className={`company-ai-tab-btn ${activeTab === 'mcp' ? 'active' : ''}`}
+          onClick={() => setActiveTab('mcp')}
+        >
+          <Link2 size={16} /> ChatGPT &amp; MCP Connect
         </button>
       </div>
 
@@ -1381,6 +1390,11 @@ export default function CompanyAiSettings() {
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 4: ChatGPT & External MCP OAuth Connect */}
+      {activeTab === 'mcp' && (
+        <McpConnectSection />
       )}
     </div>
   );

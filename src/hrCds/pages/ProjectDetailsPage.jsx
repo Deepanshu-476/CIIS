@@ -9,7 +9,19 @@ import "../Css/ProjectDetailsPage.css";
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings, normalizeReminderSettings } from '../components/TaskReminderControl';
 import ProjectBulkImportModal from '../components/ProjectBulkImportModal';
 import { downloadBackendReport, exportToPdf } from '../../utils/exportUtils';
-import { FiUploadCloud } from "react-icons/fi";
+import {
+  FiUploadCloud, FiPlus, FiPaperclip, FiMessageSquare, FiCalendar, FiAlertTriangle, FiUser,
+  FiCheckCircle, FiClock, FiXCircle, FiRotateCcw, FiEdit2, FiTrash2, FiDownload, FiEye, FiFileText,
+  FiFile, FiX, FiCheckSquare, FiFolder, FiArrowLeft, FiArrowRight, FiUsers, FiImage, FiZap, FiBell,
+  FiSearch, FiInbox, FiGrid, FiTrendingUp, FiPause, FiPlay, FiLock, FiChevronDown, FiChevronLeft,
+  FiChevronRight, FiUserCheck, FiCheck,
+} from "react-icons/fi";
+import "../Css/ProjectDetailsV2.css";
+import {
+  TASK_FILTER_OPTIONS, getTaskStatusMeta, getStatusMetaByValue, getEffectiveTaskStatus, getTaskNextSteps,
+  getPendingExtensionRequest, isTaskLate, isTaskOpen, getDaysLate, getDaysSince, formatTaskDue, formatShortDate,
+  getProjectHealth, getInitials, getAvatarColor, canTickCheckpoints,
+} from "../../utils/projectTaskStatus";
 
 const SHOW_TASK_DOCUMENTS = false;
 
@@ -142,66 +154,79 @@ const getTaskDueDate = (task) => {
   return Number.isNaN(dueDate.getTime()) ? null : dueDate;
 };
 
-const isTaskOverdue = (task) => {
-  if (!task) return false;
-  const status = normalizeTaskStatus(task.status);
-  if (status === "overdue") return true;
-  if (["completed", "cancelled", "on hold"].includes(status)) return false;
-
-  const dueDate = getTaskDueDate(task);
-  return Boolean(dueDate && dueDate < new Date());
-};
+const isTaskOverdue = (task) => Boolean(task) && isTaskLate(task);
 
 const LIVE_UPLOAD_BASE = `${FALLBACK_API_URL}/uploads`;
 
+// Statuses a new task may start in. Other changes go through the step buttons.
 const TASK_STATUS_OPTIONS = [
-  { value: "pending", label: "Pending", color: "#FFA726" },
-  { value: "in progress", label: "In Progress", color: "#29B6F6" },
-  { value: "completed", label: "Completed", color: "#66BB6A" },
-  { value: "on hold", label: "On Hold", color: "#AB47BC" },
-  { value: "cancelled", label: "Cancelled", color: "#EF5350" },
+  { value: "pending", label: "To do", color: "#64748b" },
+  { value: "in progress", label: "Doing", color: "#2563eb" },
 ];
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const ACTION_ICONS = {
+  start: <FiPlay />,
+  resume: <FiPlay />,
+  pause: <FiPause />,
+  done: <FiCheck />,
+  "manager-done": <FiCheck />,
+  reopen: <FiRotateCcw />,
+  assign: <FiUserCheck />,
+  "ask-time": <FiClock />,
+  extend: <FiCalendar />,
+  delegate: <FiUsers />,
+};
+
+const toDateInputValue = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+};
+
 const Icons = {
-  Add: () => <span className="pdp-icon">➕</span>,
-  AttachFile: () => <span className="pdp-icon">📎</span>,
-  Comment: () => <span className="pdp-icon">💬</span>,
-  CalendarToday: () => <span className="pdp-icon">📅</span>,
-  PriorityHigh: () => <span className="pdp-icon">⚠️</span>,
-  Person: () => <span className="pdp-icon">👤</span>,
-  CheckCircle: () => <span className="pdp-icon">✅</span>,
-  Schedule: () => <span className="pdp-icon">⏰</span>,
-  Cancel: () => <span className="pdp-icon">❌</span>,
-  History: () => <span className="pdp-icon">📜</span>,
-  Update: () => <span className="pdp-icon">🔄</span>,
-  ClearAll: () => <span className="pdp-icon">🗑️</span>,
-  Pause: () => <span className="pdp-icon">⏸️</span>,
-  Replay: () => <span className="pdp-icon">↪️</span>,
-  Edit: () => <span className="pdp-icon">✏️</span>,
-  Delete: () => <span className="pdp-icon">🗑️</span>,
-  Download: () => <span className="pdp-icon">⬇️</span>,
-  Visibility: () => <span className="pdp-icon">👁️</span>,
-  PictureAsPdf: () => <span className="pdp-icon">📄</span>,
-  InsertDriveFile: () => <span className="pdp-icon">📎</span>,
-  Close: () => <span className="pdp-icon">✕</span>,
-  Task: () => <span className="pdp-icon">✅</span>,
-  Description: () => <span className="pdp-icon">📝</span>,
-  Dashboard: () => <span className="pdp-icon">📊</span>,
-  TrendingUp: () => <span className="pdp-icon">📈</span>,
-  ArrowForward: () => <span className="pdp-icon">→</span>,
-  ArrowBack: () => <span className="pdp-icon">←</span>,
-  Star: () => <span className="pdp-icon">⭐</span>,
-  FiberNew: () => <span className="pdp-icon">🆕</span>,
-  AccessTime: () => <span className="pdp-icon">⏱️</span>,
-  Group: () => <span className="pdp-icon">👥</span>,
-  Folder: () => <span className="pdp-icon">📁</span>,
+  Add: () => <FiPlus className="pdp-icon" />,
+  AttachFile: () => <FiPaperclip className="pdp-icon" />,
+  Comment: () => <FiMessageSquare className="pdp-icon" />,
+  CalendarToday: () => <FiCalendar className="pdp-icon" />,
+  PriorityHigh: () => <FiAlertTriangle className="pdp-icon" />,
+  Person: () => <FiUser className="pdp-icon" />,
+  CheckCircle: () => <FiCheckCircle className="pdp-icon" />,
+  Schedule: () => <FiClock className="pdp-icon" />,
+  Cancel: () => <FiXCircle className="pdp-icon" />,
+  History: () => <FiClock className="pdp-icon" />,
+  Update: () => <FiRotateCcw className="pdp-icon" />,
+  ClearAll: () => <FiTrash2 className="pdp-icon" />,
+  Pause: () => <FiPause className="pdp-icon" />,
+  Replay: () => <FiRotateCcw className="pdp-icon" />,
+  Edit: () => <FiEdit2 className="pdp-icon" />,
+  Delete: () => <FiTrash2 className="pdp-icon" />,
+  Download: () => <FiDownload className="pdp-icon" />,
+  Visibility: () => <FiEye className="pdp-icon" />,
+  PictureAsPdf: () => <FiFileText className="pdp-icon" />,
+  InsertDriveFile: () => <FiFile className="pdp-icon" />,
+  Close: () => <FiX className="pdp-icon" />,
+  Task: () => <FiCheckSquare className="pdp-icon" />,
+  Description: () => <FiFileText className="pdp-icon" />,
+  Dashboard: () => <FiGrid className="pdp-icon" />,
+  TrendingUp: () => <FiTrendingUp className="pdp-icon" />,
+  ArrowForward: () => <FiArrowRight className="pdp-icon" />,
+  ArrowBack: () => <FiArrowLeft className="pdp-icon" />,
+  Star: () => <FiCheckCircle className="pdp-icon" />,
+  FiberNew: () => <FiPlus className="pdp-icon" />,
+  AccessTime: () => <FiClock className="pdp-icon" />,
+  Group: () => <FiUsers className="pdp-icon" />,
+  Folder: () => <FiFolder className="pdp-icon" />,
   CloudUpload: () => <FiUploadCloud className="pdp-icon" />,
   Upload: () => <FiUploadCloud className="pdp-icon" />,
-  Image: () => <span className="pdp-icon">🖼️</span>,
-  Bolt: () => <span className="pdp-icon">⚡</span>,
-  Notifications: () => <span className="pdp-icon">🔔</span>,
-  Search: () => <span className="pdp-icon">🔍</span>,
-  NoProjects: () => <span className="pdp-icon">📭</span>,
+  Image: () => <FiImage className="pdp-icon" />,
+  Bolt: () => <FiZap className="pdp-icon" />,
+  Notifications: () => <FiBell className="pdp-icon" />,
+  Search: () => <FiSearch className="pdp-icon" />,
+  NoProjects: () => <FiInbox className="pdp-icon" />,
 };
 
 const ProjectDetailsPage = () => {
@@ -219,12 +244,11 @@ const ProjectDetailsPage = () => {
     sortTasksByCreatedAt(location.state?.project?.tasks || [])
   );
   const [taskPage, setTaskPage] = useState(1);
-  const [taskLimit, setTaskLimit] = useState(10);
+  const [taskLimit, setTaskLimit] = useState(25);
   const [taskPagination, setTaskPagination] = useState({ total: 0, totalPages: 1 });
   const serverStatsRef = useRef(null);
   const isSearchMountedRef = useRef(false);
   const [loading, setLoading] = useState({ project: true, tasks: false });
-  const [tabValue, setTabValue] = useState(0); // 0: Tasks, 1: Documents, 2: Project Info
   const [taskFilter, setTaskFilter] = useState("all");
   const [taskAssigneeFilter, setTaskAssigneeFilter] = useState("all");
   const [taskSearchTerm, setTaskSearchTerm] = useState("");
@@ -260,6 +284,16 @@ const ProjectDetailsPage = () => {
   const [detailTaskId, setDetailTaskId] = useState(null);
   const [taskDetailToRestore, setTaskDetailToRestore] = useState(null);
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
+  // What the viewer may do (from the server) and the project-wide numbers.
+  const [viewer, setViewer] = useState({});
+  const [projectSummary, setProjectSummary] = useState(null);
+  const [teamSummary, setTeamSummary] = useState([]);
+  const [taskView, setTaskView] = useState("list");
+  const [showDoneGroup, setShowDoneGroup] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  // One dialog for: ask-time, extend, delegate, manager-done, set-end-date, close-project
+  const [actionDialog, setActionDialog] = useState(null);
+  const [actionSaving, setActionSaving] = useState(false);
 
   const [stats, setStats] = useState({
     totalTasks: 0,
@@ -407,6 +441,9 @@ const ProjectDetailsPage = () => {
       setProjectDetails({ ...res.data, tasks: sortedTasks });
       setProjectUsers(res.data.users || []);
       setTasks(sortedTasks);
+      setViewer(res.data.viewer || {});
+      setProjectSummary(res.data.summary || null);
+      setTeamSummary(Array.isArray(res.data.userTaskSummary) ? res.data.userTaskSummary : []);
 
       if (res.data.stats) {
         serverStatsRef.current = res.data.stats;
@@ -580,16 +617,13 @@ const ProjectDetailsPage = () => {
 
   const hasTaskAssignees = (task) => getTaskAssignedUserIds(task).length > 0;
 
+  // A task has one owner. Picking a person replaces the previous one; picking them again clears it.
   const toggleTaskAssignedUser = (userId) => {
-    setNewTask((prev) => {
-      const selected = new Set(prev.assignedUsers || []);
-      if (selected.has(userId)) {
-        selected.delete(userId);
-      } else {
-        selected.add(userId);
-      }
-      return { ...prev, assignedUsers: Array.from(selected) };
-    });
+    setNewTask((prev) => ({
+      ...prev,
+      assignedUsers: (prev.assignedUsers || [])[0] === userId ? [] : [userId],
+    }));
+    setTaskErrors((prev) => ({ ...prev, assignedTo: "" }));
   };
 
   const addTaskCheckpoint = () => {
@@ -631,19 +665,7 @@ const ProjectDetailsPage = () => {
     return Number.isNaN(date.getTime()) ? "" : date.toISOString();
   };
 
-  const formatDueDateTime = (value) => {
-    if (!value) return "";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
-  };
+  const formatDueDateTime = (value) => formatTaskDue(value, { withYear: true });
 
   const getPriorityInputValue = (priority) => {
     const normalized = String(priority || "Medium").trim().toLowerCase();
@@ -690,7 +712,7 @@ const ProjectDetailsPage = () => {
     setNewTask({
       title: task?.title || "",
       description: task?.description || "",
-      assignedUsers: getTaskAssignedUserIds(task),
+      assignedUsers: getTaskAssignedUserIds(task).slice(0, 1),
       dueDate: formatDateTimeForInput(task?.dueDate || task?.dueDateTime),
       priority: getPriorityInputValue(task?.priority),
       status: normalizeTaskStatus(task?.status),
@@ -712,7 +734,7 @@ const ProjectDetailsPage = () => {
       normalizeTaskStatus(newTask.status) === "in progress" &&
       !(newTask.assignedUsers || []).length
     ) {
-      errors.assignedTo = "Assign at least one user before moving a task to In Progress.";
+      errors.assignedTo = "Assign someone before starting this task.";
     }
     if (newTask.dueDate) {
       const dueDateVal = new Date(newTask.dueDate).getTime();
@@ -752,10 +774,7 @@ const ProjectDetailsPage = () => {
       normalizeTaskStatus(newStatus) === "in progress" &&
       !hasTaskAssignees(taskForStatus)
     ) {
-      showSnackbar(
-        "Assign at least one user before moving this task to In Progress.",
-        "warning"
-      );
+      showSnackbar("Assign someone before starting this task.", "warning");
       return;
     }
 
@@ -773,6 +792,9 @@ const ProjectDetailsPage = () => {
       showSnackbar("Task status updated successfully!", "success");
     } catch (error) {
       console.error("Error updating task status:", error);
+      if (error.response?.data?.code === "TASK_ATTENDANCE_REQUIRED") {
+        setViewer((prev) => ({ ...prev, hasAttendanceToday: false }));
+      }
       showSnackbar(
         error.response?.data?.message || "Error updating task status",
         "error"
@@ -802,10 +824,139 @@ const ProjectDetailsPage = () => {
     }
   };
 
-  const handleOpenStatusDialog = (task) => {
-    setSelectedTask(task);
+  const handleOpenStatusDialog = (task, nextStatus) => {
+    const firstStep = getTaskNextSteps(task, viewer).actions.find((action) => action.status);
+    setSelectedTask({ ...task, nextStatus: nextStatus || firstStep?.status || "" });
     setStatusRemark("");
     setOpenStatusDialog(true);
+  };
+
+  const handleTaskAction = (task, action) => {
+    if (!task || !action) return;
+    if (action.key === "assign") {
+      handleOpenEditTaskDialog(task);
+      return;
+    }
+    if (action.key === "ask-time") {
+      setActionDialog({ type: "ask-time", task, days: 3, reason: "" });
+      return;
+    }
+    if (action.key === "extend") {
+      setActionDialog({
+        type: "extend",
+        task,
+        dueDate: formatDateTimeForInput(new Date(Date.now() + 3 * DAY_MS)),
+      });
+      return;
+    }
+    if (action.key === "delegate") {
+      setActionDialog({ type: "delegate", task, userId: getTaskAssignedUserIds(task)[0] || "" });
+      return;
+    }
+    if (action.key === "manager-done") {
+      setActionDialog({ type: "manager-done", task, remark: "" });
+      return;
+    }
+    if (action.status) handleOpenStatusDialog(task, action.status);
+  };
+
+  const runProjectAction = async (request, successMessage) => {
+    setActionSaving(true);
+    try {
+      const response = await request();
+      setActionDialog(null);
+      await loadProjectDetails(projectId);
+      showSnackbar(response?.data?.message || successMessage, "success");
+    } catch (error) {
+      console.error("Project action failed:", error);
+      showSnackbar(error.response?.data?.message || "Could not save. Try again.", "error");
+    } finally {
+      setActionSaving(false);
+    }
+  };
+
+  const handleDecideExtension = (task, request, approve) =>
+    runProjectAction(
+      () =>
+        axios.patch(`/projects/${projectId}/tasks/${task._id}/extension-requests/${request._id}`, { approve }),
+      approve ? "New due date saved." : "Request rejected."
+    );
+
+  const submitActionDialog = () => {
+    const dialog = actionDialog;
+    if (!dialog) return;
+    const task = dialog.task;
+    const companyTaskUrl = task ? `/tasks/all/company/project/${projectId}/tasks/${task._id}` : "";
+
+    if (dialog.type === "ask-time") {
+      runProjectAction(
+        () =>
+          axios.post(`/projects/${projectId}/tasks/${task._id}/extension-requests`, {
+            days: Number(dialog.days) || 1,
+            reason: dialog.reason || "",
+          }),
+        "Your manager has been asked for more time."
+      );
+    } else if (dialog.type === "extend") {
+      const due = new Date(dialog.dueDate);
+      if (!dialog.dueDate || Number.isNaN(due.getTime()) || due < new Date()) {
+        showSnackbar("Pick a new due date in the future.", "warning");
+        return;
+      }
+      runProjectAction(() => axios.put(companyTaskUrl, { dueDate: due.toISOString() }), "Due date extended.");
+    } else if (dialog.type === "delegate") {
+      if (!dialog.userId) {
+        showSnackbar("Choose who should do this task.", "warning");
+        return;
+      }
+      runProjectAction(
+        () => axios.put(companyTaskUrl, { assignedUsers: [dialog.userId], assignedTo: dialog.userId }),
+        "Task handed over."
+      );
+    } else if (dialog.type === "manager-done") {
+      runProjectAction(
+        () => axios.patch(`${companyTaskUrl}/status`, { status: "completed", remark: dialog.remark || "" }),
+        "Task marked done."
+      );
+    } else if (dialog.type === "set-end-date") {
+      if (!dialog.endDate) {
+        showSnackbar("Pick the new end date.", "warning");
+        return;
+      }
+      runProjectAction(
+        () => axios.patch(`/projects/${projectId}/schedule`, { endDate: dialog.endDate }),
+        "End date updated."
+      );
+    } else if (dialog.type === "close-project") {
+      runProjectAction(() => axios.patch(`/projects/${projectId}/schedule`, { close: true }), "Project closed.");
+    }
+  };
+
+  const handleExportExcel = () => {
+    downloadBackendReport(
+      `/export-reports/project/${projectId}/tasks?format=xlsx`,
+      `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Tasks.xlsx`
+    );
+  };
+
+  const handleExportPdf = () => {
+    const headers = ["Task Title", "Description", "Due Date", "Priority", "Status"];
+    const rows = tasks.length > 0
+      ? tasks.map((t) => [
+          t.title || "Untitled",
+          t.description || "-",
+          t.dueDate ? formatTaskDue(t.dueDate, { withYear: true }) : "-",
+          (t.priority || "medium").toUpperCase(),
+          getTaskStatusMeta(t).label,
+        ])
+      : [["No tasks created yet for this project", "-", "-", "-", "-"]];
+    exportToPdf({
+      title: `PROJECT REPORT - ${(projectDetails?.projectName || "Project").toUpperCase()}`,
+      subtitle: `Total Tasks: ${stats.totalTasks || tasks.length} | Generated: ${new Date().toLocaleDateString()}`,
+      headers,
+      rows,
+      filename: `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Report`,
+    });
   };
 
   const handleLoadActivityLogs = async (taskId) => {
@@ -1457,20 +1608,6 @@ const ProjectDetailsPage = () => {
     [tasks]
   );
 
-  const completedHighPriorityTasks = useMemo(
-    () =>
-      highPriorityTasks.filter(
-        (task) => normalizeTaskStatus(task.status) === "completed"
-      ).length,
-    [highPriorityTasks]
-  );
-
-  const highPriorityProgress = highPriorityTasks.length
-    ? Math.round(
-        (completedHighPriorityTasks / highPriorityTasks.length) * 100
-      )
-    : 0;
-
   const overdueTasks = useMemo(
     () => tasks.filter((task) => isTaskOverdue(task)),
     [tasks]
@@ -1535,78 +1672,12 @@ const ProjectDetailsPage = () => {
     [projectUsers]
   );
 
-  const selectedAssigneeLabel =
-    taskAssigneeOptions.find((option) => option.value === taskAssigneeFilter)
-      ?.label || "";
 
   const detailTask = detailTaskId
     ? tasks.find((task) => task._id === detailTaskId)
     : null;
-  const checkpointsEditable = detailTask &&
-    normalizeTaskStatus(detailTask.status) === "in progress";
+  const checkpointsEditable = Boolean(detailTask) && canTickCheckpoints(detailTask);
   const pauseTaskWorkspaceRender = openTaskDialog;
-
-  // Mini components
-  const StatCard = ({
-    icon,
-    value,
-    label,
-    color,
-    subtext,
-    trend,
-    filter,
-    active,
-    tabTarget = 0,
-    className = "",
-  }) => (
-    <button
-      type="button"
-      className={`pdp-stat-card pdp-stat-card-clickable ${
-        active ? "pdp-stat-card-active" : ""
-      } ${className}`}
-      style={{
-        borderLeftColor: color,
-        "--stat-card-color": color,
-      }}
-      onClick={() => {
-        const nextFilter = taskFilter === filter && filter !== "all" ? "all" : (filter || "all");
-        setTaskFilter(nextFilter);
-        setTaskPage(1);
-        loadProjectDetails(projectId, 1, taskLimit, { taskFilter: nextFilter });
-        setTabValue(tabTarget);
-        setTimeout(() => {
-          const filterBar = document.getElementById("pdp-task-filter-bar");
-          if (filterBar) {
-            filterBar.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }
-        }, 120);
-      }}
-    >
-      <div className="pdp-stat-content">
-        <div className="pdp-stat-text">
-          <h3 className="pdp-stat-value" style={{ color }}>
-            {value}
-          </h3>
-          <p className="pdp-stat-label">{label}</p>
-          {subtext && (
-            <p className="pdp-stat-subtext">{subtext}</p>
-          )}
-        </div>
-        <div
-          className="pdp-stat-icon"
-          style={{ backgroundColor: `${color}20` }}
-        >
-          {icon}
-        </div>
-      </div>
-      {trend && (
-        <div className="pdp-stat-trend">
-          <Icons.TrendingUp />
-          <span style={{ color }}>{trend}</span>
-        </div>
-      )}
-    </button>
-  );
 
   const Chip = ({ label, color, icon, variant = "default" }) => (
     <span
@@ -1676,241 +1747,6 @@ const ProjectDetailsPage = () => {
       </svg>
     </div>
   );
-
-  const renderTaskList = (
-    taskItems,
-    { emptyTitle, emptyMessage, showCreateButton = false } = {}
-  ) => {
-    if (loading.tasks) {
-      return (
-        <div className="pdp-loading">
-          <CircularProgress />
-        </div>
-      );
-    }
-
-    if (taskItems.length === 0) {
-      return (
-        <div className="pdp-empty-state">
-          <Icons.Task />
-          <h3>{emptyTitle}</h3>
-          <p>{emptyMessage}</p>
-          {showCreateButton && (
-            <button
-              className="pdp-button pdp-button-primary"
-              onClick={handleOpenCreateTaskDialog}
-            >
-              <Icons.Add />
-              Create First Task
-            </button>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div className="pdp-tasks-list">
-        {taskItems.map((t) => (
-          <div
-            className="pdp-task-card"
-            key={t._id}
-            style={{ borderLeftColor: getStatusColor(t.status) }}
-            onClick={() => setDetailTaskId(t._id)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setDetailTaskId(t._id);
-              }
-            }}
-          >
-            <div className="pdp-task-content">
-              <div className="pdp-task-header">
-                <div className="pdp-task-title-section">
-                  <h4 className="pdp-task-title">{t.title}</h4>
-                  <div className="pdp-task-chips">
-                    <Chip
-                      icon={
-                        normalizeTaskStatus(t.status) === "completed" ? (
-                          <Icons.CheckCircle />
-                        ) : normalizeTaskStatus(t.status) === "in progress" ? (
-                          <Icons.Update />
-                        ) : normalizeTaskStatus(t.status) === "pending" ? (
-                          <Icons.Schedule />
-                        ) : normalizeTaskStatus(t.status) === "cancelled" ? (
-                          <Icons.Cancel />
-                        ) : normalizeTaskStatus(t.status) === "on hold" ? (
-                          <Icons.Pause />
-                        ) : (
-                          <Icons.Schedule />
-                        )
-                      }
-                      label={String(t.status || "pending").replace(/_/g, " ")}
-                      color={getStatusColor(t.status)}
-                    />
-                    <Chip
-                      icon={<Icons.PriorityHigh />}
-                      label={`Priority: ${t.priority || "Medium"}`}
-                      color={getPriorityColor(t.priority)}
-                    />
-                    {isTaskOverdue(t) && (
-                      <Chip
-                        icon={<Icons.Bolt />}
-                        label="Overdue"
-                        color="#D32F2F"
-                      />
-                    )}
-                  </div>
-                </div>
-                <div className="pdp-task-actions">
-                  {["pending", "overdue"].includes(
-                    normalizeTaskStatus(t.status)
-                  ) && (
-                    <Tooltip title="Edit Pending Task">
-                      <button
-                        className="pdp-icon-button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenEditTaskDialog(t);
-                        }}
-                      >
-                        <Icons.Edit />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip title={hasOverdueStatus(t) ? OVERDUE_STATUS_MESSAGE : "Update Status"}>
-                    <button
-                      className="pdp-icon-button"
-                      disabled={hasOverdueStatus(t) || (normalizeTaskStatus(t.status) === "pending" && isTaskOverdue(t))}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenStatusDialog(t);
-                      }}
-                    >
-                      <Icons.Update />
-                    </button>
-                  </Tooltip>
-                  <Tooltip title="View Activity">
-                    <button
-                      className="pdp-icon-button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleLoadActivityLogs(t._id);
-                      }}
-                    >
-                      <Icons.History />
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-
-              {t.description && (
-                <p className="pdp-task-description-snippet">
-                  {t.description.length > 120
-                    ? `${t.description.substring(0, 120)}...`
-                    : t.description}
-                </p>
-              )}
-
-              <div className="pdp-task-meta">
-                <div className="pdp-task-meta-item">
-                  <Icons.Person />
-                  <span>{getTaskAssigneeNames(t)}</span>
-                </div>
-                {t.dueDate && (
-                  <div className="pdp-task-meta-item">
-                    <Icons.CalendarToday />
-                    <span>Due: {formatDueDateTime(t.dueDate)}</span>
-                  </div>
-                )}
-                <div className="pdp-task-meta-item">
-                  <Icons.AccessTime />
-                  <span>
-                    Created:{" "}
-                    {t.createdAt
-                      ? new Date(t.createdAt).toLocaleDateString()
-                      : "N/A"}
-                  </span>
-                </div>
-              </div>
-
-              {hasAttachmentFile(t.pdfFile) && (
-                <div className="pdp-task-attachment">
-                    <div className="pdp-task-attachment-main">
-                      {isImagePath(t.pdfFile) ? (
-                        <img
-                          src={getUploadUrl(getAttachmentPath(t.pdfFile))}
-                          alt={getTaskDocumentDisplayName(t, projectDetails)}
-                          className="pdp-task-attachment-thumbnail"
-                          onError={(event) => {
-                            const fallbackUrl = getLiveUploadUrl(
-                              getAttachmentPath(t.pdfFile)
-                            );
-                            if (
-                              fallbackUrl &&
-                              event.currentTarget.src !== fallbackUrl
-                            )
-                              event.currentTarget.src = fallbackUrl;
-                          }}
-                        />
-                      ) : (
-                        <Icons.InsertDriveFile />
-                      )}
-                      <span>
-                        {getTaskDocumentDisplayName(t, projectDetails)}
-                      </span>
-                    </div>
-                    <div className="pdp-task-pdf-actions">
-                      <button
-                        type="button"
-                        className="pdp-icon-button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          viewPdf(
-                            getAttachmentPath(t.pdfFile),
-                            getTaskDocumentDisplayName(t, projectDetails),
-                            { projectId, taskId: t._id }
-                          );
-                        }}
-                        aria-label="Preview task attachment"
-                      >
-                        <Icons.Visibility />
-                      </button>
-                      <button
-                        type="button"
-                        className="pdp-icon-button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          downloadPdf(
-                            getAttachmentPath(t.pdfFile),
-                            getTaskDocumentDisplayName(t, projectDetails),
-                            { projectId, taskId: t._id }
-                          );
-                        }}
-                        aria-label="Download task attachment"
-                      >
-                        <Icons.Download />
-                      </button>
-                    </div>
-                </div>
-              )}
-
-              <div className="pdp-task-card-footer">
-                <p className="pdp-task-click-hint">
-                  View full details & remarks
-                </p>
-                <span className="pdp-task-remark-count">
-                  <Icons.Comment />
-                  {getTaskRemarkCount(t)} remarks
-                </span>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
 
   // Full Screen Image Preview
   if (imagePreview) {
@@ -2172,8 +2008,387 @@ const ProjectDetailsPage = () => {
     );
   }
 
+  // ---- Page-level numbers (from server stats, which cover every task, not just this page) ----
+  const nowForPage = new Date();
+  const totalTaskCount = stats.totalTasks || 0;
+  const doneTaskCount = stats.completedTasks || 0;
+  const lateTaskCount = projectSummary?.lateTasks ?? stats.overdueTasks ?? 0;
+  const openTaskCount =
+    projectSummary?.openTasks ??
+    Math.max(0, totalTaskCount - doneTaskCount - (stats.cancelledTasks || 0));
+  const openNotLateCount = Math.max(0, openTaskCount - lateTaskCount);
+  const progressPct = getTaskProgress();
+  const projectHealth = getProjectHealth(
+    {
+      status: projectDetails.status,
+      endDate: projectDetails.endDate,
+      totalTasks: totalTaskCount,
+      openTasks: openTaskCount,
+      lateTasks: lateTaskCount,
+    },
+    nowForPage
+  );
+  const endDatePassed = projectHealth.key === "overdue";
+  const daysSinceEnd = getDaysSince(projectDetails.endDate, nowForPage);
+  const canManageProject = Boolean(viewer.canManageProject);
+  const managerNames = (projectDetails.managers || [])
+    .map((manager) => manager?.name || manager?.email)
+    .filter(Boolean);
+  const barTotal = Math.max(1, doneTaskCount + openNotLateCount + lateTaskCount);
+
+  const lateTasksOnPage = displayedTasks.filter((task) => isTaskLate(task));
+  const openTasksOnPage = displayedTasks.filter((task) => isTaskOpen(task) && !isTaskLate(task));
+  const closedTasksOnPage = displayedTasks.filter((task) => !isTaskOpen(task));
+
+  const workloadRows = (teamSummary || [])
+    .filter((row) => row.id !== "unassigned" || (row.open || 0) > 0)
+    .map((row) => ({
+      ...row,
+      open: typeof row.open === "number" ? row.open : (row.pending || 0) + (row.inProgress || 0),
+      overdue: row.overdue || 0,
+    }))
+    .sort((a, b) => b.open - a.open);
+  const maxWorkload = Math.max(1, ...workloadRows.map((row) => row.open));
+  const busiest = workloadRows[0];
+  const idleMembers = workloadRows.filter((row) => row.id !== "unassigned" && row.open === 0);
+  const workloadHint =
+    busiest && busiest.open > 1 && busiest.id !== "unassigned" && busiest.open === openTaskCount && idleMembers.length
+      ? `All ${busiest.open} open tasks are with ${String(busiest.name).split(" ")[0]}. Delegate one to ${idleMembers
+          .slice(0, 2)
+          .map((row) => String(row.name).split(" ")[0])
+          .join(" or ")}?`
+      : "";
+
+  const totalPagesCount = Math.max(
+    1,
+    taskPagination?.totalPages || Math.ceil((taskPagination?.total || totalTaskCount) / taskLimit) || 1
+  );
+  const filteredTotal =
+    typeof taskPagination?.total === "number" && taskPagination.total > 0 ? taskPagination.total : totalTaskCount;
+  const pageStart = filteredTotal === 0 ? 0 : (taskPage - 1) * taskLimit + 1;
+  const pageEnd = Math.min(taskPage * taskLimit, filteredTotal);
+
+  const goToTaskPage = (nextPage) => {
+    setTaskPage(nextPage);
+    loadProjectDetails(projectId, nextPage, taskLimit);
+  };
+
+  const renderPager = (compact = false) => (
+    <div className={`pdv-pager ${compact ? "pdv-pager-compact" : ""}`}>
+      <span className="pdv-pager-info">
+        {pageStart}–{pageEnd} of {filteredTotal}
+      </span>
+      <button
+        type="button"
+        className="pdv-pager-btn"
+        disabled={taskPage <= 1 || loading.tasks}
+        onClick={() => goToTaskPage(taskPage - 1)}
+        aria-label="Previous page"
+      >
+        <FiChevronLeft />
+      </button>
+      <button
+        type="button"
+        className="pdv-pager-btn"
+        disabled={taskPage >= totalPagesCount || loading.tasks}
+        onClick={() => goToTaskPage(taskPage + 1)}
+        aria-label="Next page"
+      >
+        <FiChevronRight />
+      </button>
+      {!compact && (
+        <select
+          className="pdv-select pdv-select-sm"
+          value={taskLimit}
+          aria-label="Tasks per page"
+          onChange={(e) => {
+            const newLimit = parseInt(e.target.value, 10) || 25;
+            setTaskLimit(newLimit);
+            setTaskPage(1);
+            loadProjectDetails(projectId, 1, newLimit);
+          }}
+        >
+          {[10, 25, 50, 100].map((size) => (
+            <option value={size} key={size}>
+              {size} per page
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+
+  const renderStatusBadge = (task) => {
+    const meta = getTaskStatusMeta(task);
+    return <span className={`pdv-status pdv-status-${meta.tone}`} title={meta.hint}>{meta.label}</span>;
+  };
+
+  const renderDueText = (task) => {
+    const due = getTaskDueDate(task);
+    if (!due) return <span className="pdv-muted">No due date</span>;
+    if (isTaskLate(task)) {
+      const days = getDaysLate(task);
+      return (
+        <span className="pdv-late-text">
+          Due {formatTaskDue(due)} · {days} day{days === 1 ? "" : "s"} late
+        </span>
+      );
+    }
+    return <span className="pdv-muted">Due {formatTaskDue(due)}</span>;
+  };
+
+  const renderTaskActions = (task, { size = "md" } = {}) => {
+    const steps = getTaskNextSteps(task, viewer);
+    const pendingRequest = getPendingExtensionRequest(task);
+    return (
+      <div className={`pdv-actions pdv-actions-${size}`} onClick={(e) => e.stopPropagation()}>
+        {steps.lock && (
+          <span className={`pdv-lock pdv-lock-${steps.lock.kind}`}>
+            {steps.lock.kind === "clock" ? <FiClock /> : <FiLock />}
+            {steps.lock.message}
+          </span>
+        )}
+        {steps.actions.map((action) => (
+          <button
+            key={action.key}
+            type="button"
+            className={`pdv-btn ${action.primary ? "pdv-btn-primary" : "pdv-btn-outline"}`}
+            disabled={Boolean(action.disabled) || loading.tasks || actionSaving}
+            title={action.disabled ? steps.lock?.message : undefined}
+            onClick={() => handleTaskAction(task, action)}
+          >
+            {ACTION_ICONS[action.key] || null}
+            {action.label}
+          </button>
+        ))}
+        {pendingRequest && !steps.managerLate && (
+          <span className="pdv-muted">Waiting for your manager</span>
+        )}
+        {pendingRequest && steps.managerLate && (
+          <span className="pdv-request">
+            <button
+              type="button"
+              className="pdv-link-btn"
+              disabled={actionSaving}
+              onClick={() => handleDecideExtension(task, pendingRequest, true)}
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              className="pdv-link-btn pdv-link-danger"
+              disabled={actionSaving}
+              onClick={() => handleDecideExtension(task, pendingRequest, false)}
+            >
+              Reject
+            </button>
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const renderTaskRow = (task, { showStatus = true } = {}) => {
+    const assigneeName = getTaskAssigneeNames(task);
+    const firstAssignee = assigneeName === "Unassigned" ? "" : assigneeName.split(",")[0].trim();
+    const isHigh = String(task.priority || "").toLowerCase() === "high";
+    const pendingRequest = getPendingExtensionRequest(task);
+    return (
+      <div
+        className="pdv-row"
+        key={task._id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setDetailTaskId(task._id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setDetailTaskId(task._id);
+          }
+        }}
+      >
+        <span
+          className="pdv-avatar"
+          style={{ background: firstAssignee ? getAvatarColor(firstAssignee) : "#cbd5e1" }}
+          title={assigneeName}
+        >
+          {firstAssignee ? getInitials(firstAssignee) : <FiUser />}
+        </span>
+        <div className="pdv-row-main">
+          <div className="pdv-row-top">
+            <span className="pdv-row-title">{task.title}</span>
+            <span className="pdv-row-badges">
+              {pendingRequest ? (
+                <span className="pdv-tag pdv-tag-amber">
+                  Asked for +{pendingRequest.days} day{pendingRequest.days === 1 ? "" : "s"}
+                </span>
+              ) : isHigh ? (
+                <span className="pdv-tag pdv-tag-red">High</span>
+              ) : null}
+              {showStatus && renderStatusBadge(task)}
+            </span>
+          </div>
+          <div className="pdv-row-sub">{renderDueText(task)}</div>
+          <div className="pdv-row-actions">
+            {renderTaskActions(task)}
+            <span className="pdv-row-links" onClick={(e) => e.stopPropagation()}>
+              {["pending", "overdue"].includes(normalizeTaskStatus(task.status)) && (
+                <button type="button" className="pdv-link-btn" onClick={() => handleOpenEditTaskDialog(task)}>
+                  <FiEdit2 /> Edit
+                </button>
+              )}
+              <button type="button" className="pdv-link-btn" onClick={() => handleLoadActivityLogs(task._id)}>
+                <FiClock /> History
+              </button>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderListView = () => {
+    if (loading.tasks && displayedTasks.length === 0) {
+      return (
+        <div className="pdp-loading">
+          <CircularProgress />
+        </div>
+      );
+    }
+    if (displayedTasks.length === 0) {
+      return (
+        <div className="pdv-empty">
+          <FiCheckSquare />
+          <h3>{tasks.length === 0 && taskFilter === "all" && !taskSearchTerm ? "No tasks yet" : "No tasks match your filters"}</h3>
+          <p>
+            {tasks.length === 0 && taskFilter === "all" && !taskSearchTerm
+              ? "Start by creating the first task for this project."
+              : "Change the filter, person or search to see tasks."}
+          </p>
+          <button type="button" className="pdv-btn pdv-btn-primary" onClick={handleOpenCreateTaskDialog}>
+            <FiPlus /> New task
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className="pdv-groups">
+        {lateTasksOnPage.length > 0 && (
+          <section className="pdv-group">
+            <div className="pdv-group-head pdv-group-late">
+              <span>LATE · {lateTasksOnPage.length}</span>
+              <span className="pdv-group-note">
+                {viewer.canManageLateTasks
+                  ? "Manager view – the person doing the task sees “Ask for more time” instead"
+                  : "Only your manager can change a late task"}
+              </span>
+            </div>
+            {lateTasksOnPage.map((task) => renderTaskRow(task, { showStatus: false }))}
+          </section>
+        )}
+        {openTasksOnPage.length > 0 && (
+          <section className="pdv-group">
+            <div className="pdv-group-head">
+              <span>OPEN · {openTasksOnPage.length}</span>
+            </div>
+            {openTasksOnPage.map((task) => renderTaskRow(task))}
+          </section>
+        )}
+        {closedTasksOnPage.length > 0 && (
+          <section className="pdv-group">
+            <div className="pdv-group-done">
+              <span>
+                <strong>Done · {closedTasksOnPage.length}</strong>
+                {!showDoneGroup && (
+                  <>
+                    {" "}
+                    – {closedTasksOnPage.slice(0, 2).map((task) => task.title).join(", ")}
+                    {closedTasksOnPage.length > 2 ? ` and ${closedTasksOnPage.length - 2} more` : ""}
+                  </>
+                )}
+              </span>
+              <button type="button" className="pdv-link-btn" onClick={() => setShowDoneGroup((value) => !value)}>
+                {showDoneGroup ? "Hide" : "Show"}
+              </button>
+            </div>
+            {showDoneGroup && closedTasksOnPage.map((task) => renderTaskRow(task))}
+          </section>
+        )}
+      </div>
+    );
+  };
+
+  const BOARD_COLUMNS = [
+    { key: "pending", label: "To do", match: (s) => s === "pending" || s === "reopen" },
+    { key: "in progress", label: "Doing", match: (s) => s === "in progress" },
+    { key: "on hold", label: "Paused", match: (s) => s === "on hold" },
+    { key: "overdue", label: "Late", match: (s) => s === "overdue" },
+    { key: "completed", label: "Done", match: (s) => s === "completed" || s === "cancelled" },
+  ];
+
+  const renderBoardView = () => (
+    <div className="pdv-board">
+      {BOARD_COLUMNS.map((column) => {
+        const items = displayedTasks.filter((task) => column.match(getEffectiveTaskStatus(task)));
+        return (
+          <div className={`pdv-board-col pdv-board-${column.key.replace(" ", "-")}`} key={column.key}>
+            <div className="pdv-board-head">
+              <span>{column.label}</span>
+              <span className="pdv-count">{items.length}</span>
+            </div>
+            {items.map((task) => (
+              <button type="button" className="pdv-board-card" key={task._id} onClick={() => setDetailTaskId(task._id)}>
+                <span className="pdv-board-title">{task.title}</span>
+                <span className="pdv-board-meta">
+                  {renderDueText(task)}
+                </span>
+                <span className="pdv-board-meta pdv-muted">{getTaskAssigneeNames(task)}</span>
+              </button>
+            ))}
+            {items.length === 0 && <p className="pdv-board-empty">Nothing here</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderTimelineView = () => {
+    const withDue = [...displayedTasks]
+      .filter((task) => getTaskDueDate(task))
+      .sort((a, b) => getTaskDueDate(a) - getTaskDueDate(b));
+    const noDue = displayedTasks.filter((task) => !getTaskDueDate(task));
+    const groups = [];
+    withDue.forEach((task) => {
+      const label = formatShortDate(getTaskDueDate(task), { withYear: true });
+      const last = groups[groups.length - 1];
+      if (last && last.label === label) last.items.push(task);
+      else groups.push({ label, items: [task] });
+    });
+    if (noDue.length) groups.push({ label: "No due date", items: noDue });
+    return (
+      <div className="pdv-timeline">
+        {groups.map((group) => (
+          <div className="pdv-timeline-day" key={group.label}>
+            <div className="pdv-timeline-date">{group.label}</div>
+            <div className="pdv-timeline-items">{group.items.map((task) => renderTaskRow(task))}</div>
+          </div>
+        ))}
+        {groups.length === 0 && <p className="pdv-muted">No tasks to show.</p>}
+      </div>
+    );
+  };
+
+  const VIEW_TABS = [
+    { key: "list", label: "List" },
+    { key: "board", label: "Board" },
+    { key: "timeline", label: "Timeline" },
+    { key: "files", label: "Files", count: documentCount },
+    { key: "info", label: "Team & info" },
+  ];
+  const isTaskView = ["list", "board", "timeline"].includes(taskView);
+
   return (
-    <div className="pdp-container">
+    <div className="pdp-container pdv-page">
       {snackbar.open && (
         <div className="pdp-snackbar">
           <Alert severity={snackbar.severity} onClose={handleCloseSnackbar}>
@@ -2182,541 +2397,304 @@ const ProjectDetailsPage = () => {
         </div>
       )}
 
-      {/* Top Navigation & Breadcrumb */}
-      <div className="pdp-topbar">
-        <button
-          type="button"
-          className="pdp-back-btn"
-          onClick={() => navigate("/ciisUser/project")}
-        >
-          <Icons.ArrowBack />
-          <span>Back to Projects</span>
-        </button>
-        <div className="pdp-breadcrumb">
-          <span
-            className="pdp-breadcrumb-link"
-            onClick={() => navigate("/ciisUser/project")}
-          >
-            My Projects
+      {viewer.hasAttendanceToday === false && (
+        <div className="pdv-clock-bar" role="status">
+          <FiClock />
+          <span>
+            <strong>Clock in to update your tasks.</strong> Status buttons stay off until you clock in for today.
           </span>
-          <span className="pdp-breadcrumb-separator">/</span>
-          <span className="pdp-breadcrumb-current">
-            {projectDetails.projectName}
-          </span>
+          <button type="button" className="pdv-btn pdv-btn-amber" onClick={() => navigate("/ciisUser/attendance")}>
+            Clock in
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Project Hero Header */}
-      <div className="pdp-hero">
-        <div className="pdp-hero-top">
-          <div className="pdp-hero-title-section">
-            <h1 className="pdp-hero-title">
-              <Icons.Folder />
-              {projectDetails.projectName}
-            </h1>
-            {projectDetails.description && (
-              <p className="pdp-hero-desc">
-                {projectDetails.description}
-              </p>
-            )}
-            <div className="pdp-hero-meta">
-              <Chip
-                label={projectDetails.status || "Active"}
-                color={getStatusColor(projectDetails.status)}
-              />
-              <Chip
-                label={projectDetails.priority || "Medium"}
-                color={getPriorityColor(projectDetails.priority)}
-              />
+      {/* Header */}
+      <header className="pdv-header">
+        <div className="pdv-header-main">
+          <nav className="pdv-breadcrumb" aria-label="Breadcrumb">
+            <button type="button" onClick={() => navigate("/ciisUser/project")}>
+              Projects
+            </button>
+            <FiChevronRight />
+            <span>{projectDetails.projectName}</span>
+          </nav>
+          <h1 className="pdv-title">{projectDetails.projectName}</h1>
+          <div className="pdv-meta">
+            <span className={`pdv-health pdv-health-${projectHealth.key}`}>{projectHealth.label}</span>
+            <span className={`pdv-tag pdv-priority-${String(projectDetails.priority || "medium").toLowerCase()}`}>
+              {String(projectDetails.priority || "Medium").replace(/^\w/, (c) => c.toUpperCase())} priority
+            </span>
+            <span className="pdv-meta-line">
               {(projectDetails.startDate || projectDetails.endDate) && (
-                <div className="pdp-hero-meta-item">
-                  <Icons.CalendarToday />
-                  <span>
-                    {projectDetails.startDate
-                      ? new Date(projectDetails.startDate).toLocaleDateString()
-                      : "Start"}{" "}
-                    -{" "}
-                    {projectDetails.endDate
-                      ? new Date(projectDetails.endDate).toLocaleDateString()
-                      : "End"}
-                  </span>
-                </div>
-              )}
-              <div className="pdp-hero-meta-item">
-                <Icons.Group />
-                <span>{projectUsers.length} Team Members</span>
-              </div>
-              <div className="pdp-hero-meta-item">
-                <Icons.Task />
-                <span>{tasks.length} Total Tasks</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="pdp-hero-actions" style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="pdp-button pdp-button-outline"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "#ffffff",
-                borderColor: "#10b981",
-                color: "#059669",
-                fontWeight: 600,
-              }}
-              onClick={() => {
-                downloadBackendReport(
-                  `/export-reports/project/${projectId}/tasks?format=xlsx`,
-                  `Project_${(projectDetails.projectName || 'Tasks').replace(/\s+/g, '_')}_Tasks.xlsx`
-                );
-              }}
-              disabled={loading.tasks}
-              title="Export all project tasks to Excel"
-            >
-              <Icons.Download />
-              Export Tasks (Excel)
-            </button>
-            <button
-              type="button"
-              className="pdp-button pdp-button-outline"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "#ffffff",
-                borderColor: "#2563eb",
-                color: "#2563eb",
-                fontWeight: 600,
-              }}
-              onClick={() => {
-                const headers = ['Task Title', 'Description', 'Due Date', 'Priority', 'Status'];
-                const rows = tasks.length > 0 ? tasks.map(t => [
-                  t.title || 'Untitled',
-                  t.description || '-',
-                  t.dueDate ? new Date(t.dueDate).toLocaleDateString() : '-',
-                  (t.priority || 'medium').toUpperCase(),
-                  (t.status || 'pending').toUpperCase()
-                ]) : [
-                  ['No tasks created yet for this project', '-', '-', '-', '-']
-                ];
-                exportToPdf({
-                  title: `PROJECT REPORT - ${(projectDetails.projectName || 'Project').toUpperCase()}`,
-                  subtitle: `Total Tasks: ${tasks.length} | Status: ${(projectDetails.status || 'Active').toUpperCase()} | Generated: ${new Date().toLocaleDateString()}`,
-                  headers,
-                  rows,
-                  filename: `Project_${(projectDetails.projectName || 'Tasks').replace(/\s+/g, '_')}_Report`
-                });
-              }}
-              disabled={loading.tasks}
-              title="Export all project tasks as PDF"
-            >
-              <Icons.Download />
-              Export Tasks (PDF)
-            </button>
-            <button
-              type="button"
-              className="pdp-button pdp-button-outline"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "#ffffff",
-                borderColor: "#cbd5e1",
-                color: "#334155",
-                fontWeight: 600,
-              }}
-              onClick={() => setIsBulkImportOpen(true)}
-              disabled={loading.tasks}
-              title="Bulk import tasks from Excel"
-            >
-              <Icons.Upload />
-              Import Tasks (Excel)
-            </button>
-            <button
-              className="pdp-button pdp-button-primary"
-              onClick={handleOpenCreateTaskDialog}
-              disabled={loading.tasks}
-            >
-              <Icons.Add />
-              New Task
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Project Task Stats Cards */}
-      <div className="pdp-stats-grid">
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Dashboard />}
-            value={stats.totalTasks}
-            label="Total Tasks"
-            color="#667eea"
-            subtext="All project tasks"
-            filter="all"
-            active={taskFilter === "all"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.CheckCircle />}
-            value={stats.completedTasks}
-            label="Completed"
-            color="#66BB6A"
-            trend={`${getTaskProgress()}% done`}
-            filter="completed"
-            active={taskFilter === "completed"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.PriorityHigh />}
-            value={`${completedHighPriorityTasks}/${highPriorityTasks.length}`}
-            label="High Priority"
-            color="#EF5350"
-            subtext="Completed / total"
-            trend={`${highPriorityProgress}% of high`}
-            filter="high priority"
-            active={taskFilter === "high priority"}
-            className="pdp-stat-card-high-priority"
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Update />}
-            value={stats.inProgressTasks}
-            label="In Progress"
-            color="#29B6F6"
-            filter="in progress"
-            active={taskFilter === "in progress"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Bolt />}
-            value={stats.overdueTasks}
-            label="Overdue"
-            color="#D32F2F"
-            subtext="Past due tasks"
-            filter="overdue"
-            active={taskFilter === "overdue"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Schedule />}
-            value={stats.pendingTasks}
-            label="Pending"
-            color="#FFA726"
-            filter="pending"
-            active={taskFilter === "pending"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Pause />}
-            value={stats.onHoldTasks}
-            label="On Hold"
-            color="#AB47BC"
-            filter="on hold"
-            active={taskFilter === "on hold"}
-          />
-        </div>
-        <div className="pdp-stat-item">
-          <StatCard
-            icon={<Icons.Cancel />}
-            value={stats.cancelledTasks}
-            label="Cancelled"
-            color="#EF5350"
-            filter="cancelled"
-            active={taskFilter === "cancelled"}
-          />
-        </div>
-      </div>
-
-      {/* Main Panel with Tabs */}
-      <div className="pdp-panel" style={{ marginTop: "1.5rem" }}>
-        <div className="pdp-panel-header">
-          <div className="pdp-tabs">
-            <button
-              className={`pdp-tab ${
-                tabValue === 0 ? "pdp-tab-active" : ""
-              }`}
-              onClick={() => setTabValue(0)}
-            >
-              <Icons.Task />
-              All Tasks
-              <span className="pdp-tab-count">{tasks.length}</span>
-            </button>
-            <button
-              className={`pdp-tab ${
-                tabValue === 1 ? "pdp-tab-active" : ""
-              }`}
-              onClick={() => setTabValue(1)}
-            >
-              <Icons.PictureAsPdf />
-              Documents
-              <span className="pdp-tab-count">{documentCount}</span>
-            </button>
-            <button
-              className={`pdp-tab ${
-                tabValue === 2 ? "pdp-tab-active" : ""
-              }`}
-              onClick={() => setTabValue(2)}
-            >
-              <Icons.Description />
-              Project Info & Team
-            </button>
-          </div>
-        </div>
-
-        <div className="pdp-panel-content">
-          {/* TAB 0: ALL TASKS */}
-          {tabValue === 0 && (
-            <>
-              {/* Progress Card */}
-              <div className="pdp-progress-card">
-                <div className="pdp-progress-header">
-                  <h4 className="pdp-progress-title">
-                    Overall Project Progress
-                  </h4>
-                  <div className="pdp-progress-value">
-                    {getTaskProgress()}%
-                  </div>
-                </div>
-                <LinearProgress value={getTaskProgress()} />
-                <div className="pdp-progress-footer">
-                  <span>
-                    {stats.completedTasks} of {stats.totalTasks} tasks completed
-                  </span>
-                  <span>
-                    {stats.inProgressTasks} in progress • {stats.pendingTasks}{" "}
-                    pending
-                  </span>
-                  <span>
-                    {stats.overdueTasks} overdue • {stats.onHoldTasks} on hold
-                  </span>
-                </div>
-              </div>
-
-              {/* Task Filter Bar */}
-              <div className="pdp-task-filter-bar" id="pdp-task-filter-bar">
-                <div className="pdp-task-filter-copy">
-                  <strong>Tasks Filter</strong>
-                  <span>
-                    Showing {displayedTasks.length} of {taskPagination.total || stats.totalTasks} tasks
-                    {selectedAssigneeLabel &&
-                    taskAssigneeFilter !== "all"
-                      ? ` • Assigned: ${selectedAssigneeLabel}`
-                      : ""}
-                    {taskFilter !== "all" ? ` • Status: ${taskFilter}` : ""}
-                  </span>
-                </div>
-
-                <div className="pdp-task-filter-controls">
-                  {/* Task Search Input */}
-                  <div className="pdp-task-search-wrapper">
-                    <input
-                      type="text"
-                      className="pdp-task-search-input"
-                      placeholder="Search tasks..."
-                      value={taskSearchTerm}
-                      onChange={(e) => setTaskSearchTerm(e.target.value)}
-                    />
-                    {taskSearchTerm && (
-                      <button
-                        type="button"
-                        className="pdp-search-clear"
-                        onClick={() => {
-                          setTaskSearchTerm("");
-                          setTaskPage(1);
-                          loadProjectDetails(projectId, 1, taskLimit, { taskSearchTerm: "" });
-                        }}
-                      >
-                        <Icons.Close />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Assigned to Dropdown */}
-                  <div className="pdp-task-filter-select-wrap pdp-task-assignee-filter">
-                    <select
-                      className="pdp-select"
-                      value={taskAssigneeFilter}
-                      onChange={(event) => {
-                        const nextAssignee = event.target.value;
-                        setTaskAssigneeFilter(nextAssignee);
-                        setTaskPage(1);
-                        loadProjectDetails(projectId, 1, taskLimit, { taskAssigneeFilter: nextAssignee });
-                      }}
-                    >
-                      {taskAssigneeOptions.map((option) => (
-                        <option value={option.value} key={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Status Dropdown */}
-                  <div className="pdp-task-filter-select-wrap pdp-task-status-filter">
-                    <select
-                      className="pdp-select"
-                      value={taskFilter}
-                      style={taskFilter !== "all" ? {
-                        borderColor: "#6366f1",
-                        backgroundColor: "#eef2ff",
-                        color: "#4338ca",
-                        fontWeight: 600,
-                        boxShadow: "0 0 0 2px rgba(99, 102, 241, 0.2)"
-                      } : {}}
-                      onChange={(e) => {
-                        const nextFilter = e.target.value;
-                        setTaskFilter(nextFilter);
-                        setTaskPage(1);
-                        loadProjectDetails(projectId, 1, taskLimit, { taskFilter: nextFilter });
-                      }}
-                    >
-                      <option value="all">All Statuses</option>
-                      <option value="pending">Pending</option>
-                      <option value="in progress">In Progress</option>
-                      <option value="completed">Completed</option>
-                      <option value="high priority">High Priority</option>
-                      <option value="overdue">Overdue</option>
-                      <option value="on hold">On Hold</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </div>
-
-                  {/* Reset Filters button if any filter active */}
-                  {(taskFilter !== "all" ||
-                    taskAssigneeFilter !== "all" ||
-                    taskSearchTerm) && (
-                    <button
-                      type="button"
-                      className="pdp-button pdp-button-sm pdp-button-outline"
-                      onClick={() => {
-                        setTaskFilter("all");
-                        setTaskAssigneeFilter("all");
-                        setTaskSearchTerm("");
-                        setTaskPage(1);
-                        loadProjectDetails(projectId, 1, taskLimit, {
-                          taskFilter: "all",
-                          taskAssigneeFilter: "all",
-                          taskSearchTerm: "",
-                        });
-                      }}
-                    >
-                      Reset
-                    </button>
-                  )}
-
-                  <button
-                    className="pdp-button pdp-button-sm pdp-button-primary"
-                    onClick={handleOpenCreateTaskDialog}
-                    disabled={loading.tasks}
-                  >
-                    <Icons.Add />
-                    New Task
-                  </button>
-                </div>
-              </div>
-
-              {/* Tasks List */}
-              {pauseTaskWorkspaceRender ? (
-                <div
-                  className="pdp-tasks-render-paused"
-                  aria-hidden="true"
-                />
-              ) : tasks.length === 0 ? (
-                renderTaskList([], {
-                  emptyTitle: "No tasks yet",
-                  emptyMessage:
-                    "Start by creating your first task for this project.",
-                  showCreateButton: true,
-                })
-              ) : (
                 <>
-                  {renderTaskList(displayedTasks, {
-                    emptyTitle: "No tasks match your filters",
-                    emptyMessage:
-                      "Change the status filter, assignee, or search term to view tasks.",
-                  })}
-
-                  {/* Web Pagination Toolbar */}
-                  <div className="pdp-pagination-container">
-                    <div className="pdp-pagination-limit-wrap">
-                      <span className="pdp-pagination-label">Tasks per page:</span>
-                      <select
-                        className="pdp-select pdp-pagination-limit-select"
-                        value={taskLimit}
-                        onChange={(e) => {
-                          const newLimit = parseInt(e.target.value, 10) || 10;
-                          setTaskLimit(newLimit);
-                          setTaskPage(1);
-                          loadProjectDetails(projectId, 1, newLimit);
-                        }}
-                      >
-                        <option value={10}>10</option>
-                        <option value={25}>25</option>
-                        <option value={50}>50</option>
-                        <option value={100}>100</option>
-                      </select>
-                    </div>
-
-                    <div className="pdp-pagination-info">
-                      {(() => {
-                        const totalCount = typeof taskPagination?.total === "number" && taskPagination.total > 0
-                          ? taskPagination.total
-                          : stats.totalTasks;
-                        const startNum = totalCount === 0 ? 0 : (taskPage - 1) * taskLimit + 1;
-                        const endNum = Math.min(taskPage * taskLimit, totalCount);
-                        return `Showing ${startNum} - ${endNum} of ${totalCount} tasks`;
-                      })()}
-                    </div>
-
-                    <div className="pdp-pagination-actions">
-                      <button
-                        type="button"
-                        className="pdp-button pdp-button-sm pdp-button-outline"
-                        disabled={taskPage <= 1 || loading.tasks}
-                        onClick={() => {
-                          const prevPage = taskPage - 1;
-                          setTaskPage(prevPage);
-                          loadProjectDetails(projectId, prevPage, taskLimit);
-                        }}
-                      >
-                        Previous
-                      </button>
-                      <span className="pdp-pagination-page-indicator">
-                        Page {taskPage} of {Math.max(1, taskPagination?.totalPages || Math.ceil((taskPagination?.total || stats.totalTasks) / taskLimit) || 1)}
-                      </span>
-                      <button
-                        type="button"
-                        className="pdp-button pdp-button-sm pdp-button-outline"
-                        disabled={
-                          taskPage >= (taskPagination?.totalPages || Math.ceil((taskPagination?.total || stats.totalTasks) / taskLimit) || 1) ||
-                          loading.tasks
-                        }
-                        onClick={() => {
-                          const nextPage = taskPage + 1;
-                          setTaskPage(nextPage);
-                          loadProjectDetails(projectId, nextPage, taskLimit);
-                        }}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
+                  {projectDetails.startDate ? formatShortDate(projectDetails.startDate) : "No start"} –{" "}
+                  {projectDetails.endDate ? formatShortDate(projectDetails.endDate, { withYear: true }) : "No end date"}
+                  {" · "}
                 </>
               )}
-            </>
+              Manager:{" "}
+              {managerNames.length ? (
+                <strong>{managerNames.join(", ")}</strong>
+              ) : canManageProject ? (
+                <button type="button" className="pdv-inline-link" onClick={() => navigate("/ciisUser/adminproject")}>
+                  [set manager]
+                </button>
+              ) : (
+                <strong>not set</strong>
+              )}
+            </span>
+          </div>
+          {projectDetails.description && projectDetails.description.trim() !== projectDetails.projectName && (
+            <p className="pdv-desc">{projectDetails.description}</p>
+          )}
+        </div>
+        <div className="pdv-header-actions">
+          <div className="pdv-menu-wrap">
+            <button
+              type="button"
+              className="pdv-btn pdv-btn-outline"
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              onClick={() => setMoreMenuOpen((value) => !value)}
+            >
+              More <FiChevronDown />
+            </button>
+            {moreMenuOpen && (
+              <>
+                <div className="pdv-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
+                <div className="pdv-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
+                    <FiDownload /> Export tasks (Excel)
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
+                    <FiFileText /> Export tasks (PDF)
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setIsBulkImportOpen(true); }}>
+                    <FiUploadCloud /> Import tasks (Excel)
+                  </button>
+                  {canManageProject && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setActionDialog({ type: "set-end-date", endDate: toDateInputValue(projectDetails.endDate) });
+                      }}
+                    >
+                      <FiCalendar /> Change end date
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+          {canManageProject && (
+            <button type="button" className="pdv-btn pdv-btn-outline" onClick={() => navigate("/ciisUser/adminproject")}>
+              Edit project
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* What is left */}
+      <section className="pdv-summary">
+        <div className="pdv-left">
+          <span className={`pdv-left-number ${lateTaskCount > 0 ? "is-late" : ""}`}>{openTaskCount}</span>
+          <span className="pdv-left-label">task{openTaskCount === 1 ? "" : "s"} left</span>
+          <span className="pdv-left-sub">
+            {openTaskCount === 0
+              ? "nothing open"
+              : lateTaskCount === openTaskCount
+              ? `all ${lateTaskCount} ${lateTaskCount === 1 ? "is" : "are"} late`
+              : lateTaskCount > 0
+              ? `${lateTaskCount} late`
+              : projectSummary?.nextDueDate
+              ? `next due ${formatTaskDue(projectSummary.nextDueDate)}`
+              : "none late"}
+          </span>
+        </div>
+        <div className="pdv-progress">
+          <div className="pdv-progress-head">
+            <strong>
+              {totalTaskCount} task{totalTaskCount === 1 ? "" : "s"} · {progressPct}% done
+            </strong>
+            <span className="pdv-muted">
+              {doneTaskCount} done · {openNotLateCount} open · {lateTaskCount} late
+            </span>
+          </div>
+          <div className="pdv-bar" aria-label={`${progressPct}% done`}>
+            <span className="pdv-bar-done" style={{ width: `${(doneTaskCount / barTotal) * 100}%` }} />
+            <span className="pdv-bar-open" style={{ width: `${(openNotLateCount / barTotal) * 100}%` }} />
+            <span className="pdv-bar-late" style={{ width: `${(lateTaskCount / barTotal) * 100}%` }} />
+          </div>
+          {endDatePassed && (
+            <div className="pdv-end-alert">
+              <span>
+                <strong>
+                  End date passed {daysSinceEnd} day{daysSinceEnd === 1 ? "" : "s"} ago
+                </strong>{" "}
+                ({formatShortDate(projectDetails.endDate, { withYear: true })}). Finish {openTaskCount} task
+                {openTaskCount === 1 ? "" : "s"}, then close – or set a new date.
+              </span>
+              {canManageProject && (
+                <span className="pdv-end-actions">
+                  <button
+                    type="button"
+                    className="pdv-btn pdv-btn-outline"
+                    onClick={() => setActionDialog({ type: "set-end-date", endDate: toDateInputValue(projectDetails.endDate) })}
+                  >
+                    Set new date
+                  </button>
+                  <button
+                    type="button"
+                    className="pdv-btn pdv-btn-primary"
+                    onClick={() => setActionDialog({ type: "close-project" })}
+                  >
+                    Close when done
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {!endDatePassed && projectHealth.key === "finished" && projectHealth.label === "All done" && canManageProject && (
+            <div className="pdv-end-alert pdv-end-alert-ok">
+              <span>
+                <strong>Every task is done.</strong> Close the project so it shows as finished.
+              </span>
+              <button type="button" className="pdv-btn pdv-btn-primary" onClick={() => setActionDialog({ type: "close-project" })}>
+                Close project
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="pdv-body">
+        {/* Tasks */}
+        <section className="pdv-panel">
+          <div className="pdv-panel-head">
+            <div className="pdv-view-tabs" role="tablist">
+              {VIEW_TABS.map((tab) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={tab.key}
+                  aria-selected={taskView === tab.key}
+                  className={`pdv-view-tab ${taskView === tab.key ? "is-active" : ""}`}
+                  onClick={() => setTaskView(tab.key)}
+                >
+                  {tab.label}
+                  {typeof tab.count === "number" && <span className="pdv-count">{tab.count}</span>}
+                </button>
+              ))}
+            </div>
+            {isTaskView && (
+              <button type="button" className="pdv-btn pdv-btn-primary" onClick={handleOpenCreateTaskDialog} disabled={loading.tasks}>
+                <FiPlus /> New task
+              </button>
+            )}
+          </div>
+
+          {isTaskView && (
+            <div className="pdv-filters">
+              <div className="pdv-search">
+                <FiSearch />
+                <input
+                  type="text"
+                  placeholder="Search tasks"
+                  value={taskSearchTerm}
+                  onChange={(e) => setTaskSearchTerm(e.target.value)}
+                  aria-label="Search tasks"
+                />
+                {taskSearchTerm && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setTaskSearchTerm("");
+                      setTaskPage(1);
+                      loadProjectDetails(projectId, 1, taskLimit, { taskSearchTerm: "" });
+                    }}
+                  >
+                    <FiX />
+                  </button>
+                )}
+              </div>
+              <select
+                className="pdv-select"
+                value={taskAssigneeFilter}
+                aria-label="Filter by person"
+                onChange={(event) => {
+                  const nextAssignee = event.target.value;
+                  setTaskAssigneeFilter(nextAssignee);
+                  setTaskPage(1);
+                  loadProjectDetails(projectId, 1, taskLimit, { taskAssigneeFilter: nextAssignee });
+                }}
+              >
+                {taskAssigneeOptions.map((option) => (
+                  <option value={option.value} key={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={`pdv-select ${taskFilter !== "all" ? "is-active" : ""}`}
+                value={taskFilter}
+                aria-label="Filter by status"
+                onChange={(e) => {
+                  const nextFilter = e.target.value;
+                  setTaskFilter(nextFilter);
+                  setTaskPage(1);
+                  loadProjectDetails(projectId, 1, taskLimit, { taskFilter: nextFilter });
+                }}
+              >
+                {TASK_FILTER_OPTIONS.map((option) => (
+                  <option value={option.value} key={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              {(taskFilter !== "all" || taskAssigneeFilter !== "all" || taskSearchTerm) && (
+                <button
+                  type="button"
+                  className="pdv-link-btn"
+                  onClick={() => {
+                    setTaskFilter("all");
+                    setTaskAssigneeFilter("all");
+                    setTaskSearchTerm("");
+                    setTaskPage(1);
+                    loadProjectDetails(projectId, 1, taskLimit, {
+                      taskFilter: "all",
+                      taskAssigneeFilter: "all",
+                      taskSearchTerm: "",
+                    });
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+              <span className="pdv-filters-spacer" />
+              {totalPagesCount > 1 && renderPager(true)}
+            </div>
           )}
 
+          <div className="pdv-panel-body">
+            {pauseTaskWorkspaceRender && isTaskView ? (
+              <div className="pdp-tasks-render-paused" aria-hidden="true" />
+            ) : (
+              <>
+                {taskView === "list" && renderListView()}
+                {taskView === "board" && renderBoardView()}
+                {taskView === "timeline" && renderTimelineView()}
+                {isTaskView && displayedTasks.length > 0 && totalPagesCount > 1 && (
+                  <div className="pdv-pager-foot">{renderPager(false)}</div>
+                )}
+              </>
+            )}
+
           {/* TAB 1: DOCUMENTS */}
-          {tabValue === 1 && (
+          {taskView === "files" && (
             <div className="pdp-documents-tab">
               <h2 className="pdp-documents-title">
                 Project Documents
@@ -2868,7 +2846,7 @@ const ProjectDetailsPage = () => {
           )}
 
           {/* TAB 2: PROJECT INFO & TEAM */}
-          {tabValue === 2 && (
+          {taskView === "info" && (
             <div className="pdp-info-tab">
               <h2 className="pdp-info-title">
                 Project Information & Team
@@ -3026,7 +3004,36 @@ const ProjectDetailsPage = () => {
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </section>
+
+        {/* Team workload */}
+        <aside className="pdv-workload">
+          <h3>Team workload</h3>
+          {workloadRows.length === 0 && <p className="pdv-muted">No one is on this project yet.</p>}
+          {workloadRows.map((row) => (
+            <div className="pdv-work-row" key={row.id}>
+              <span className="pdv-avatar pdv-avatar-sm" style={{ background: row.id === "unassigned" ? "#cbd5e1" : getAvatarColor(row.name) }}>
+                {row.id === "unassigned" ? <FiUser /> : getInitials(row.name)}
+              </span>
+              <div className="pdv-work-main">
+                <div className="pdv-work-top">
+                  <span className="pdv-work-name">{row.name}</span>
+                  <span className={row.overdue > 0 ? "pdv-late-text" : "pdv-muted"}>
+                    {row.open} open
+                  </span>
+                </div>
+                <div className="pdv-work-bar">
+                  <span
+                    className={row.overdue > 0 ? "is-late" : ""}
+                    style={{ width: `${(row.open / maxWorkload) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+          {workloadHint && <p className="pdv-work-hint">{workloadHint}</p>}
+        </aside>
       </div>
 
       {/* TASK DETAIL MODAL */}
@@ -3050,37 +3057,21 @@ const ProjectDetailsPage = () => {
 
             <div className="pdp-modal-body">
               <div className="pdp-task-detail-header">
-                <Chip
-                  icon={
-                    detailTask.status === "completed" ? (
-                      <Icons.CheckCircle />
-                    ) : detailTask.status === "in progress" ? (
-                      <Icons.Update />
-                    ) : detailTask.status === "pending" ? (
-                      <Icons.Schedule />
-                    ) : detailTask.status === "cancelled" ? (
-                      <Icons.Cancel />
-                    ) : detailTask.status === "on hold" ? (
-                      <Icons.Pause />
-                    ) : (
-                      <Icons.Schedule />
-                    )
-                  }
-                  label={detailTask.status?.replace(/_/g, " ")}
-                  color={getStatusColor(detailTask.status)}
-                />
-                <Chip
-                  icon={<Icons.PriorityHigh />}
-                  label={`Priority: ${detailTask.priority || "Medium"}`}
-                  color={getPriorityColor(detailTask.priority)}
-                />
-                {isTaskOverdue(detailTask) && (
-                  <Chip
-                    icon={<Icons.Bolt />}
-                    label="Overdue"
-                    color="#D32F2F"
-                  />
+                <span className={`pdv-status pdv-status-${getTaskStatusMeta(detailTask).tone}`}>
+                  {getTaskStatusMeta(detailTask).label}
+                </span>
+                <span className="pdv-muted">{getTaskStatusMeta(detailTask).hint}</span>
+                {String(detailTask.priority || "").toLowerCase() === "high" && (
+                  <span className="pdv-tag pdv-tag-red">High priority</span>
                 )}
+              </div>
+              <div className="pdv-detail-steps">
+                <span className="pdv-detail-steps-label">Next step</span>
+                {renderTaskActions(detailTask)}
+                {getTaskNextSteps(detailTask, viewer).actions.length === 0 &&
+                  !getTaskNextSteps(detailTask, viewer).lock && (
+                    <span className="pdv-muted">Nothing to do – this task will not be worked on.</span>
+                  )}
               </div>
 
               {detailTask.description && (
@@ -3126,7 +3117,16 @@ const ProjectDetailsPage = () => {
                       }
                       /{detailTask.checkpoints.length})
                     </h4>
-                    {!checkpointsEditable && <small>Checkpoints can be updated while the task is In Progress.</small>}
+                    {!checkpointsEditable && (
+                      <div className="pdv-checklist-lock">
+                        <FiLock />
+                        {isTaskLate(detailTask)
+                          ? "This task is late – the checklist opens again when your manager gives it a new date."
+                          : normalizeTaskStatus(detailTask.status) === "completed"
+                          ? "Done – reopen the task to change the checklist."
+                          : "Start the task to tick these."}
+                      </div>
+                    )}
                     <div className="pdp-checkpoint-display-list">
                       {detailTask.checkpoints.map((cp, idx) => (
                         <label
@@ -3160,7 +3160,7 @@ const ProjectDetailsPage = () => {
                     onClick={() => handleOpenEditTaskDialog(detailTask)}
                   >
                     <Icons.Edit />
-                    Edit Pending Task
+                    Edit task
                   </button>
                 </div>
               )}
@@ -3408,7 +3408,7 @@ const ProjectDetailsPage = () => {
           />
           <div className="pdp-modal-content pdp-modal-sm">
             <div className="pdp-modal-header pdp-modal-header-primary">
-              <h3>Update Task Status</h3>
+              <h3>Move task forward</h3>
             </div>
             <div className="pdp-modal-body">
               <div className="pdp-status-form">
@@ -3416,41 +3416,39 @@ const ProjectDetailsPage = () => {
                   <strong>Task:</strong> {selectedTask?.title}
                 </p>
                 <div className="pdp-status-current">
-                  <span>Current Status:</span>
-                  <Chip
-                    label={selectedTask?.status?.replace(/_/g, " ")}
-                    color={getStatusColor(selectedTask?.status)}
-                  />
+                  <span>Now:</span>
+                  <span className={`pdv-status pdv-status-${getTaskStatusMeta(selectedTask).tone}`}>
+                    {getTaskStatusMeta(selectedTask).label}
+                  </span>
                 </div>
 
                 <div className="pdp-form-group">
-                  <label>New Status *</label>
-                  <select
-                    className="pdp-select"
-                    value={selectedTask?.status || ""}
-                    onChange={(e) =>
-                      setSelectedTask({
-                        ...selectedTask,
-                        status: e.target.value,
-                      })
-                    }
-                  >
-                    {TASK_STATUS_OPTIONS.map((status) => (
-                      <option
-                        key={status.value}
-                        value={status.value}
-                        disabled={
-                          status.value === "in progress" &&
-                          !hasTaskAssignees(selectedTask)
-                        }
-                      >
-                        {status.label}
-                      </option>
-                    ))}
-                  </select>
-                  {!hasTaskAssignees(selectedTask) && (
-                    <span className="pdp-error-text">
-                      Assign a user before selecting In Progress.
+                  <label>Change to</label>
+                  <div className="pdv-step-choices" role="radiogroup">
+                    {getTaskNextSteps(selectedTask, viewer)
+                      .actions.filter((action) => action.status)
+                      .map((action) => (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={selectedTask?.nextStatus === action.status}
+                          key={action.key}
+                          disabled={action.disabled}
+                          className={`pdv-step-choice ${selectedTask?.nextStatus === action.status ? "is-selected" : ""}`}
+                          onClick={() => setSelectedTask({ ...selectedTask, nextStatus: action.status })}
+                        >
+                          <strong>
+                            {ACTION_ICONS[action.key]} {action.label}
+                          </strong>
+                          <small>
+                            Becomes {getStatusMetaByValue(action.status).label} – {getStatusMetaByValue(action.status).hint}
+                          </small>
+                        </button>
+                      ))}
+                  </div>
+                  {getTaskNextSteps(selectedTask, viewer).lock && (
+                    <span className="pdv-lock pdv-lock-clock">
+                      <FiLock /> {getTaskNextSteps(selectedTask, viewer).lock.message}
                     </span>
                   )}
                 </div>
@@ -3484,12 +3482,16 @@ const ProjectDetailsPage = () => {
                 onClick={() =>
                   handleUpdateTaskStatus(
                     selectedTask._id,
-                    selectedTask.status
+                    selectedTask.nextStatus
                   )
                 }
-                disabled={loading.tasks || !selectedTask?.status}
+                disabled={
+                  loading.tasks ||
+                  !selectedTask?.nextStatus ||
+                  Boolean(getTaskNextSteps(selectedTask, viewer).lock)
+                }
               >
-                {loading.tasks ? "Updating..." : "Update Status"}
+                {loading.tasks ? "Saving..." : "Save"}
               </button>
             </div>
           </div>
@@ -3646,7 +3648,7 @@ const ProjectDetailsPage = () => {
                 </div>
 
                 <div className="pdp-form-group">
-                  <label>Assign To (multiple users)</label>
+                  <label>Assign to (one person)</label>
                   <div
                     className={`pdp-user-tabs ${
                       taskErrors.assignedTo
@@ -3656,7 +3658,7 @@ const ProjectDetailsPage = () => {
                   >
                     {projectUsers.map((u) => {
                       const userId = getUserId(u);
-                      const isSelected = newTask.assignedUsers.includes(userId);
+                      const isSelected = (newTask.assignedUsers || [])[0] === userId;
                       return (
                         <label
                           className={`pdp-user-tab ${
@@ -3665,9 +3667,13 @@ const ProjectDetailsPage = () => {
                           key={userId}
                         >
                           <input
-                            type="checkbox"
+                            type="radio"
+                            name="pdp-task-owner"
                             checked={isSelected}
                             onChange={() => toggleTaskAssignedUser(userId)}
+                            onClick={() => {
+                              if (isSelected) toggleTaskAssignedUser(userId);
+                            }}
                           />
                           <span className="pdp-user-avatar">
                             {String(u.name || "U")
@@ -3735,7 +3741,7 @@ const ProjectDetailsPage = () => {
                   </div>
 
                   <div className="pdp-form-group">
-                    <label>Initial Status</label>
+                    <label>Start as</label>
                     <select
                       className="pdp-select"
                       value={hasOverdueStatus(editingTask) ? "overdue" : newTask.status}
@@ -3745,7 +3751,7 @@ const ProjectDetailsPage = () => {
                         setNewTask({ ...newTask, status: e.target.value })
                       }
                     >
-                      {hasOverdueStatus(editingTask) && <option value="overdue">Overdue</option>}
+                      {hasOverdueStatus(editingTask) && <option value="overdue">Late</option>}
                       {TASK_STATUS_OPTIONS.map((status) => (
                         <option
                           key={status.value}
@@ -3964,6 +3970,183 @@ const ProjectDetailsPage = () => {
                   : editingTask
                   ? "Update Task"
                   : "Create Task"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SMALL ACTION DIALOG: ask for time / extend / delegate / mark done / end date / close */}
+      {actionDialog && (
+        <div className="pdp-modal">
+          <div className="pdp-modal-backdrop" onClick={() => !actionSaving && setActionDialog(null)} />
+          <div className="pdp-modal-content pdp-modal-sm pdv-action-dialog" role="dialog" aria-modal="true">
+            <div className="pdp-modal-header pdp-modal-header-primary">
+              <h3>
+                {{
+                  "ask-time": "Ask for more time",
+                  extend: "Extend due date",
+                  delegate: "Delegate task",
+                  "manager-done": "Mark late task done",
+                  "set-end-date": "Set a new end date",
+                  "close-project": "Close project",
+                }[actionDialog.type]}
+              </h3>
+              <button
+                type="button"
+                className="pdp-modal-close"
+                onClick={() => setActionDialog(null)}
+                disabled={actionSaving}
+                aria-label="Close"
+              >
+                <Icons.Close />
+              </button>
+            </div>
+            <div className="pdp-modal-body">
+              {actionDialog.task && (
+                <p className="pdv-dialog-task">
+                  <strong>{actionDialog.task.title}</strong>
+                  <br />
+                  {renderDueText(actionDialog.task)}
+                </p>
+              )}
+
+              {actionDialog.type === "ask-time" && (
+                <>
+                  <div className="pdp-form-group">
+                    <label>How many more days?</label>
+                    <div className="pdv-day-choices">
+                      {[1, 2, 3, 5, 7, 14].map((days) => (
+                        <button
+                          type="button"
+                          key={days}
+                          className={`pdv-day-choice ${Number(actionDialog.days) === days ? "is-selected" : ""}`}
+                          onClick={() => setActionDialog((prev) => ({ ...prev, days }))}
+                        >
+                          +{days}
+                        </button>
+                      ))}
+                    </div>
+                    <small className="pdv-muted">
+                      New due date if approved: {formatShortDate(new Date(Date.now() + (Number(actionDialog.days) || 1) * DAY_MS), { withYear: true })}
+                    </small>
+                  </div>
+                  <div className="pdp-form-group">
+                    <label>Why do you need it? (optional)</label>
+                    <textarea
+                      className="pdp-textarea"
+                      rows="3"
+                      value={actionDialog.reason}
+                      onChange={(e) => setActionDialog((prev) => ({ ...prev, reason: e.target.value }))}
+                      placeholder="For example: waiting for the API keys from the client"
+                    />
+                  </div>
+                </>
+              )}
+
+              {actionDialog.type === "extend" && (
+                <div className="pdp-form-group">
+                  <label>New due date and time</label>
+                  <input
+                    type="datetime-local"
+                    className="pdp-input"
+                    min={getMinDateTimeLocal()}
+                    value={actionDialog.dueDate}
+                    onChange={(e) => setActionDialog((prev) => ({ ...prev, dueDate: e.target.value }))}
+                  />
+                  <small className="pdv-muted">The task goes back to To do with this date.</small>
+                </div>
+              )}
+
+              {actionDialog.type === "delegate" && (
+                <div className="pdp-form-group">
+                  <label>Who should do it?</label>
+                  <div className="pdv-person-list" role="radiogroup">
+                    {projectUsers.map((user) => {
+                      const userId = getUserId(user);
+                      const row = workloadRows.find((item) => item.id === userId);
+                      return (
+                        <label key={userId} className={`pdv-person ${actionDialog.userId === userId ? "is-selected" : ""}`}>
+                          <input
+                            type="radio"
+                            name="pdv-delegate"
+                            checked={actionDialog.userId === userId}
+                            onChange={() => setActionDialog((prev) => ({ ...prev, userId }))}
+                          />
+                          <span className="pdv-avatar pdv-avatar-sm" style={{ background: getAvatarColor(user.name) }}>
+                            {getInitials(user.name)}
+                          </span>
+                          <span className="pdv-person-name">{user.name || user.email}</span>
+                          <span className="pdv-muted">{row ? `${row.open} open` : ""}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {actionDialog.type === "manager-done" && (
+                <div className="pdp-form-group">
+                  <label>Note (optional)</label>
+                  <textarea
+                    className="pdp-textarea"
+                    rows="3"
+                    value={actionDialog.remark}
+                    onChange={(e) => setActionDialog((prev) => ({ ...prev, remark: e.target.value }))}
+                    placeholder="What was finished?"
+                  />
+                </div>
+              )}
+
+              {actionDialog.type === "set-end-date" && (
+                <div className="pdp-form-group">
+                  <label>New end date</label>
+                  <input
+                    type="date"
+                    className="pdp-input"
+                    value={actionDialog.endDate}
+                    min={toDateInputValue(projectDetails.startDate) || undefined}
+                    onChange={(e) => setActionDialog((prev) => ({ ...prev, endDate: e.target.value }))}
+                  />
+                  <small className="pdv-muted">
+                    {openTaskCount} task{openTaskCount === 1 ? " is" : "s are"} still open.
+                  </small>
+                </div>
+              )}
+
+              {actionDialog.type === "close-project" && (
+                <p>
+                  {openTaskCount > 0
+                    ? `${openTaskCount} task${openTaskCount === 1 ? " is" : "s are"} still open. Finish or cancel them before closing.`
+                    : "Every task is done. The project will show as Finished."}
+                </p>
+              )}
+            </div>
+            <div className="pdp-modal-footer">
+              <button
+                type="button"
+                className="pdp-button pdp-button-outline"
+                onClick={() => setActionDialog(null)}
+                disabled={actionSaving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="pdp-button pdp-button-primary"
+                onClick={submitActionDialog}
+                disabled={actionSaving || (actionDialog.type === "close-project" && openTaskCount > 0)}
+              >
+                {actionSaving
+                  ? "Saving..."
+                  : {
+                      "ask-time": "Send to manager",
+                      extend: "Save new date",
+                      delegate: "Hand over",
+                      "manager-done": "Mark done",
+                      "set-end-date": "Save end date",
+                      "close-project": "Close project",
+                    }[actionDialog.type]}
               </button>
             </div>
           </div>

@@ -13,7 +13,12 @@ import {
   FiDownload,
   FiFileText,
   FiFolder,
+  FiMail,
+  FiMapPin,
+  FiMessageCircle,
   FiMoreVertical,
+  FiPhone,
+  FiSearch,
   FiTrash2,
   FiUploadCloud,
   FiUser,
@@ -32,6 +37,7 @@ import {
   CLIENT_PORTAL_SELECTION_EVENT,
 } from '../utils/clientPortalData';
 import './ActiveClientsOverview.css';
+import { getClientStatus, getRenewalInfo, getPlanLabel, getCallLink, getWhatsAppLink, formatClientDate } from '../utils/clientHealth';
 
 const getAuthToken = () => accountStorage.getItem('token') || accountStorage.getItem('authToken');
 const ACTIVE_CLIENTS_PAGE_SIZE = 50;
@@ -168,7 +174,19 @@ const getInitials = value => {
 
 const getStatusClass = value => String(value || 'pending').toLowerCase().replace(/\s+/g, '-');
 
-const getTaskDueDate = task => task.dueDate || task.deadline || task.endDate || task.createdAt;
+// Many plan tasks have no due date. The old fallback to createdAt showed the creation day
+// ("21 May 2026") as if it were the due date, which looked six months overdue while the
+// Overdue card said 0. Show "No due date" instead.
+const getTaskDueDate = task => task.dueDate || task.dueDateTime || task.deadline || task.endDate || null;
+const formatTaskDue = task => {
+  const due = getTaskDueDate(task);
+  return due ? formatDate(due) : 'No due date';
+};
+const isTaskUnassigned = task => !(
+  task.assignedToName || task.assigneeName || task.assignedUserName || task.employeeName ||
+  task.assignedTo || task.assignee || task.assigneeId ||
+  (Array.isArray(task.assignedUsers) && task.assignedUsers.length)
+);
 
 const getNameFromValue = value => {
   if (!value) return '';
@@ -207,6 +225,7 @@ const getTaskFilterLabel = filter => ({
   all: 'All Tasks',
   completed: 'Completed Tasks',
   'in-progress': 'In Progress Tasks',
+  open: 'Open Tasks',
   overdue: 'Overdue Tasks',
 }[filter] || 'All Tasks');
 
@@ -215,6 +234,7 @@ const taskMatchesFilter = (task, filter) => {
   const status = getStatusClass(getTaskStatus(task));
   if (filter === 'completed') return status === 'completed';
   if (filter === 'in-progress') return status === 'in-progress';
+  if (filter === 'open') return status !== 'completed';
   if (filter === 'overdue') return status === 'overdue';
   return true;
 };
@@ -285,6 +305,12 @@ const ActiveClientsOverview = () => {
   const [error, setError] = useState('');
   const [apiInfo, setApiInfo] = useState({ totalItems: 0, companyCode: '' });
   const [activeTab, setActiveTab] = useState('tasks');
+  // Notes tab (Clients audit bug 10): notes per client id, plus the composer state.
+  const [clientNotesMap, setClientNotesMap] = useState({});
+  const [noteText, setNoteText] = useState('');
+  const [noteFollowUp, setNoteFollowUp] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [notesError, setNotesError] = useState('');
   const [taskFilter, setTaskFilter] = useState('all');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showTasksModal, setShowTasksModal] = useState(false);
@@ -311,8 +337,9 @@ const ActiveClientsOverview = () => {
 
   const isClientUser = String(user?.companyRole || user?.role || '').toLowerCase() === 'client';
 
+  // Company first, contact person second: "Ashutosh Rai" appeared 4 times in the list.
   const getClientPrimaryName = client => (
-    String(client?.client || client?.name || client?.clientName || client?.contactPerson || client?.company || client?.businessName || 'Client').trim()
+    String(client?.company || client?.businessName || client?.client || client?.name || client?.clientName || client?.contactPerson || 'Client').trim()
   );
 
   const getClientSubtitle = client => {
@@ -325,7 +352,7 @@ const ActiveClientsOverview = () => {
     }
     const contact = String(client.client || client.contactPerson || '').trim();
     if (contact && contact.toLowerCase() !== primary.toLowerCase()) {
-      return `${contact} • ${code}`;
+      return `${contact}${client.city ? ` • ${client.city}` : ''} • ${code}`;
     }
     if (client.city) {
       return `${client.city} • ${code}`;
@@ -402,6 +429,7 @@ const ActiveClientsOverview = () => {
     const expectedTaskCount = Number(({
       completed: selectedClient.stats?.completedTasks,
       'in-progress': selectedClient.stats?.inProgressTasks,
+      open: Math.max(0, Number(selectedClient.stats?.totalTasks || 0) - Number(selectedClient.stats?.completedTasks || 0)),
       overdue: selectedClient.stats?.overdueTasks,
       all: selectedClient.stats?.totalTasks,
     })[taskFilter] || 0);
@@ -458,6 +486,39 @@ const ActiveClientsOverview = () => {
     loadAllModalTasks();
     return () => { cancelled = true; };
   }, [showTasksModal, taskFilter, selectedClient?.client?._id]);
+
+  const selectedClientIdForNotes = selectedClient?.client?._id;
+  useEffect(() => {
+    if (activeTab !== 'notes' || !selectedClientIdForNotes || clientNotesMap[selectedClientIdForNotes]) return undefined;
+    let cancelled = false;
+    clientsApi.get(`/${selectedClientIdForNotes}/notes`)
+      .then(response => { if (!cancelled) setClientNotesMap(prev => ({ ...prev, [selectedClientIdForNotes]: response.data?.data || [] })); })
+      .catch(err => { if (!cancelled) setNotesError(err.response?.data?.message || 'Could not load notes'); });
+    return () => { cancelled = true; };
+  }, [activeTab, selectedClientIdForNotes, clientNotesMap]);
+
+  const handleSaveNote = async () => {
+    const text = noteText.trim();
+    if (!text || !selectedClientIdForNotes) return;
+    setSavingNote(true);
+    setNotesError('');
+    try {
+      const response = await clientsApi.post(`/${selectedClientIdForNotes}/notes`, {
+        text,
+        followUpAt: noteFollowUp ? new Date(noteFollowUp).toISOString() : null,
+      });
+      const note = response.data?.data;
+      if (note) {
+        setClientNotesMap(prev => ({ ...prev, [selectedClientIdForNotes]: [note, ...(prev[selectedClientIdForNotes] || [])] }));
+      }
+      setNoteText('');
+      setNoteFollowUp('');
+    } catch (err) {
+      setNotesError(err.response?.data?.message || 'Could not save the note');
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   const applyTaskFilter = filter => {
     setTaskFilter(filter);
@@ -826,6 +887,9 @@ const ActiveClientsOverview = () => {
 
       const { clients: loadedClients } = await fetchActiveClients(companyCode);
       const active = loadedClients;
+      // Show the list right away; task counters fill in when the summary request returns.
+      setClients(loadedClients);
+      setLoading(false);
 
       let bulkStatsMap = {};
       if (active.length > 0) {
@@ -952,8 +1016,18 @@ const ActiveClientsOverview = () => {
           <aside className="ActiveClientsOverview-clientList">
             <div className="ActiveClientsOverview-listTitle">
               <span><FiUsers /></span>
-              <strong>All Clients ({activeClients.length})</strong>
+              <strong>Clients ({activeClients.length})</strong>
             </div>
+            <label className="ActiveClientsOverview-search">
+              <FiSearch />
+              <input
+                type="search"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder="Search company, contact or code"
+                aria-label="Search clients"
+              />
+            </label>
 
             <div className="ActiveClientsOverview-clientRows">
               {filteredClients.length === 0 ? (
@@ -985,7 +1059,11 @@ const ActiveClientsOverview = () => {
                       <strong>{name}</strong>
                       <small>{getClientSubtitle(client)}</small>
                     </span>
-                    <em>Active</em>
+                    {(() => {
+                      // Real status: On hold / Plan expired / Active, instead of "Active" for everyone.
+                      const status = getClientStatus(client);
+                      return <em className={`ActiveClientsOverview-status--${status.tone}`}>{status.label}</em>;
+                    })()}
                     <FiChevronRight />
                   </button>
                 );
@@ -1010,7 +1088,7 @@ const ActiveClientsOverview = () => {
                     <div>
                       <div className="ActiveClientsOverview-nameLine">
                         <h1>{selectedName}</h1>
-                        <span>Active</span>
+                        <span className={`ActiveClientsOverview-status--${getClientStatus(selectedClient.client).tone}`}>{getClientStatus(selectedClient.client).label}</span>
                       </div>
                       <p>
                         {getClientSubtitle(selectedClient.client)}
@@ -1067,10 +1145,24 @@ const ActiveClientsOverview = () => {
 
                   <div className="ActiveClientsOverview-profileActions">
                     <div className="ActiveClientsOverview-profileActionRow">
-                      <button type="button" onClick={() => setShowProfileModal(true)}><FiUser /> View Client Profile</button>
-                      <button type="button" aria-label="More actions" onClick={() => setShowProfileModal(true)}><FiMoreVertical /></button>
+                      {/* Opens the full client page instead of a pop-up that repeated the header numbers. */}
+                      <button type="button" onClick={() => navigate(`/ciisUser/emp-client/${selectedClient.client._id}`, { state: { client: selectedClient.client } })}><FiUser /> Open client profile</button>
                     </div>
-                    <label className="ActiveClientsOverview-uploadPrimary" title={selectedClient ? `Upload document for ${selectedName}` : 'Select a client first'}>
+                    <div className="ActiveClientsOverview-contactRow">
+                      <a
+                        className={`ActiveClientsOverview-contactBtn ${getCallLink(selectedClient.client.phone) ? '' : 'is-disabled'}`}
+                        href={getCallLink(selectedClient.client.phone) || undefined}
+                        title={selectedClient.client.phone ? `Call ${selectedClient.client.phone}` : 'No phone number saved'}
+                      ><FiPhone /> Call</a>
+                      <a
+                        className={`ActiveClientsOverview-contactBtn ActiveClientsOverview-contactBtn--whatsapp ${getWhatsAppLink(selectedClient.client.phone) ? '' : 'is-disabled'}`}
+                        href={getWhatsAppLink(selectedClient.client.phone, `Hello ${selectedClient.client.client || ''},`) || undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={selectedClient.client.phone ? 'WhatsApp' : 'No phone number saved'}
+                      ><FiMessageCircle /> WhatsApp</a>
+                    </div>
+                    <label className="ActiveClientsOverview-uploadSecondary" title={selectedClient ? `Upload document for ${selectedName}` : 'Select a client first'}>
                       <FiUploadCloud /> {uploading ? 'Uploading...' : 'Upload Document'}
                       <input
                         type="file"
@@ -1104,16 +1196,22 @@ const ActiveClientsOverview = () => {
                       <div><p>Completed</p><strong>{selectedStats.completedTasks || 0}</strong></div>
                       <button type="button" onClick={event => { event.stopPropagation(); openTaskModal('completed'); }}>View completed <FiChevronRight /></button>
                     </article>
+                    {/* 49 total = 11 completed + 38 pending, but there was no Pending card and
+                        "In Progress 0" hid the 38 open tasks. This card shows all open work. */}
                     <article
-                      className={taskFilter === 'in-progress' ? 'is-active' : ''}
+                      className={taskFilter === 'open' ? 'is-active' : ''}
                       role="button"
                       tabIndex={0}
-                      onClick={() => applyTaskFilter('in-progress')}
-                      onKeyDown={event => handleSummaryCardKeyDown(event, 'in-progress')}
+                      onClick={() => applyTaskFilter('open')}
+                      onKeyDown={event => handleSummaryCardKeyDown(event, 'open')}
                     >
                       <span className="tone-orange"><FiClock /></span>
-                      <div><p>In Progress</p><strong>{selectedStats.inProgressTasks || 0}</strong></div>
-                      <button type="button" onClick={event => { event.stopPropagation(); openTaskModal('in-progress'); }}>View in progress <FiChevronRight /></button>
+                      <div>
+                        <p>Open</p>
+                        <strong>{Math.max(0, (selectedStats.totalTasks || 0) - (selectedStats.completedTasks || 0))}</strong>
+                        <small className="ActiveClientsOverview-cardHint">{selectedStats.inProgressTasks || 0} in progress</small>
+                      </div>
+                      <button type="button" onClick={event => { event.stopPropagation(); openTaskModal('open'); }}>View open <FiChevronRight /></button>
                     </article>
                     <article
                       className={taskFilter === 'overdue' ? 'is-active' : ''}
@@ -1139,6 +1237,27 @@ const ActiveClientsOverview = () => {
                     </article>
                   </div>
                 </section>
+
+                {(() => {
+                  // Recommended next actions: flag what needs doing instead of hiding it (audit 6).
+                  const openTasks = selectedTasks.filter(task => getStatusClass(getTaskStatus(task)) !== 'completed');
+                  const unassigned = openTasks.filter(isTaskUnassigned).length;
+                  const noDue = openTasks.filter(task => !getTaskDueDate(task)).length;
+                  const renewal = getRenewalInfo(selectedClient.client);
+                  const items = [
+                    unassigned > 0 && `${unassigned} open task${unassigned === 1 ? ' is' : 's are'} not assigned to anyone`,
+                    noDue > 0 && `${noDue} open task${noDue === 1 ? ' has' : 's have'} no due date`,
+                    renewal.daysLeft !== null && renewal.daysLeft < 0 && `Plan ${renewal.label.toLowerCase()} – send a renewal reminder`,
+                    renewal.daysLeft !== null && renewal.daysLeft >= 0 && renewal.daysLeft <= 30 && `Plan ${renewal.label.toLowerCase()}`,
+                  ].filter(Boolean);
+                  if (!items.length) return null;
+                  return (
+                    <section className="ActiveClientsOverview-nextActions" aria-label="Recommended next actions">
+                      <strong><FiAlertTriangle /> Needs attention</strong>
+                      <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>
+                    </section>
+                  );
+                })()}
 
                 <section className="ActiveClientsOverview-tabsPanel">
                   <nav className="ActiveClientsOverview-tabs">
@@ -1185,7 +1304,7 @@ const ActiveClientsOverview = () => {
                                     </div>
                                   </td>
                                   <td><span className={`status-${getStatusClass(status)}`}>{status}</span></td>
-                                  <td>{formatDate(getTaskDueDate(task))}</td>
+                                  <td className={getTaskDueDate(task) ? '' : 'ActiveClientsOverview-noDue'}>{formatTaskDue(task)}</td>
                                   <td>
                                     <div className="ActiveClientsOverview-assignee">
                                       <span>{getInitials(assigned)}</span>
@@ -1207,11 +1326,60 @@ const ActiveClientsOverview = () => {
                           </tbody>
                         </table>
                       ) : (
-                        <div className="ActiveClientsOverview-placeholder">
-                          {activeTab === 'documents' && `${selectedDocuments.length} documents are available in the recent documents panel.`}
-                          {activeTab === 'details' && `${selectedName} details are shown in the profile header.`}
-                          {activeTab === 'notes' && 'No notes added yet.'}
-                        </div>
+                        activeTab === 'details' ? (
+                          // Real contact details instead of "details are shown in the profile header".
+                          <dl className="ActiveClientsOverview-detailsGrid">
+                            <div><dt><FiUser /> Contact person</dt><dd>{selectedClient.client.client || '—'}</dd></div>
+                            <div><dt><FiPhone /> Phone</dt><dd>{selectedClient.client.phone ? <a href={getCallLink(selectedClient.client.phone)}>{selectedClient.client.phone}</a> : '—'}</dd></div>
+                            <div><dt><FiMail /> Email</dt><dd>{selectedClient.client.email ? <a href={`mailto:${selectedClient.client.email}`}>{selectedClient.client.email}</a> : '—'}</dd></div>
+                            <div><dt><FiMapPin /> Address</dt><dd>{[selectedClient.client.address, selectedClient.client.city, selectedClient.client.state].filter(Boolean).join(', ') || '—'}</dd></div>
+                            <div><dt><FiFileText /> GST / PAN</dt><dd>{[selectedClient.client.gst, selectedClient.client.pan].filter(Boolean).join(' · ') || '—'}</dd></div>
+                            <div><dt><FiBriefcase /> Plan</dt><dd>{getPlanLabel(selectedClient.client)}</dd></div>
+                            <div><dt><FiClock /> Renewal</dt><dd>{getRenewalInfo(selectedClient.client).label}{getRenewalInfo(selectedClient.client).detail ? ` (${getRenewalInfo(selectedClient.client).detail})` : ''}</dd></div>
+                            <div><dt><FiUsers /> Account managers</dt><dd>{(selectedClient.client.projectManager || []).join(', ') || '—'}</dd></div>
+                          </dl>
+                        ) : activeTab === 'notes' ? (
+                          <div className="ActiveClientsOverview-notes">
+                            <label className="ActiveClientsOverview-noteComposer">
+                              <span>New note</span>
+                              <textarea
+                                value={noteText}
+                                onChange={event => setNoteText(event.target.value)}
+                                placeholder="Summarise the call or meeting…"
+                                rows={3}
+                                maxLength={2000}
+                              />
+                            </label>
+                            <div className="ActiveClientsOverview-noteActions">
+                              <label>
+                                <span>Follow-up (optional)</span>
+                                <input type="datetime-local" value={noteFollowUp} onChange={event => setNoteFollowUp(event.target.value)} />
+                              </label>
+                              <button type="button" onClick={handleSaveNote} disabled={savingNote || !noteText.trim()}>
+                                {savingNote ? 'Saving…' : 'Save note'}
+                              </button>
+                            </div>
+                            {notesError && <p className="ActiveClientsOverview-notesError">{notesError}</p>}
+                            <ul className="ActiveClientsOverview-noteList">
+                              {(clientNotesMap[selectedClient.client._id] || []).map(note => (
+                                <li key={note._id || note.createdAt}>
+                                  <p>{note.text}</p>
+                                  <small>
+                                    {note.authorName || 'Team member'} · {formatClientDate(note.createdAt)}
+                                    {note.followUpAt ? ` · Follow up ${formatClientDate(note.followUpAt)}` : ''}
+                                  </small>
+                                </li>
+                              ))}
+                              {clientNotesMap[selectedClient.client._id] && !clientNotesMap[selectedClient.client._id].length && (
+                                <li className="ActiveClientsOverview-noteEmpty">No notes yet. Add the first note above.</li>
+                              )}
+                            </ul>
+                          </div>
+                        ) : (
+                          <div className="ActiveClientsOverview-placeholder">
+                            {`${selectedDocuments.length} documents are available in the recent documents panel.`}
+                          </div>
+                        )
                       )}
                       <button type="button" className="ActiveClientsOverview-tableFooter" onClick={() => openTaskModal(taskFilter)}>
                         View All Tasks <FiChevronRight />
@@ -1311,7 +1479,7 @@ const ActiveClientsOverview = () => {
               <button type="button" aria-label="Close profile" onClick={() => setShowProfileModal(false)}><FiX /></button>
             </header>
             <div className="ActiveClientsOverview-profileDetails">
-              <article><span>Status</span><strong>Active</strong></article>
+              <article><span>Status</span><strong>{getClientStatus(selectedClient.client).label}</strong></article>
               <article><span>Total Tasks</span><strong>{selectedStats.totalTasks || 0}</strong></article>
               <article><span>Documents</span><strong>{selectedDocuments.length}</strong></article>
               <article><span>Completion</span><strong>{selectedStats.completionRate || 0}%</strong></article>
@@ -1337,7 +1505,7 @@ const ActiveClientsOverview = () => {
               <button type="button" aria-label="Close tasks" onClick={() => setShowTasksModal(false)}><FiX /></button>
             </header>
             <div className="ActiveClientsOverview-modalFilters">
-              {['all', 'completed', 'in-progress', 'overdue'].map(filter => (
+              {['all', 'completed', 'open', 'overdue'].map(filter => (
                 <button
                   key={filter}
                   type="button"
@@ -1373,7 +1541,7 @@ const ActiveClientsOverview = () => {
                           </div>
                         </td>
                         <td><span className={`status-${getStatusClass(status)}`}>{status}</span></td>
-                        <td>{formatDate(getTaskDueDate(task))}</td>
+                        <td className={getTaskDueDate(task) ? '' : 'ActiveClientsOverview-noDue'}>{formatTaskDue(task)}</td>
                         <td>{assigned}</td>
                         <td>{task.serviceName || task.service || 'Service task'}</td>
                       </tr>

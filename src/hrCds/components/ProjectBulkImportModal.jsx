@@ -110,7 +110,7 @@ const ProjectBulkImportModal = ({
       setTimeout(() => {
         try {
           window.URL.revokeObjectURL(url);
-        } catch (_) {}
+        } catch { /* The URL may already have been released. */ }
       }, 1000);
     } catch (err) {
       console.error("Failed to download demo excel template:", err);
@@ -125,7 +125,7 @@ const ProjectBulkImportModal = ({
         } else if (err.message) {
           message = err.message;
         }
-      } catch (_) {}
+      } catch { /* Keep the fallback error message. */ }
       setErrorMessage(message);
     } finally {
       setIsDownloadingTemplate(false);

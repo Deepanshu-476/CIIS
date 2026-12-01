@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  z-index: 1520;
+  z-index: 1290;
   font-family: inherit;
   animation: fb-messenger-slide-up 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   overscroll-behavior: contain;
@@ -50,7 +50,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1490;
+  z-index: 1240;
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -1446,3 +1446,8 @@
   white-space: nowrap;
   max-width: 220px;
 }
+
+/* QA B07: hide the floating Chats button while a dialog is open. */
+body:has(.MuiModal-root:not(.MuiModal-hidden)) .portal-messenger-launcher,
+body:has(.activity-modal-backdrop) .portal-messenger-launcher,
+body:has([role="dialog"][aria-modal="true"]) .portal-messenger-launcher { opacity: 0; pointer-events: none; }

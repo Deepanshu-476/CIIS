@@ -560,6 +560,19 @@ const UserDashboard = () => {
   const [quickDepartmentsLoading, setQuickDepartmentsLoading] = useState(false);
   const [quickAssigneeOpen, setQuickAssigneeOpen] = useState(false);
   const [weather, setWeather] = useState({ loading: false, temperature: null, feelsLike: null, label: 'Weather' });
+  // Bumped by the "Enable location for weather" button to ask for location again (QA B16).
+  const [weatherRequest, setWeatherRequest] = useState(0);
+  const requestWeatherLocation = useCallback(async () => {
+    try {
+      const permission = await navigator.permissions?.query?.({ name: 'geolocation' });
+      if (permission?.state === 'denied') {
+        toast.info('Location is blocked for this site. Allow it from the lock icon in the address bar, then try again.');
+        return;
+      }
+    } catch { /* permissions API not available: just try */ }
+    setWeather(current => ({ ...current, loading: true }));
+    setWeatherRequest(count => count + 1);
+  }, []);
   const [focusStats, setFocusStats] = useState(() => {
     const cached = initialDashboardSnapshot.focusStats;
     if (cached?.date === getIndiaDateKey(new Date())) {
@@ -763,7 +776,7 @@ const UserDashboard = () => {
       window.clearTimeout(stopLoadingTimer);
       controller.abort();
     };
-  }, [initialLoadDone]);
+  }, [initialLoadDone, weatherRequest]);
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const currentMonth = currentDate.getMonth();
@@ -1259,14 +1272,16 @@ const UserDashboard = () => {
       const pending = Number(all.pending?.count) || 0;
       const overdue = Number(all.overdue?.count) || 0;
       const explicitOnHold = Number(all.onHold?.count ?? all.on_hold?.count ?? all.onHold ?? all.on_hold ?? 0) || 0;
-      const onHold = explicitOnHold || Math.max(0, apiTotal - (completed + inProgress + pending + overdue));
+      const cancelled = (Number(all.cancelled?.count) || 0) + (Number(all.rejected?.count) || 0);
+      const onHold = explicitOnHold || Math.max(0, apiTotal - (completed + inProgress + pending + overdue + cancelled));
       const resolvedCounts = {
-        total: Math.max(apiTotal, completed + inProgress + pending + overdue + onHold),
+        total: Math.max(apiTotal, completed + inProgress + pending + overdue + onHold + cancelled),
         completed,
         inProgress,
         pending,
         overdue,
-        onHold
+        onHold,
+        cancelled
       };
       setDashboardTaskStats({
         loading: false,
@@ -2180,16 +2195,18 @@ const UserDashboard = () => {
     const pending = Number(dashboardTaskStats.pending) || 0;
     const overdue = Number(dashboardTaskStats.overdue) || 0;
     const rawOnHold = Number(dashboardTaskStats.onHold ?? dashboardTaskStats.on_hold ?? 0) || 0;
+    const cancelled = Number(dashboardTaskStats.cancelled) || 0;
     const apiTotal = Number(dashboardTaskStats.total) || 0;
-    const onHold = rawOnHold || Math.max(0, apiTotal - (completed + inProgress + pending + overdue));
-    const total = Math.max(apiTotal, completed + inProgress + pending + overdue + onHold);
+    const onHold = rawOnHold || Math.max(0, apiTotal - (completed + inProgress + pending + overdue + cancelled));
+    const total = Math.max(apiTotal, completed + inProgress + pending + overdue + onHold + cancelled);
     return {
       total,
       completed,
       inProgress,
       pending,
       overdue,
-      onHold
+      onHold,
+      cancelled
     };
   }, [dashboardTaskStats]);
 
@@ -2201,7 +2218,8 @@ const UserDashboard = () => {
     const inProgressDeg = doneDeg + (taskSummary.inProgress / taskSummary.total) * 360;
     const pendingDeg = inProgressDeg + (taskSummary.pending / taskSummary.total) * 360;
     const onHoldDeg = pendingDeg + (taskSummary.onHold / taskSummary.total) * 360;
-    return `conic-gradient(#19b978 0deg ${doneDeg}deg, #4b8ff0 ${doneDeg}deg ${inProgressDeg}deg, #f6aa2c ${inProgressDeg}deg ${pendingDeg}deg, #8b5cf6 ${pendingDeg}deg ${onHoldDeg}deg, #ef496d ${onHoldDeg}deg 360deg)`;
+    const overdueDeg = onHoldDeg + (taskSummary.overdue / taskSummary.total) * 360;
+    return `conic-gradient(#19b978 0deg ${doneDeg}deg, #4b8ff0 ${doneDeg}deg ${inProgressDeg}deg, #f6aa2c ${inProgressDeg}deg ${pendingDeg}deg, #8b5cf6 ${pendingDeg}deg ${onHoldDeg}deg, #ef496d ${onHoldDeg}deg ${overdueDeg}deg, #94a3b8 ${overdueDeg}deg 360deg)`;
   }, [taskSummary]);
 
   const productivityScore = productivityData.score || 0;
@@ -2305,10 +2323,16 @@ const UserDashboard = () => {
       const status = String(task.userStatus || task.overallStatus || task.status || '').toLowerCase();
       return status.includes('complete') || status === 'done';
     }).length;
+    // Past its end date and not finished = overdue, even if the stored status still says "active" (QA B12).
+    const endDate = project.endDate ? new Date(project.endDate) : null;
+    const storedStatus = String(project.status || '').toLowerCase();
+    const finished = ['completed', 'done', 'finished', 'cancelled'].includes(storedStatus) || (tasks.length > 0 && completed === tasks.length);
+    const endOfEndDate = endDate && !Number.isNaN(endDate.getTime()) ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59, 999) : null;
     return {
       ...project,
       taskCount: tasks.length,
-      progress: tasks.length ? Math.round((completed / tasks.length) * 100) : 0
+      progress: tasks.length ? Math.round((completed / tasks.length) * 100) : 0,
+      isOverdue: Boolean(endOfEndDate && endOfEndDate < new Date() && !finished)
     };
   }).sort((a, b) => {
     const progressDifference = b.progress - a.progress;
@@ -2331,7 +2355,8 @@ const UserDashboard = () => {
   ];
 
   const enabledQuickActionLabels = ['New Task', 'Apply Leave', 'Request Asset', 'Meetings', 'My Attendance', 'My Notes'];
-  const visibleQuickActions = quickActions.filter(action => enabledQuickActionLabels.includes(action.label));
+  // Actions without a form ("coming soon", e.g. My Notes) are hidden until they work (QA B19).
+  const visibleQuickActions = quickActions.filter(action => enabledQuickActionLabels.includes(action.label) && action.fields);
   const selectedQuickLeavePolicy = useMemo(
     () => quickLeavePolicies.find(policy => String(policy?.leaveType || '').trim() === quickForm.type) || null,
     [quickForm.type, quickLeavePolicies]
@@ -2621,8 +2646,14 @@ const UserDashboard = () => {
         }
         case 'Schedule Meeting': await axios.post('/meetings/create', { ...quickForm, attendees: [getCurrentUserId(user)], companyCode, createdBy: getCurrentUserId(user), dates: [quickForm.date] }); break;
         case 'New Task': {
+          // QA B13: title and a future due date are required before anything is sent.
+          if (!String(quickForm.title || '').trim()) throw new Error('Please enter a task title');
+          if (!quickForm.dueDateTime) throw new Error('Please select a due date');
           const dueDate = new Date(quickForm.dueDateTime);
           if (Number.isNaN(dueDate.getTime())) throw new Error('Please enter a valid due date');
+          if (dueDate.getTime() < Date.now() - 60 * 1000) throw new Error('Due date cannot be in the past');
+          quickForm.title = String(quickForm.title || '');
+          quickForm.description = String(quickForm.description || '');
           if (quickTaskType === 'personal') {
             const body = new FormData();
             body.append('title', quickForm.title.trim());
@@ -2828,17 +2859,16 @@ const UserDashboard = () => {
                 const itemDate = new Date(item.date || Date.now());
                 const title = item.title || (item.type === 'attendance' ? `${formatActivityStatusLabel(item.status || 'Attendance')} recorded` : 'Activity');
                 const subtitle = item.subtitle || item.assignedTo || item.totalTime || 'Your workspace';
-                return <article className={`activity-modal-row activity-type-${item.type}`} key={item._id || item.id || `${item.type}-${index}`}>
+                const activityTarget = item.targetPath || (item.type === 'attendance' ? '/ciisUser/attendance' : item.type === 'task' || item.type === 'project-task' ? '/ciisUser/task-management?period=all' : '');
+                const openActivity = () => { if (!activityTarget) return; setShowAllActivities(false); navigate(activityTarget); };
+                return <article className={`activity-modal-row activity-type-${item.type}${activityTarget ? ' is-clickable' : ''}`} key={item._id || item.id || `${item.type}-${index}`} role={activityTarget ? 'button' : undefined} tabIndex={activityTarget ? 0 : undefined} onClick={openActivity} onKeyDown={event => { if (event.key === 'Enter') openActivity(); }} style={activityTarget ? { cursor: 'pointer' } : undefined}>
                   <time><strong>{item.displayTime || (Number.isNaN(itemDate.getTime()) ? '--:--' : itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</strong><span>{formatActivityDateLabel(item.date)}</span></time>
-                  <i aria-hidden="true" />
+                  <i aria-hidden="true">{item.type === 'attendance' ? <FiClock /> : <FiCheckCircle />}</i>
                   <div><strong>{title}</strong><span>{subtitle}</span></div>
                   <em>{formatActivityStatusLabel(item.status || item.type)}</em>
                 </article>;
               })}
-              {!recentActivity.some(item => {
-                const activityDate = new Date(item.date || 0);
-                return !Number.isNaN(activityDate.getTime()) && activityDate.toDateString() === new Date().toDateString();
-              }) && <div className="activity-modal-empty">No activity recorded today.</div>}
+              {!recentActivity.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
             </div>
           </section>
         </div>
@@ -2899,8 +2929,8 @@ const UserDashboard = () => {
                         <small>The selected user will receive this task.</small>
                       </div>
                     </>}
-                    <label><span>Task title</span><input type="text" value={quickForm.title || ''} onChange={e => setQuickForm(current => ({ ...current, title: e.target.value }))} /></label>
-                    <label><span>Due date</span><input type="datetime-local" value={quickForm.dueDateTime || ''} onChange={e => {
+                    <label><span>Task title *</span><input type="text" required maxLength={200} placeholder="e.g. Prepare weekly report" value={quickForm.title || ''} onChange={e => setQuickForm(current => ({ ...current, title: e.target.value }))} /></label>
+                    <label><span>Due date *</span><input type="datetime-local" required min={(() => { const now = new Date(); now.setSeconds(0, 0); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); })()} value={quickForm.dueDateTime || ''} onChange={e => {
                       const input = e.currentTarget;
                       const value = input.value;
                       setQuickForm(current => ({ ...current, dueDateTime: value }));
@@ -3068,7 +3098,9 @@ const UserDashboard = () => {
             <p>Here’s what’s happening with your work today.</p>
             <div className="MobileDashV2-date">
               <span><FiCalendar /> {currentDate.toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric' })}</span>
-              <span><FiSun /> {weather.loading ? 'Weather…' : weather.temperature === null ? weather.label : `${weather.temperature}°C ${weather.label}`}</span>
+              {weather.temperature === null && weather.label === 'Enable location for weather' && !weather.loading
+                ? <button type="button" className="dashboard-weather-enable" onClick={requestWeatherLocation}><FiSun /> {weather.label}</button>
+                : <span><FiSun /> {weather.loading ? 'Weather…' : weather.temperature === null ? weather.label : `${weather.temperature}°C ${weather.label}`}</span>}
             </div>
             <div className="MobileDashV2-progress">
               <div>
@@ -3128,10 +3160,10 @@ const UserDashboard = () => {
               <button type="button" onClick={() => navigate('/ciisUser/attendance')}>View all</button>
             </header>
             <nav>
-              <button type="button" onClick={handlePrevMonth} disabled={isMonthBeforeJoin(calendarYear, calendarMonth)}><FiChevronLeft /></button>
+              <button type="button" aria-label="Previous month" onClick={handlePrevMonth} disabled={isMonthBeforeJoin(calendarYear, calendarMonth)}><FiChevronLeft /></button>
               <strong>{monthNames[calendarMonth]} {calendarYear}</strong>
               <button type="button" onClick={resetToCurrentMonth}>Today</button>
-              <button type="button" onClick={handleNextMonth}><FiChevronRight /></button>
+              <button type="button" aria-label="Next month" onClick={handleNextMonth}><FiChevronRight /></button>
             </nav>
             <div className="MobileDashV2-weekdays">{daysOfWeek.map(day => <span key={day}>{day.slice(0, 1)}</span>)}</div>
             <div className="MobileDashV2-days">
@@ -3163,7 +3195,7 @@ const UserDashboard = () => {
                 const itemDate = new Date(item.date || Date.now());
                 return (
                   <article key={item._id || item.id || `${item.type}-${index}`}>
-                    <time>{Number.isNaN(itemDate.getTime()) ? '--:--' : itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                    <time>{Number.isNaN(itemDate.getTime()) ? '--:--' : <>{itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small style={{ display: 'block', fontSize: '10px', opacity: 0.7 }}>{formatActivityDateLabel(item.date)}</small></>}</time>
                     <i className={`type-${item.type || 'default'}`}><FiCheckCircle /></i>
                     <span><strong>{item.title || `${formatActivityStatusLabel(item.status || 'Activity')} recorded`}</strong><small>{item.subtitle || item.assignedTo || item.totalTime || 'Your workspace'}</small></span>
                   </article>
@@ -3175,8 +3207,8 @@ const UserDashboard = () => {
 
           <section className="MobileDashV2-card MobileDashV2-tasks">
             <header>
-              <div><i><FiCheckCircle /></i><span><strong>Task overview</strong><small>This month</small></span></div>
-              <button type="button" onClick={() => navigate('/ciisUser/task-management')}>Open tasks</button>
+              <div><i><FiCheckCircle /></i><span><strong>Task overview</strong><small>All time</small></span></div>
+              <button type="button" onClick={() => navigate('/ciisUser/task-management?period=all')}>Open tasks</button>
             </header>
             <div className="MobileDashV2-taskTotal"><strong>{taskSummary.total}</strong><span>Total tasks</span></div>
             <div className="MobileDashV2-taskBars">
@@ -3185,7 +3217,8 @@ const UserDashboard = () => {
                 ['In progress', taskSummary.inProgress, 'blue'],
                 ['Pending', taskSummary.pending, 'amber'],
                 ['On hold', taskSummary.onHold, 'violet'],
-                ['Overdue', taskSummary.overdue, 'red']
+                ['Overdue', taskSummary.overdue, 'red'],
+                ...(taskSummary.cancelled > 0 ? [['Cancelled', taskSummary.cancelled, 'grey']] : [])
               ].map(([label, value, tone]) => (
                 <div key={label}><span>{label}<b>{value}</b></span><i><em className={tone} style={{ width: `${taskSummary.total ? value / taskSummary.total * 100 : 0}%` }} /></i></div>
               ))}
@@ -3206,7 +3239,7 @@ const UserDashboard = () => {
                   <article key={project._id || project.id || index}>
                     <div><ProjectIcon /><strong>{projectName}</strong><b>{project.progress}%</b></div>
                     <i><em style={{ width: `${project.progress}%` }} /></i>
-                    <small>{project.taskCount} task{project.taskCount === 1 ? '' : 's'}</small>
+                    <small>{project.taskCount} task{project.taskCount === 1 ? '' : 's'}{project.isOverdue && <em style={{ marginLeft: 6, color: '#dc2626', fontStyle: 'normal', fontWeight: 700 }}>· Overdue</em>}</small>
                   </article>
                 );
               })}
@@ -3242,7 +3275,9 @@ const UserDashboard = () => {
                 <div className="dashboard-date-info">
                   <MdToday size={14} />
                   {currentDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
-                  <span className="dashboard-weather" title={weather.temperature === null ? weather.label : `Actual ${weather.temperature}°C${weather.feelsLike === null ? '' : ` · Feels like ${weather.feelsLike}°C`}`}><FiSun /> {weather.loading ? 'Loading weather…' : weather.temperature === null ? weather.label : `${weather.temperature}°C\u00A0 ${weather.label}`}</span>
+                  {weather.temperature === null && weather.label === 'Enable location for weather' && !weather.loading
+                    ? <button type="button" className="dashboard-weather dashboard-weather-enable" onClick={requestWeatherLocation}><FiSun /> {weather.label}</button>
+                    : <span className="dashboard-weather" title={weather.temperature === null ? weather.label : `Actual ${weather.temperature}°C${weather.feelsLike === null ? '' : ` · Feels like ${weather.feelsLike}°C`}`}><FiSun /> {weather.loading ? 'Loading weather…' : weather.temperature === null ? weather.label : `${weather.temperature}°C\u00A0 ${weather.label}`}</span>}
                 </div>
               </div>
 
@@ -3306,7 +3341,7 @@ const UserDashboard = () => {
 
 
           <div className="dashboard-stats-grid">
-            <div className="dashboard-stat-card stat-card-present">
+            <div className="dashboard-stat-card stat-card-present" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-present"><span className="stat-image-icon stat-image-present" aria-hidden="true" /></div>
                 <div className="stat-current-month">Current Month</div>
@@ -3320,7 +3355,7 @@ const UserDashboard = () => {
               <svg className="dashboard-mini-spark" viewBox="0 0 120 28"><polyline points={monthlyStats.presentDays > 0 ? "0,22 14,10 28,18 42,7 56,20 70,12 84,23 100,5 120,16" : "0,24 120,24"} /></svg>
             </div>
 
-            <div className="dashboard-stat-card stat-card-late">
+            <div className="dashboard-stat-card stat-card-late" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-late"><span className="stat-image-icon stat-image-late" aria-hidden="true" /></div>
                 <div className="stat-current-month">Current Month</div>
@@ -3340,7 +3375,7 @@ const UserDashboard = () => {
               <svg className="dashboard-mini-spark" viewBox="0 0 120 28"><polyline points={monthlyStats.lateDays > 0 ? "0,8 14,23 28,14 42,19 56,10 70,21 84,13 100,24 120,7" : "0,24 120,24"} /></svg>
             </div>
 
-            <div className="dashboard-stat-card stat-card-halfday">
+            <div className="dashboard-stat-card stat-card-halfday" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-halfday"><span className="stat-image-icon stat-image-halfday" aria-hidden="true" /></div>
                 <div className="stat-current-month">Current Month</div>
@@ -3354,7 +3389,7 @@ const UserDashboard = () => {
               <svg className="dashboard-mini-spark" viewBox="0 0 120 28"><polyline points={monthlyStats.halfDays > 0 ? "0,19 14,7 28,13 42,9 56,22 70,15 84,20 100,10 120,12" : "0,24 120,24"} /></svg>
             </div>
 
-            <div className="dashboard-stat-card stat-card-leave">
+            <div className="dashboard-stat-card stat-card-leave" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-leave"><span className="stat-image-icon stat-image-leave" aria-hidden="true" /></div>
                 <div className="stat-current-month">Current Month</div>
@@ -3368,7 +3403,7 @@ const UserDashboard = () => {
               <svg className="dashboard-mini-spark" viewBox="0 0 120 28"><polyline points={monthlyStats.leavesTaken > 0 ? "0,6 14,8 28,22 42,13 56,24 70,11 84,20 100,9 120,18" : "0,24 120,24"} /></svg>
             </div>
 
-            <div className="dashboard-stat-card stat-card-absent">
+            <div className="dashboard-stat-card stat-card-absent" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-absent"><span className="stat-image-icon stat-image-absent" aria-hidden="true" /></div>
                 <div className="stat-current-month">Current Month</div>
@@ -3400,12 +3435,12 @@ const UserDashboard = () => {
                   </div>
                 </div>
                 <div className="calendar-controls">
-                  <button onClick={handlePrevMonth} className="calendar-nav-btn" disabled={isMonthBeforeJoin(calendarYear, calendarMonth)}>
+                  <button onClick={handlePrevMonth} className="calendar-nav-btn" aria-label="Previous month" disabled={isMonthBeforeJoin(calendarYear, calendarMonth)}>
                     <FiChevronLeft className="nav-icon" />
                   </button>
                   <strong className="calendar-current-month">{monthNames[calendarMonth]} {calendarYear}</strong>
                   <button onClick={resetToCurrentMonth} className="calendar-today-btn">Today</button>
-                  <button onClick={handleNextMonth} className="calendar-nav-btn">
+                  <button onClick={handleNextMonth} className="calendar-nav-btn" aria-label="Next month">
                     <FiChevronRight className="nav-icon" />
                   </button>
                 </div>
@@ -3628,7 +3663,7 @@ const UserDashboard = () => {
           </div>
           <section className="dashboard-insights-row">
             <article className="dashboard-insight-card dashboard-task-overview">
-              <div className="dashboard-section-heading"><strong>Task Overview</strong><button onClick={() => navigate('/ciisUser/task-management')}>View all</button></div>
+              <div className="dashboard-section-heading"><strong>Task Overview</strong><button onClick={() => navigate('/ciisUser/task-management?period=all')}>View all</button></div>
               {dashboardTaskStats.loading ? <div className="dashboard-empty-schedule">Loading task overview...</div> : <div className="task-overview-body">
                 <div className="task-donut" style={{ background: taskDonutGradient }}><span><b>{taskSummary.total}</b>Total Tasks</span></div>
                 <div className="task-legend">
@@ -3637,6 +3672,7 @@ const UserDashboard = () => {
                   <span><i className="orange" />Pending <b>{taskSummary.pending} ({taskSummary.total ? Math.round(taskSummary.pending / taskSummary.total * 100) : 0}%)</b></span>
                   <span><i className="purple" />On Hold <b>{taskSummary.onHold} ({taskSummary.total ? Math.round(taskSummary.onHold / taskSummary.total * 100) : 0}%)</b></span>
                   <span><i className="red" />Overdue <b>{taskSummary.overdue} ({taskSummary.total ? Math.round(taskSummary.overdue / taskSummary.total * 100) : 0}%)</b></span>
+                  {taskSummary.cancelled > 0 && <span><i className="grey" style={{ background: '#94a3b8' }} />Cancelled <b>{taskSummary.cancelled} ({taskSummary.total ? Math.round(taskSummary.cancelled / taskSummary.total * 100) : 0}%)</b></span>}
                 </div>
               </div>}
             </article>
@@ -3704,7 +3740,7 @@ const UserDashboard = () => {
                   const icons = [BriefcaseBusiness, Smartphone, LayoutDashboard];
                   const ProjectIcon = icons[index % icons.length];
                   const projectName = project.projectName || project.name || project.title || 'Untitled project';
-                  return <div key={project._id || project.id || index}><span><ProjectIcon /><strong title={projectName}>{projectName}</strong><b>{project.progress}%</b></span><i><em style={{ width: `${project.progress}%` }} /></i><small>{project.taskCount} task{project.taskCount === 1 ? '' : 's'}</small></div>;
+                  return <div key={project._id || project.id || index}><span><ProjectIcon /><strong title={projectName}>{projectName}</strong><b>{project.progress}%</b></span><i><em style={{ width: `${project.progress}%` }} /></i><small>{project.taskCount} task{project.taskCount === 1 ? '' : 's'}{project.isOverdue && <em className="project-overdue-flag" style={{ marginLeft: 6, color: '#dc2626', fontStyle: 'normal', fontWeight: 700 }}>· Overdue</em>}</small></div>;
                 })}
                 {projectsLoading && <div className="dashboard-empty-schedule">Loading projects...</div>}
                 {!projectsLoading && !topProjects.length && <div className="dashboard-empty-schedule">No project data available</div>}
@@ -3715,7 +3751,7 @@ const UserDashboard = () => {
 
         <aside className="dashboard-right-rail">
           <section className="dashboard-clock-section dashboard-clock-rail">
-            <div className="dashboard-live-label"><i /> {isWorkingToday ? 'Live' : isClockedOutToday ? 'Completed' : isWeekendOrHolidayToday ? 'Weekly Off' : 'Not Clocked In'}</div>
+            <div className={`dashboard-live-label ${isWorkingToday ? 'is-live' : isClockedOutToday ? 'is-done' : 'is-idle'}`}><i /> {isWorkingToday ? 'Live' : isClockedOutToday ? 'Completed' : isWeekendOrHolidayToday ? 'Weekly Off' : 'Not Clocked In'}</div>
             <div className="dashboard-timer-display">
               <div className="dashboard-timer-value"><LiveTime seconds={displayTimer} running={isRunning} /> <small>hrs</small></div>
               <div className="dashboard-clock-date">{currentDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</div>
@@ -3776,6 +3812,7 @@ const UserDashboard = () => {
                     className="ai-voice-test-btn"
                     title="Awaz check karein"
                     onClick={() => {
+                      toast.info('🔊 Voice test chal raha hai…', { autoClose: 2500 });
                       if (typeof window !== 'undefined' && window.__ciisSpeakNotification) {
                         window.__ciisSpeakNotification({
                           title: 'Test Notification',

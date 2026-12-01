@@ -37,6 +37,7 @@ const MainContent = styled('main', {
   shouldForwardProp: (prop) => prop !== 'isMobile' && prop !== 'isSidebarHovered',
 })(({ isMobile, isSidebarHovered }) => ({
   flexGrow: 1,
+  minWidth: 0,
   padding: 0,
   minHeight: 'calc(100dvh - 64px)',
   width: '100%',
@@ -45,13 +46,8 @@ const MainContent = styled('main', {
   transition: `margin ${SIDEBAR_TRANSITION}, width ${SIDEBAR_TRANSITION}`,
 
   ...(!isMobile && {
-    marginLeft: `${drawerWidthClosed}px`,
-    width: `calc(100% - ${drawerWidthClosed}px)`,
-
-    ...(isSidebarHovered && {
-      marginLeft: `${drawerWidthOpen}px`,
-      width: `calc(100% - ${drawerWidthOpen}px)`,
-    }),
+    marginLeft: `${isSidebarHovered ? drawerWidthOpen : drawerWidthClosed}px`,
+    width: `calc(100% - ${isSidebarHovered ? drawerWidthOpen : drawerWidthClosed}px)`,
   }),
 
   ...(isMobile && {
@@ -78,6 +74,14 @@ const UserLayout = () => {
   // User Activity: count which company pages this user opens and for how long.
   useEffect(() => {
     trackPageView(location.pathname);
+  }, [location.pathname]);
+
+  // QA B11: the page scrolls inside MainContent, so a new route kept the previous page's scroll
+  // position. Reset it (and the window, for layouts that scroll the body) on every route change.
+  const mainContentRef = React.useRef(null);
+  useEffect(() => {
+    mainContentRef.current?.scrollTo?.({ top: 0, left: 0 });
+    window.scrollTo(0, 0);
   }, [location.pathname]);
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -209,6 +213,7 @@ const UserLayout = () => {
       )}
 
       <MainContent
+        ref={mainContentRef}
         className={isSidebarHovered ? 'ClientDashboard-sidebar-open' : ''}
         isMobile={isMobile}
         isSidebarHovered={isSidebarHovered}

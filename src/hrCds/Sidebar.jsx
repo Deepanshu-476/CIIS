@@ -2542,7 +2542,10 @@ const Sidebar = ({
       roleName.trim().toLowerCase() === 'client' ||
       String(userData?.companyRole || '').trim().toLowerCase() === 'client' ||
       location.pathname.startsWith('/client') ||
-      location.pathname.includes('/client-')
+      // Only the client-portal pages under /ciisUser. A plain includes('/client-') also matched the
+      // admin pages /ciisUser/client-plans and /ciisUser/client-meeting and swapped the admin
+      // sidebar for the client portal menu (Clients audit bug 02).
+      /^\/ciisuser\/client-(dashboard|my-services|payments|documents|support-tickets|marketplace|tasks-updates)(\/|$)/i.test(location.pathname)
     );
   }, [userData, location.pathname]);
 
@@ -3790,7 +3793,8 @@ const Sidebar = ({
 
     if (showFull) {
       return (
-        <Tooltip title={item.name} placement="right" enterDelay={700}>
+        // QA B08: the label is already visible when the sidebar is expanded, so no tooltip there.
+        <Tooltip title="" placement="right" enterDelay={700}>
           <StyledListItemButton
             ref={isKeyboardActive ? activeItemRef : undefined}
             selected={selected}

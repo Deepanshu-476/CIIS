@@ -300,7 +300,9 @@ export const hasCompanyPlanAccess = pagePath => {
 
     const routeKey = normalizedPath.split("/")[0];
     if (routeKey === "client-plans") {
-      return keys.has("client-plans");
+      // Client Plans is part of Client Management; a plan that includes Clients includes its plans
+      // (the page used to answer "403 Feature Not Enabled" while the button advertised 13 plans).
+      return keys.has("client-plans") || keys.has("emp-client") || keys.has("client-management");
     }
     if (routeKey === "emp-task-details") {
       return ["task-management", "admin-task-create", "company-all-task"].some(key => keys.has(key));
@@ -504,6 +506,9 @@ const decidePageAccess = (pagePath, catalog, { user, userId, telecallerPage, isS
       if (SELF_SERVICE_MANAGED_PATHS.has(path)) {
         return accessDecision(true);
       }
+      // Manage Projects is for admins/owners and people given it in Page Management, even
+      // when no one has been granted it yet. Employees see their projects on /ciisUser/project.
+      if (path === '/ciisuser/adminproject') return accessDecision(false);
       return accessDecision(!hasConfiguredPageAccess(managedPage));
     }
   }

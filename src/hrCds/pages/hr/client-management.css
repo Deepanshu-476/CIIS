@@ -4887,3 +4887,24 @@ textarea.ClientManagement-form-input {
   padding: 8px 10px;
   min-height: 34px;
 }
+
+/* ===== Clients audit fixes (Dec 2026) ===== */
+.ClientManagement-clickable-row { cursor: pointer; }
+.ClientManagement-clickable-row:hover td { background: #f8f7ff; }
+.ClientManagement-clickable-row:focus-visible { outline: 2px solid #4f46e5; outline-offset: -2px; }
+.ClientManagement-renewal { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
+.ClientManagement-renewal strong { font-size: 0.82rem; font-weight: 700; }
+.ClientManagement-renewal small { font-size: 0.72rem; color: #64748b; }
+.ClientManagement-renewal--success strong { color: #047857; }
+.ClientManagement-renewal--warning strong { color: #b45309; }
+.ClientManagement-renewal--danger strong { color: #b91c1c; }
+.ClientManagement-renewal--muted strong { color: #64748b; }
+.ClientManagement-text-danger { color: #b91c1c !important; }
+.ClientManagement-stat-card-hint { display: block; font-size: 0.7rem; margin-top: 2px; }
+.ClientManagement-actions-cell { display: inline-flex; align-items: center; gap: 6px; justify-content: center; }
+.ClientManagement-contact-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.ClientManagement-contact-button--whatsapp { color: #16a34a !important; background: #f0fdf4 !important; border-color: #bbf7d0 !important; }
+.ClientManagement-contact-button.is-disabled { opacity: 0.35; pointer-events: none; }
+.ClientManagement-open-button { padding: 4px 12px !important; min-height: 30px; font-size: 0.78rem !important; }
+/* Delete was only visible on hover; keep it visible (audit 15). */
+.ClientManagement-service-item .ClientManagement-service-item__actions { opacity: 1 !important; visibility: visible !important; }

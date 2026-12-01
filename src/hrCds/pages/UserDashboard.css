@@ -4549,3 +4549,28 @@
   background: #eef2ff;
   border-color: #c7d2fe;
 }
+
+/* ===== QA report fixes (Dec 2026) ===== */
+/* B15: Weekly Off / not clocked in no longer shows the green "live" dot; date text is not clipped. */
+.dashboard-live-label.is-idle i { background: #cbd5e1; box-shadow: none; }
+.dashboard-live-label.is-done i { background: #a5b4fc; box-shadow: none; }
+.dashboard-clock-rail .dashboard-clock-date,
+.dashboard-clock-date { padding: 0 4px; white-space: nowrap; overflow: visible; text-overflow: clip; }
+/* B09: Test button stays readable on hover. */
+.ai-voice-test-btn:hover,
+.ai-voice-test-btn:focus-visible { color: #4338ca !important; background: #eef2ff !important; }
+.ai-voice-test-btn:hover svg { color: #4338ca !important; }
+/* B10: activity timeline icons were empty circles. */
+.activity-modal-row > i { display: inline-flex; align-items: center; justify-content: center; color: #654ae0; font-size: 14px; box-shadow: none; }
+.activity-modal-row.is-clickable:hover { background: #f7f5ff; }
+/* B16: "Enable location for weather" is a real button. */
+.dashboard-weather-enable { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; padding: 0; display: inline-flex; align-items: center; gap: 4px; }
+/* B17: weekday row sits right under the calendar header instead of after a large gap. */
+.dashboard-container .dashboard-calendar-card { justify-content: flex-start !important; }
+.dashboard-container .dashboard-calendar-card .calendar-body { margin-top: 0; }
+/* B12: Top Projects list scrolls instead of cutting the last row. */
+.dashboard-projects-card .project-progress-list { overflow-y: auto; min-height: 0; padding-bottom: 4px; }
+/* B04: cancelled tasks bar on mobile. */
+.MobileDashV2-taskBars em.grey { background: #94a3b8; }
+/* B18: stat cards open My Attendance. */
+.dashboard-stat-card[role="button"]:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(44,55,86,.08); }

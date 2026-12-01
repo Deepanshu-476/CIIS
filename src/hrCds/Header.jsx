@@ -497,17 +497,20 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
       }
     } finally {
       notificationsFetchInFlightRef.current = false;
-      if (!silent) setLoading(false);
+      setLoading(false);
     }
   };
 
   
   const handleNotificationClick = useCallback(async (e) => {
     setAnchorEl(e.currentTarget);
-    
-    
-    await fetchNotifications(true);
-  }, [fetchNotifications]);
+
+    // Opening the bell always loads the latest list. Before, a silent, throttled fetch left the panel
+    // on "No notifications for today" while 4000+ were unread (QA B02). Show the spinner while the
+    // list is empty so the empty state only appears after the reply.
+    if (!notifications.length) setLoading(true);
+    await fetchNotifications(true, true);
+  }, [fetchNotifications, notifications.length]);
 
   const handleNotificationClose = useCallback(() => {
     setAnchorEl(null);
@@ -835,7 +838,7 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
                   <Tooltip title="Refresh notifications">
                     <IconButton 
                       size="small" 
-                      onClick={() => fetchNotifications(false)}
+                      onClick={() => fetchNotifications(false, true)}
                       disabled={loading}
                       sx={{
                         color: 'white',
@@ -1030,7 +1033,7 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
                         mb: 1 
                       }}
                     >
-                      {hasFetched ? "No notifications for today" : "No notifications yet"}
+                      {hasFetched ? "No unread notifications" : "No notifications yet"}
                     </Typography>
                     <Typography 
                       variant="caption" 
@@ -1060,6 +1063,13 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
                     color="text.secondary"
                     sx={{ fontWeight: 500, textAlign: 'left' }}
                   >
+                    <Button
+                      size="small"
+                      onClick={() => { handleNotificationClose(); navigate('/ciisUser/alert'); }}
+                      sx={{ textTransform: 'none', fontWeight: 700, minWidth: 0, p: 0, mr: 1 }}
+                    >
+                      View all
+                    </Button>
                     {notifications.length} notification{notifications.length !== 1 ? 's' : ''}
                     {notifications.filter(n => n.category === 'overdue').length > 0 && 
                       ` (${notifications.filter(n => n.category === 'overdue').length} overdue)`

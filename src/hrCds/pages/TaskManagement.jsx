@@ -3122,7 +3122,7 @@ const UserCreateTask = () => {
       if (allTaskCountsAbortRef.current) allTaskCountsAbortRef.current.abort();
       const controller = new AbortController();
       allTaskCountsAbortRef.current = controller;
-      const responseData = (await axios.get(`/tasks/counts?${query}`, { signal: controller.signal, noCache: true })).data;
+      const responseData = (await axios.get(`/tasks/all/stats?${query}`, { signal: controller.signal, noCache: true })).data;
 
       if (allTaskCountsRequestRef.current !== requestId) return;
 

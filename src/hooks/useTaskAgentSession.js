@@ -1398,7 +1398,9 @@ export default function useTaskAgentSession({
                     };
                 }
 
-                draftRef.current = data.draft || draft || null;
+                draftRef.current = Object.prototype.hasOwnProperty.call(data || {}, 'draft')
+                    ? (data.draft || null)
+                    : (draft || null);
                 resultRef.current = data;
                 setResult(data);
                 if (data?.tokenUsage) {

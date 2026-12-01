@@ -464,6 +464,9 @@ export default function useSpeech({
             const rec = mediaRecorderRef.current;
             if (rec && rec.state !== 'inactive') {
                 try {
+                    if (rec.state === 'recording' && typeof rec.requestData === 'function') {
+                        rec.requestData();
+                    }
                     rec.stop();
                 } catch {
                     /* ignore */
@@ -1170,7 +1173,7 @@ export default function useSpeech({
 
         mediaRecorderRef.current = mediaRecorder;
         lastSpeechOrListenStartRef.current = recordingStartTime;
-        mediaRecorder.start();
+        try { mediaRecorder.start(250); } catch { mediaRecorder.start(); }
         isStartingRef.current = false;
         setListeningTracked(true);
 

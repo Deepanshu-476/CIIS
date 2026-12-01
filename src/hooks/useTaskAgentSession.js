@@ -48,7 +48,7 @@ import {
 
 const axios = axiosInstance;
 
-const EXPLICIT_CREATE_PHRASE_RX = /^(?:(?:haan|ha|yes|हाँ|हां|ji)\s+)?(?:create\s*(?:it|this|now|task|kar\s*do|kardo|karo)|task\s+create\s+kar\s*do|submit(?:\s+task)?|confirm(?:\s+and\s+create)?|bana\s*do|banado|banao|kar\s*do|kardo|टास्क\s*बना\s*दो|क्रिएट\s*कर\s*दो)[\s!.,?।]*$/iu;
+const EXPLICIT_CREATE_PHRASE_RX = /^(?:(?:haan|ha|yes|हाँ|हां|ji)\s+)?(?:(?:create|add|save|daal)\s*(?:it|this|now|task|k(?:ar|r)\s*do|k(?:ar|r)do|karo)?(?:\s+isko)?|task\s+(?:create|add)\s+k(?:ar|r)\s*do|submit(?:\s+task)?|confirm(?:\s+and\s+create)?|b(?:an|n)a\s*do(?:\s+isko)?|b(?:an|n)ado|banao|k(?:ar|r)\s*do(?:\s+isko)?|k(?:ar|r)do|टास्क\s*बना\s*दो|क्रिएट\s*कर\s*दो)[\s!.,?।]*$/iu;
 const ACK_OR_PAUSE_ONLY_RX = /^(?:(?:ok(?:ay|ey|e)?|kk?|yes|yep|yeah|haan(?:\s+ji)?|hanji|ji|acha|achha|theek\s*(?:hai|h)?|thik\s*(?:hai|h)?|sahi\s*(?:hai|h)?|alright|all\s*right|fine|sure|hmm+|hm+)\s*[,.]?\s*)?(?:wait(?:\s+a\s+(?:sec(?:ond)?|min(?:ute)?|moment|bit))?|hold\s+on|just\s+a\s+(?:sec(?:ond)?|min(?:ute)?|moment)|(?:one|1|ek)\s+(?:sec(?:ond)?|min(?:ute)?)|ruko(?:\s+(?:zara|thoda))?|thoda\s+ruko|zara\s+ruko|wait\s+karo)?[\s!.,?।]*$/iu;
 
 const isExplicitCreatePhrase = (text) => Boolean(text && EXPLICIT_CREATE_PHRASE_RX.test(String(text).trim()));
@@ -1995,6 +1995,12 @@ export default function useTaskAgentSession({
         const currentDraft = resultRef.current?.draft || draftRef.current || result?.draft;
         const payload = resolveConfirmPayload(overridePayload, resultRef.current?.payload || result?.payload, currentDraft);
 
+        if ((!payload || !payload.endpoint) && currentDraft?.pendingToolCall?.name) {
+            isCreatingRef.current = false;
+            sendTurn({ action: { type: 'confirm' } });
+            return;
+        }
+
         if (!payload || !payload.endpoint) {
             console.warn('[useTaskAgentSession] handleConfirm: No task payload/endpoint available to create', {
                 resultRef: resultRef.current,
@@ -2006,6 +2012,16 @@ export default function useTaskAgentSession({
             pushMsg('assistant', 'Task payload taiyar nahi hai. Kripya details check karein.', { isError: true });
             return;
         }
+
+        const syncPostCreateState = (nextRes) => {
+            draftRef.current = nextRes.draft || null;
+            resultRef.current = nextRes;
+            setResult(nextRes);
+            setMessages(prev => {
+                persistSession(prev, nextRes.draft || null, nextRes);
+                return prev;
+            });
+        };
         setCreating(true);
         setUploadProgress(0);
 
@@ -2131,7 +2147,7 @@ export default function useTaskAgentSession({
                     { label: 'Naya Client Banayein', action: { type: 'set_intent', intent: 'create_client' } },
                     { label: 'Main Menu', action: { type: 'reset' } },
                 ];
-                setResult({
+                syncPostCreateState({
                     status: 'needs_input',
                     field: 'post_client_creation',
                     reply: clientSuccessText,
@@ -2173,7 +2189,7 @@ export default function useTaskAgentSession({
                     { label: 'Aur Ek Plan Banayein', action: { type: 'set_intent', intent: 'create_client_plan' } },
                     { label: 'Main Menu', action: { type: 'reset' } },
                 ];
-                setResult({
+                syncPostCreateState({
                     status: 'needs_input',
                     field: 'post_plan_creation',
                     reply: planSuccessText,
@@ -2227,7 +2243,7 @@ export default function useTaskAgentSession({
                     { label: 'Main Menu', action: { type: 'reset' } },
                 ];
 
-                setResult({
+                syncPostCreateState({
                     status: 'needs_input',
                     field: 'post_client_task_creation',
                     reply: taskSuccessText,
@@ -2235,7 +2251,8 @@ export default function useTaskAgentSession({
                     speakText: taskSuccessText,
                     chips: postChips,
                     draft: {
-                        intent: 'create_client_task',
+                        lastClientId: currentDraft?.clientId,
+                        lastClientName: clientName,
                         client: clientName,
                         clientId: currentDraft?.clientId,
                         clientServices: currentDraft?.clientServices || [],
@@ -2279,7 +2296,7 @@ export default function useTaskAgentSession({
                 }
 
                 // Chained task prompt: project._id is now known from create response
-                setResult({
+                syncPostCreateState({
                     status: 'needs_input',
                     field: 'chain_task_decision',
                     reply: successReply,

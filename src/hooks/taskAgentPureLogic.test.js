@@ -126,6 +126,11 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
             'कर दो',
             'क्रिएट कर दो',
             'ठीक है',
+            'add kr do isko',
+            'create kr do isko',
+            'kr do',
+            'add kar do',
+            'bna do',
         ];
 
         for (const phrase of affirmatives) {

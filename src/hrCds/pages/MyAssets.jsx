@@ -399,6 +399,7 @@ const MyAssets = () => {
       const token = accountStorage.getItem("token");
       const res = await axios.get("/asset-requests/my-requests", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: false,
       });
 
       const serverData = res.data?.requests || res.data?.data || [];
@@ -444,14 +445,19 @@ const MyAssets = () => {
 
       let assets = [];
       try {
+        const resAvail = await axios.get("/asset-requests/available", {
+          headers,
+          cache: false,
+          _skipErrorNotify: true,
+        });
+        assets = resAvail.data?.assets || [];
+      } catch (e1) {
         const res = await axios.get("/company-assets", {
           params: { limit: 100 },
           headers,
+          cache: false,
         });
         assets = res.data?.assets || (Array.isArray(res.data) ? res.data : res.data?.data || []);
-      } catch (e1) {
-        const resAvail = await axios.get("/asset-requests/available", { headers });
-        assets = resAvail.data?.assets || [];
       }
 
       setCompanyAssets(Array.isArray(assets) ? assets : []);
@@ -525,6 +531,19 @@ const MyAssets = () => {
     return requests.filter((r) => normalizeStatus(r.status) === requestFilter);
   }, [requests, requestFilter]);
 
+  const activeRequestStatusByAssetId = useMemo(() => {
+    const map = new Map();
+    requests.forEach((req) => {
+      const status = normalizeStatus(req?.status);
+      if (!["pending", "approved", "return_requested", "pending_verification"].includes(status)) return;
+      const assetId = String(req?.asset?._id || req?.asset?.id || req?.asset || "");
+      if (assetId && !map.has(assetId)) {
+        map.set(assetId, status);
+      }
+    });
+    return map;
+  }, [requests]);
+
   // Handle Submitting New Asset Request
   const handleSubmitRequest = async (e) => {
     e.preventDefault();
@@ -551,6 +570,7 @@ const MyAssets = () => {
       setIsRequestModalOpen(false);
       setSelectedAssetId("");
       setRequestReason("");
+      window.dispatchEvent(new Event("ciis-sidebar-badges-refresh"));
       await fetchRequests(false);
       await fetchCompanyAssets();
     } catch (err) {
@@ -562,6 +582,32 @@ const MyAssets = () => {
       showToast(errorMsg, "error", 4000);
     } finally {
       setSubmittingRequest(false);
+    }
+  };
+
+  // Handle Cancelling a Pending Asset Request
+  const handleCancelRequest = async (item) => {
+    const id = item?._id;
+    if (!id || actionLoading) return;
+    if (!window.confirm("Are you sure you want to cancel this pending asset request?")) return;
+    setActionLoading(true);
+
+    try {
+      const res = await axios.post(`/asset-requests/${id}/cancel`);
+      showToast(res.data?.message || "Asset request cancelled successfully.", "success", 4000);
+      window.dispatchEvent(new Event("ciis-sidebar-badges-refresh"));
+      if (selectedRequestDetails?._id === id) setSelectedRequestDetails(null);
+      await fetchRequests(false);
+    } catch (err) {
+      console.error("Cancel request API error:", err);
+      const errMsg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Failed to cancel asset request";
+      showToast(errMsg, "error", 4000);
+    } finally {
+      setActionLoading(false);
+      setOpenMenuId(null);
     }
   };
 
@@ -1205,6 +1251,16 @@ const MyAssets = () => {
                                   <MessageSquare size={14} /> Comments ({req.adminComments.length})
                                 </button>
                               )}
+                              {normalizeStatus(req.status) === "pending" && (
+                                <button
+                                  type="button"
+                                  className="MyAssets-popover-item text-danger"
+                                  onClick={() => handleCancelRequest(req)}
+                                  disabled={actionLoading}
+                                >
+                                  <X size={14} /> Cancel Request
+                                </button>
+                              )}
                               {normalizeStatus(req.status) === "approved" && (
                                 <button
                                   type="button"
@@ -1288,13 +1344,29 @@ const MyAssets = () => {
                   >
                     <option value="">-- Choose asset from catalog --</option>
                     {companyAssets.length > 0 ? (
-                      companyAssets.map((asset) => (
-                        <option key={asset._id} value={asset._id}>
-                          {asset.name}
-                          {asset.description ? ` (${asset.description})` : ""}
-                          {asset.quantity !== undefined ? ` • ${asset.quantity} available` : ""}
-                        </option>
-                      ))
+                      companyAssets.map((asset) => {
+                        const existingStatus = activeRequestStatusByAssetId.get(String(asset._id || ""));
+                        const outOfStock = asset.quantity !== undefined && Number(asset.quantity) <= 0;
+                        const statusNote = existingStatus === "pending"
+                          ? " • Pending request"
+                          : existingStatus
+                          ? " • Already assigned"
+                          : outOfStock
+                          ? " • Out of stock"
+                          : "";
+                        return (
+                          <option
+                            key={asset._id}
+                            value={asset._id}
+                            disabled={Boolean(existingStatus) || outOfStock}
+                          >
+                            {asset.name}
+                            {asset.description ? ` (${asset.description})` : ""}
+                            {asset.quantity !== undefined ? ` • ${asset.quantity} available` : ""}
+                            {statusNote}
+                          </option>
+                        );
+                      })
                     ) : (
                       <option value="" disabled>
                         -- No company assets currently available in catalog --
@@ -1394,7 +1466,13 @@ const MyAssets = () => {
                   <strong>Requested Date</strong>
                   <span>{formatDateShort(selectedRequestDetails.requestDate || selectedRequestDetails.createdAt)}</span>
                 </div>
-                {selectedRequestDetails.approvedBy && (
+                {normalizeStatus(selectedRequestDetails.status) === "rejected" && (selectedRequestDetails.rejectedBy || selectedRequestDetails.approvedBy) && (
+                  <div className="MyAssets-details-meta-item">
+                    <strong>Rejected By</strong>
+                    <span>{selectedRequestDetails.rejectedBy?.name || selectedRequestDetails.rejectedBy?.email || selectedRequestDetails.approvedBy?.name || selectedRequestDetails.approvedBy?.email || "Admin"}</span>
+                  </div>
+                )}
+                {normalizeStatus(selectedRequestDetails.status) !== "rejected" && selectedRequestDetails.approvedBy && (
                   <div className="MyAssets-details-meta-item">
                     <strong>Approved By</strong>
                     <span>{selectedRequestDetails.approvedBy?.name || selectedRequestDetails.approvedBy?.email || "Admin"}</span>
@@ -1457,6 +1535,17 @@ const MyAssets = () => {
             </div>
 
             <div className="MyAssets-modal-footer">
+              {normalizeStatus(selectedRequestDetails.status) === "pending" && (
+                <button
+                  type="button"
+                  className="MyAssets-btn-primary"
+                  style={{ background: "#dc2626" }}
+                  onClick={() => handleCancelRequest(selectedRequestDetails)}
+                  disabled={actionLoading}
+                >
+                  <X size={15} /> Cancel Request
+                </button>
+              )}
               {normalizeStatus(selectedRequestDetails.status) === "approved" && (
                 <button
                   type="button"

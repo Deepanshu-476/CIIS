@@ -409,7 +409,10 @@ const AddClientPage = () => {
     if (newClient.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newClient.email.trim())) {
       nextFieldErrors.email = 'Enter a valid email address';
     }
-    if (newClient.phone && newClient.phone.length !== 10) {
+    // Phone is the main contact channel (Call / WhatsApp buttons use it), so it is required now.
+    if (!newClient.phone) {
+      nextFieldErrors.phone = 'Mobile / WhatsApp number is required';
+    } else if (newClient.phone.length !== 10) {
       nextFieldErrors.phone = 'Phone number must be exactly 10 digits';
     }
 
@@ -547,7 +550,7 @@ const AddClientPage = () => {
         <form onSubmit={handleSubmit} className="ClientManagement-dropdown-container">
           <div className="ClientManagement-grid-2 ClientManagement-gap-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
             <div className="ClientManagement-form-group">
-              <label className="ClientManagement-form-label">Client Name *</label>
+              <label className="ClientManagement-form-label">Contact person *</label>
               <input
                 type="text"
                 className="ClientManagement-form-input"
@@ -563,7 +566,7 @@ const AddClientPage = () => {
             </div>
             
             <div className="ClientManagement-form-group">
-              <label className="ClientManagement-form-label">Company *</label>
+              <label className="ClientManagement-form-label">Business / company name *</label>
               <input
                 type="text"
                 className="ClientManagement-form-input"
@@ -619,7 +622,7 @@ const AddClientPage = () => {
                 <option value="">Select plan manually</option>
                 {clientPlans.map(plan => (
                   <option key={plan._id} value={plan._id}>
-                    {plan.name} - ₹{Number(plan.price || 0).toLocaleString('en-IN')} / {plan.months || 1} month
+                    {plan.name} - ₹{Number(plan.price || 0).toLocaleString('en-IN')} / {plan.months || 1} month{Number(plan.months || 1) === 1 ? '' : 's'}
                   </option>
                 ))}
               </select>
@@ -903,7 +906,7 @@ const AddClientPage = () => {
 
             <div className="ClientManagement-form-group">
               <label className="ClientManagement-form-label">
-                Phone {newClient.phone ? <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 'normal' }}>({newClient.phone.length}/10 digits)</span> : null}
+                Mobile (WhatsApp) * {newClient.phone ? <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 'normal' }}>({newClient.phone.length}/10 digits)</span> : null}
               </label>
               <input
                 type="tel"

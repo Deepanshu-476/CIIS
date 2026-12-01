@@ -243,7 +243,7 @@ const TaskReminderControl = ({
               }
             }}
           />
-          <span style={{ fontSize: '13px', fontWeight: 600, color: '#2563eb' }}>Reminder ON</span>
+          <span style={{ fontSize: '13px', fontWeight: 600, color: normalized.enabled ? '#2563eb' : '#64748b', whiteSpace: 'nowrap' }}>{normalized.enabled ? 'Reminder ON' : 'Reminder OFF'}</span>
         </label>
       </div>
 

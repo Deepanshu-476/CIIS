@@ -902,7 +902,7 @@
   bottom: 24px;
   width: min(375px, calc(100vw - 28px));
   height: min(560px, calc(100vh - 80px));
-  z-index: 1520;
+  z-index: 1290;
   border-radius: 18px;
   background: #ffffff;
   border: 1px solid rgba(226, 232, 240, 0.9);
@@ -1528,7 +1528,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1500;
+  z-index: 1250;
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -2554,3 +2554,9 @@
     gap: 12px;
   }
 }
+
+/* QA B07: floating Chat/Support buttons stay below MUI modals (z-index 1300) and hide while a
+   dialog is open, so they never cover modal content. */
+body:has(.MuiModal-root:not(.MuiModal-hidden)) .portal-chat-launcher,
+body:has(.activity-modal-backdrop) .portal-chat-launcher,
+body:has([role="dialog"][aria-modal="true"]) .portal-chat-launcher { opacity: 0; pointer-events: none; }

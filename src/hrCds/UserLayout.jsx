@@ -48,10 +48,8 @@ const MainContent = styled('main', {
     marginLeft: `${drawerWidthClosed}px`,
     width: `calc(100% - ${drawerWidthClosed}px)`,
 
-    ...(isSidebarHovered && {
-      marginLeft: `${drawerWidthOpen}px`,
-      width: `calc(100% - ${drawerWidthOpen}px)`,
-    }),
+    // QA B08: the hover-expanded sidebar overlays the page (it is position: fixed with a shadow);
+    // the content keeps its width so cards no longer squeeze, wrap or jump.
   }),
 
   ...(isMobile && {
@@ -78,6 +76,14 @@ const UserLayout = () => {
   // User Activity: count which company pages this user opens and for how long.
   useEffect(() => {
     trackPageView(location.pathname);
+  }, [location.pathname]);
+
+  // QA B11: the page scrolls inside MainContent, so a new route kept the previous page's scroll
+  // position. Reset it (and the window, for layouts that scroll the body) on every route change.
+  const mainContentRef = React.useRef(null);
+  useEffect(() => {
+    mainContentRef.current?.scrollTo?.({ top: 0, left: 0 });
+    window.scrollTo(0, 0);
   }, [location.pathname]);
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -209,6 +215,7 @@ const UserLayout = () => {
       )}
 
       <MainContent
+        ref={mainContentRef}
         className={isSidebarHovered ? 'ClientDashboard-sidebar-open' : ''}
         isMobile={isMobile}
         isSidebarHovered={isSidebarHovered}

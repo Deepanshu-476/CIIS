@@ -27,7 +27,9 @@ import {
   Filter,
   Check,
   X,
+  Link2,
 } from 'lucide-react';
+import McpConnectSection from '../../components/McpConnectSection';
 import './CompanyAiSettings.css';
 
 export default function CompanyAiSettings() {
@@ -493,12 +495,18 @@ export default function CompanyAiSettings() {
               <span style={{
                 fontSize: '11px',
                 fontWeight: 600,
-                color: ((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1 ? '#dc2626' : '#059669',
-                background: ((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1 ? '#fef2f2' : '#ecfdf5',
+                color: ((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1
+                  ? (companyExtraTokens > 0 ? '#4f46e5' : '#dc2626')
+                  : '#059669',
+                background: ((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1
+                  ? (companyExtraTokens > 0 ? '#eef2ff' : '#fef2f2')
+                  : '#ecfdf5',
                 padding: '2px 8px',
                 borderRadius: '6px'
               }}>
-                {((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1 ? 'Daily Quota Exhausted' : 'Quota Active'}
+                {((todayUsage.totalTokens || 0) / (companyPlanTokens || 1)) >= 1
+                  ? (companyExtraTokens > 0 ? 'Extra Top-Up Active' : 'Daily Quota Exhausted')
+                  : 'Quota Active'}
               </span>
             </div>
             <div style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
@@ -557,6 +565,13 @@ export default function CompanyAiSettings() {
           }}
         >
           <History size={16} /> Token Usage & History
+        </button>
+        <button
+          type="button"
+          className={`company-ai-tab-btn ${activeTab === 'mcp' ? 'active' : ''}`}
+          onClick={() => setActiveTab('mcp')}
+        >
+          <Link2 size={16} /> ChatGPT &amp; MCP Connect
         </button>
       </div>
 
@@ -1375,6 +1390,11 @@ export default function CompanyAiSettings() {
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 4: ChatGPT & External MCP OAuth Connect */}
+      {activeTab === 'mcp' && (
+        <McpConnectSection />
       )}
     </div>
   );

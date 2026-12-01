@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axiosInstance, { clearAllCaches } from '../utils/axiosConfig';
+import socketService from '../services/socket';
 import { getSidebarConfigParams } from '../utils/sidebarConfigStore';
 import { accountStorage } from '../utils/authSession';
 import useSpeech from './useSpeech';
@@ -46,6 +47,12 @@ import {
 } from './taskAgentPureLogic';
 
 const axios = axiosInstance;
+
+const EXPLICIT_CREATE_PHRASE_RX = /^(?:(?:haan|ha|yes|हाँ|हां|ji)\s+)?(?:create\s*(?:it|this|now|task|kar\s*do|kardo|karo)|task\s+create\s+kar\s*do|submit(?:\s+task)?|confirm(?:\s+and\s+create)?|bana\s*do|banado|banao|kar\s*do|kardo|टास्क\s*बना\s*दो|क्रिएट\s*कर\s*दो)[\s!.,?।]*$/iu;
+const ACK_OR_PAUSE_ONLY_RX = /^(?:(?:ok(?:ay|ey|e)?|kk?|yes|yep|yeah|haan(?:\s+ji)?|hanji|ji|acha|achha|theek\s*(?:hai|h)?|thik\s*(?:hai|h)?|sahi\s*(?:hai|h)?|alright|all\s*right|fine|sure|hmm+|hm+)\s*[,.]?\s*)?(?:wait(?:\s+a\s+(?:sec(?:ond)?|min(?:ute)?|moment|bit))?|hold\s+on|just\s+a\s+(?:sec(?:ond)?|min(?:ute)?|moment)|(?:one|1|ek)\s+(?:sec(?:ond)?|min(?:ute)?)|ruko(?:\s+(?:zara|thoda))?|thoda\s+ruko|zara\s+ruko|wait\s+karo)?[\s!.,?।]*$/iu;
+
+const isExplicitCreatePhrase = (text) => Boolean(text && EXPLICIT_CREATE_PHRASE_RX.test(String(text).trim()));
+const isAckOrPauseOnly = (text) => Boolean(text && String(text).trim() && ACK_OR_PAUSE_ONLY_RX.test(String(text).trim()) && !isExplicitCreatePhrase(text));
 
 let currentSessionUser = null;
 
@@ -199,6 +206,8 @@ export default function useTaskAgentSession({
     const [enHindiHint, setEnHindiHint] = useState(null);
     const [isAiDisabled, setIsAiDisabled] = useState(false);
     const [aiBlockCode, setAiBlockCode] = useState(null);
+    const [tokenUsage, setTokenUsage] = useState(null);
+    const refreshEntitlementRef = useRef(() => {});
 
     const draftRef = useRef(null);
     const resultRef = useRef(null);
@@ -214,15 +223,43 @@ export default function useTaskAgentSession({
         lastClientId: null,
         lastClientName: null
     });
-    const [chatSessions, setChatSessions] = useState(() => {
+    const getLocalSessionsKey = useCallback(() => {
+        const user = getUser();
+        const uId = String(user?._id || user?.id || '').trim();
+        const compId = String(user?.company?._id || user?.company || user?.companyId || 'platform').trim();
+        return uId ? `ciis_ai_chat_sessions:${compId}:${uId}` : 'ciis_ai_chat_sessions';
+    }, []);
+    const readLocalChatSessions = useCallback(() => {
         try {
             if (typeof window === 'undefined') return [];
-            const raw = window.localStorage.getItem('ciis_ai_chat_sessions');
-            return raw ? JSON.parse(raw) : [];
+            const scopedKey = getLocalSessionsKey();
+            const scopedRaw = window.localStorage.getItem(scopedKey);
+            if (scopedRaw) {
+                const parsed = JSON.parse(scopedRaw);
+                return Array.isArray(parsed) ? parsed : [];
+            }
+            if (scopedKey !== 'ciis_ai_chat_sessions') {
+                const legacyRaw = window.localStorage.getItem('ciis_ai_chat_sessions');
+                if (legacyRaw) {
+                    const parsed = JSON.parse(legacyRaw);
+                    return Array.isArray(parsed) ? parsed : [];
+                }
+            }
+            return [];
         } catch {
             return [];
         }
-    });
+    }, [getLocalSessionsKey]);
+    const writeLocalChatSessions = useCallback((list) => {
+        try {
+            if (typeof window === 'undefined') return;
+            window.localStorage.setItem(getLocalSessionsKey(), JSON.stringify(list));
+        } catch { }
+    }, [getLocalSessionsKey]);
+    const [chatSessions, setChatSessions] = useState(() => readLocalChatSessions());
+    const syncTimersRef = useRef(new Map());
+    const syncedSignatureRef = useRef(new Map());
+    const deletedSessionIdsRef = useRef(new Set());
     const idRef = useRef(0);
     const listRef = useRef(null);
     const inputRef = useRef(null);
@@ -368,6 +405,108 @@ export default function useTaskAgentSession({
         cancelReadyCountdown();
     }, [cancelAutoSend, cancelReadyCountdown]);
 
+    const sessionSignature = (session) => `${Number(session?.timestamp || 0)}:${Array.isArray(session?.messages) ? session.messages.length : 0}:${session?.status || session?.result?.status || ''}`;
+
+    const mergeSessionLists = useCallback((localList = [], remoteList = []) => {
+        const byId = new Map();
+        const addSession = (session) => {
+            if (!session?.id || !Array.isArray(session.messages) || deletedSessionIdsRef.current.has(session.id)) return;
+            const prev = byId.get(session.id);
+            if (!prev) {
+                byId.set(session.id, session);
+                return;
+            }
+            const prevTs = Number(prev.timestamp || 0);
+            const nextTs = Number(session.timestamp || 0);
+            const prevLen = prev.messages.length;
+            const nextLen = session.messages.length;
+            if (nextTs > prevTs || (nextTs === prevTs && nextLen >= prevLen)) {
+                byId.set(session.id, session);
+            }
+        };
+        (localList || []).forEach(addSession);
+        (remoteList || []).forEach(addSession);
+        return [...byId.values()]
+            .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
+            .slice(0, 30);
+    }, []);
+
+    const pushSessionToBackend = useCallback(async (sessionData) => {
+        try {
+            if (!sessionData?.id || !Array.isArray(sessionData.messages)) return;
+            if (!sessionData.messages.some(m => m.role === 'user')) return;
+            if (deletedSessionIdsRef.current.has(sessionData.id)) return;
+            const sig = sessionSignature(sessionData);
+            if (syncedSignatureRef.current.get(sessionData.id) === sig) return;
+            const res = await axios.put(
+                `${AI_ENDPOINTS.TASK_AGENT_SESSIONS}/${encodeURIComponent(sessionData.id)}`,
+                sessionData,
+                { noCache: true, _skipErrorNotify: true }
+            );
+            if (res?.data?.success) {
+                syncedSignatureRef.current.set(sessionData.id, sig);
+                if (res?.data?.tokenUsage) {
+                    setTokenUsage(res.data.tokenUsage);
+                }
+            }
+        } catch { }
+    }, []);
+
+    const scheduleSessionSync = useCallback((sessionData) => {
+        if (!sessionData?.id) return;
+        const timers = syncTimersRef.current;
+        const existingTimer = timers.get(sessionData.id);
+        if (existingTimer) clearTimeout(existingTimer);
+        timers.set(sessionData.id, setTimeout(() => {
+            timers.delete(sessionData.id);
+            void pushSessionToBackend(sessionData);
+        }, 600));
+    }, [pushSessionToBackend]);
+
+    const refreshChatSessions = useCallback(async () => {
+        try {
+            const user = getUser();
+            if (!user?._id && !user?.id) return;
+            const res = await axios.get(AI_ENDPOINTS.TASK_AGENT_SESSIONS, {
+                noCache: true,
+                _skipRequestCache: true,
+                _skipErrorNotify: true,
+            });
+            const remoteSessions = Array.isArray(res?.data?.sessions) ? res.data.sessions : [];
+            if (res?.data?.tokenUsage) {
+                setTokenUsage(res.data.tokenUsage);
+            }
+            const remoteMap = new Map(remoteSessions.map(s => [s.id, s]));
+            remoteSessions.forEach(s => {
+                if (s?.id) syncedSignatureRef.current.set(s.id, sessionSignature(s));
+            });
+            const localNow = readLocalChatSessions();
+            const merged = mergeSessionLists(localNow, remoteSessions);
+            setChatSessions(merged);
+            writeLocalChatSessions(merged);
+
+            // Push any local-only or newer local sessions to the backend so mobile gets them too.
+            for (const localSession of localNow) {
+                if (!localSession?.id || deletedSessionIdsRef.current.has(localSession.id)) continue;
+                const remoteMatch = remoteMap.get(localSession.id);
+                if (!remoteMatch || Number(localSession.timestamp || 0) > Number(remoteMatch.timestamp || 0)) {
+                    void pushSessionToBackend(localSession);
+                }
+            }
+        } catch { }
+    }, [mergeSessionLists, pushSessionToBackend, readLocalChatSessions, writeLocalChatSessions]);
+
+    useEffect(() => {
+        if (open) {
+            void refreshChatSessions();
+        }
+    }, [open, refreshChatSessions]);
+
+    useEffect(() => () => {
+        syncTimersRef.current.forEach(timer => clearTimeout(timer));
+        syncTimersRef.current.clear();
+    }, []);
+
     const persistSession = useCallback((latestMsgs, latestDraft, latestResult) => {
         try {
             if (typeof window === 'undefined') return;
@@ -380,27 +519,43 @@ export default function useTaskAgentSession({
                 sId = 'session_' + Date.now();
                 currentSessionIdRef.current = sId;
             }
+            deletedSessionIdsRef.current.delete(sId);
 
-            const title = String(userMsg.text || 'Conversation').slice(0, 45);
+            const title = String(userMsg.text || 'Conversation').slice(0, 60);
+            const lastMsg = msgsList[msgsList.length - 1];
+            const existingSession = readLocalChatSessions().find(s => s.id === sId);
+            const existingLastMsg = existingSession?.messages?.[existingSession.messages.length - 1];
+            const unchangedContent = Boolean(
+                existingSession &&
+                existingSession.messages.length === msgsList.length &&
+                existingLastMsg?.id === lastMsg?.id &&
+                existingLastMsg?.text === lastMsg?.text &&
+                (existingSession.status || existingSession.result?.status || 'open') === (latestResult?.status || 'open')
+            );
             const sessionData = {
                 id: sId,
                 title,
-                timestamp: Date.now(),
+                timestamp: unchangedContent ? Number(existingSession.timestamp || Date.now()) : Date.now(),
                 messages: msgsList,
                 draft: latestDraft,
                 result: latestResult,
+                payload: latestResult?.payload || null,
+                status: latestResult?.status || 'open',
+                language: sessionLangRef.current || 'en',
+                entityContext: activeEntityContextRef.current || null,
             };
 
             setChatSessions(prev => {
                 const filtered = prev.filter(s => s.id !== sId);
-                const next = [sessionData, ...filtered].slice(0, 20);
-                try {
-                    window.localStorage.setItem('ciis_ai_chat_sessions', JSON.stringify(next));
-                } catch { }
+                const next = [sessionData, ...filtered].slice(0, 30);
+                writeLocalChatSessions(next);
                 return next;
             });
+            if (!unchangedContent) {
+                scheduleSessionSync(sessionData);
+            }
         } catch { }
-    }, []);
+    }, [readLocalChatSessions, scheduleSessionSync, writeLocalChatSessions]);
 
     // Ensure all conversations (including CSV bulk operations, edits & chip clicks) are persistently saved to History
     useEffect(() => {
@@ -443,33 +598,49 @@ export default function useTaskAgentSession({
             chips: allowed,
             draft: null,
         });
+        void refreshEntitlementRef.current?.();
     }, [resetFlow]);
 
     const loadChatSession = useCallback((session) => {
         if (!session) return;
         currentSessionIdRef.current = session.id;
+        if (session.language) sessionLangRef.current = session.language;
+        if (session.entityContext) activeEntityContextRef.current = session.entityContext;
         if (Array.isArray(session.messages)) {
             setMessages(session.messages);
         }
         draftRef.current = session.draft || null;
-        resultRef.current = session.result || null;
-        setResult(session.result || null);
+        const resolvedResult = session.result || (session.payload || session.status ? {
+            status: session.status || 'open',
+            draft: session.draft || null,
+            payload: session.payload || null,
+        } : null);
+        resultRef.current = resolvedResult;
+        setResult(resolvedResult);
+        void refreshEntitlementRef.current?.();
     }, []);
 
     const deleteChatSession = useCallback((sessionId) => {
+        if (!sessionId) return;
+        deletedSessionIdsRef.current.add(sessionId);
+        const existingTimer = syncTimersRef.current.get(sessionId);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            syncTimersRef.current.delete(sessionId);
+        }
+        syncedSignatureRef.current.delete(sessionId);
         setChatSessions(prev => {
             const next = prev.filter(s => s.id !== sessionId);
-            try {
-                if (typeof window !== 'undefined') {
-                    window.localStorage.setItem('ciis_ai_chat_sessions', JSON.stringify(next));
-                }
-            } catch { }
+            writeLocalChatSessions(next);
             return next;
         });
+        axios.delete(`${AI_ENDPOINTS.TASK_AGENT_SESSIONS}/${encodeURIComponent(sessionId)}`, {
+            _skipErrorNotify: true,
+        }).catch(() => {});
         if (currentSessionIdRef.current === sessionId) {
             startNewChat();
         }
-    }, [startNewChat]);
+    }, [startNewChat, writeLocalChatSessions]);
 
     // Unified mic restart function after every agent message ends
     const ensureListening = useCallback((attempt = 0) => {
@@ -1085,10 +1256,30 @@ export default function useTaskAgentSession({
             }
 
             // When ready to create, check if message is a field change, confirmation, or refusal
-            const isReady = !isEditingRef.current && (readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready');
-            if (isEditingRef.current) {
+            const isEditing = isEditingRef.current || Boolean(resultRef.current?.draft?.awaitingEdit || draftRef.current?.awaitingEdit);
+            const isReady = !isEditing && (readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready');
+            if (isEditing) {
+                if (isExplicitCreatePhrase(text)) {
+                    isEditingRef.current = false;
+                    setLoading(false);
+                    if (!isCreatingRef.current) {
+                        const currentDraft = resultRef.current?.draft || draftRef.current || result?.draft;
+                        confirmHandlerRef.current?.(resolveConfirmPayload(null, resultRef.current?.payload || result?.payload, currentDraft));
+                    }
+                    return;
+                }
+                if (isAckOrPauseOnly(text)) {
+                    isEditingRef.current = true;
+                    setLoading(false);
+                    const isEn = sessionLangRef.current === 'en';
+                    const replyMsg = isEn
+                        ? "Yes, please tell me what changes you want to make (e.g. title, priority, due date/time), or say 'Create task' / 'Create it' when ready."
+                        : "Haan ji! Batayein kya changes karne hain (jaise title, priority, due date/time), ya task create karne ke liye 'Create task' / 'Create it' bolein.";
+                    pushMsg('assistant', replyMsg);
+                    return;
+                }
                 isEditingRef.current = false;
-                // In edit mode: user's message is an edit command, fall straight through to backend parse!
+                // In edit mode with an actual edit instruction: fall through to backend parse to update draft!
             } else if (isReady && text && !action && !pick) {
                 if (hasFieldChangeIntent(text)) {
                     // Field modification requested (e.g. "due time change karo 7 baaj kar 10 min ka karo")
@@ -1122,6 +1313,15 @@ export default function useTaskAgentSession({
                     } else {
                         (ensureListeningRef.current || ensureListening)();
                     }
+                    return;
+                } else if (isAckOrPauseOnly(text) && !isExplicitCreatePhrase(text)) {
+                    cancelReadyCountdown();
+                    setLoading(false);
+                    const isEn = sessionLangRef.current === 'en';
+                    const replyMsg = isEn
+                        ? "Yes, please click Create or say 'Create task' / 'Create it' to create, or tell me what you'd like to change."
+                        : "Haan ji! Task create karne ke liye Create dabayein ya 'Create task' / 'Create it' bolein, ya batayein kya change karna hai.";
+                    pushMsg('assistant', replyMsg);
                     return;
                 } else if (isConfirmationIntent(text)) {
                     setLoading(false);
@@ -1201,6 +1401,9 @@ export default function useTaskAgentSession({
                 draftRef.current = data.draft || draft || null;
                 resultRef.current = data;
                 setResult(data);
+                if (data?.tokenUsage) {
+                    setTokenUsage(data.tokenUsage);
+                }
 
                 if (data.taskUpdated) {
                     broadcastTaskUpdated(data.updatedTask || { _id: data.updatedTaskId });
@@ -1386,14 +1589,16 @@ export default function useTaskAgentSession({
             if (variant === 'voice' || autoSpeak) {
                 const lower = clean.toLowerCase();
 
-                // If currently in ready state:
-                const isReady = readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready';
+                // If currently in ready state (and NOT actively editing):
+                const isEditingVoice = isEditingRef.current || Boolean(resultRef.current?.draft?.awaitingEdit || draftRef.current?.awaitingEdit);
+                const isReady = !isEditingVoice && (readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready');
                 if (isReady) {
                     // Dev-only logging for turns in confirming/ready state
                     if (import.meta.env?.DEV) {
                         let intentDecision = 'none';
                         if (hasFieldChangeIntent(clean)) intentDecision = 'field_change';
                         else if (isRefusalOrEditIntent(clean)) intentDecision = 'refusal_or_edit';
+                        else if (isAckOrPauseOnly(clean)) intentDecision = 'ack_or_pause';
                         else if (isConfirmationIntent(clean)) intentDecision = 'confirm';
                         else intentDecision = 'unmatched';
 
@@ -1413,6 +1618,7 @@ export default function useTaskAgentSession({
                     }
 
                     if (isRefusalOrEditIntent(clean)) {
+                        isEditingRef.current = true;
                         cancelReadyCountdown();
                         pushMsg('user', clean);
                         const replyMsg = 'Ji batayein kya changes karne hain? Main kar dungi.';
@@ -1420,6 +1626,24 @@ export default function useTaskAgentSession({
                         pushMsg('assistant', replyMsg);
                         if (autoSpeak) {
                             speak(speechMsg, replyMsg, () => {
+                                setTimeout(() => start(), 300);
+                            });
+                        } else {
+                            setTimeout(() => start(), 300);
+                        }
+                        return;
+                    }
+
+                    if (isAckOrPauseOnly(clean)) {
+                        cancelReadyCountdown();
+                        pushMsg('user', clean);
+                        const isEn = sessionLangRef.current === 'en';
+                        const replyMsg = isEn
+                            ? "Yes, please click Create or say 'Create task' / 'Create it' to create, or tell me what to change."
+                            : "Haan ji! Create dabayein ya 'Create task' / 'Create it' bolein, ya batayein kya change karna hai.";
+                        pushMsg('assistant', replyMsg);
+                        if (autoSpeak) {
+                            speak(replyMsg, replyMsg, () => {
                                 setTimeout(() => start(), 300);
                             });
                         } else {
@@ -1499,8 +1723,10 @@ export default function useTaskAgentSession({
 
             // In Side mode: manual input or countdown
             setInput(clean);
-            const isReadySide = readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready';
-            if (isReadySide && isConfirmationIntent(clean)) {
+            const isEditingSide = isEditingRef.current || Boolean(resultRef.current?.draft?.awaitingEdit || draftRef.current?.awaitingEdit);
+            const isReadySide = !isEditingSide && (readyCountdown !== null || resultRef.current?.status === 'ready' || result?.status === 'ready');
+            if ((isReadySide && !isAckOrPauseOnly(clean) && isConfirmationIntent(clean)) || (isEditingSide && isExplicitCreatePhrase(clean))) {
+                isEditingRef.current = false;
                 cancelAutoSend();
                 cancelReadyCountdown();
                 pushMsg('user', clean);
@@ -1549,6 +1775,9 @@ export default function useTaskAgentSession({
             timeout: 45000,
         }).then(res => {
             setLoading(false);
+            if (res?.data?.tokenUsage) {
+                setTokenUsage(res.data.tokenUsage);
+            }
             const data = res?.data?.data;
             if (!data) return;
 
@@ -2341,6 +2570,9 @@ export default function useTaskAgentSession({
             axiosInstance.post(AI_ENDPOINTS.BULK_CREATE, { tasks, taskType }).then(res => {
                 setCreating(false);
                 setLoading(false);
+                if (res?.data?.tokenUsage) {
+                    setTokenUsage(res.data.tokenUsage);
+                }
                 const count = res.data?.count || tasks.length;
                 const successMsg = isEn
                     ? `🎉 Great! All **${count} tasks** have been successfully created!`
@@ -2499,8 +2731,20 @@ export default function useTaskAgentSession({
         micModeRef.current = 'typed';
         inputSourceRef.current = 'typed';
 
-        const isReady = (resultRef.current?.status === 'ready' || result?.status === 'ready');
-        if (isReady && isConfirmationIntent(trimmed)) {
+        const isEditing = isEditingRef.current || Boolean(resultRef.current?.draft?.awaitingEdit || draftRef.current?.awaitingEdit);
+        const isReady = !isEditing && (resultRef.current?.status === 'ready' || result?.status === 'ready');
+        if (isEditing) {
+            if (isExplicitCreatePhrase(trimmed)) {
+                isEditingRef.current = false;
+                pushMsg('user', trimmed);
+                setInput('');
+                handleConfirm(resultRef.current?.payload || result?.payload);
+                return;
+            }
+            sendTurn({ text: input, source: 'typed', draftPatch: { awaitingEdit: true } });
+            return;
+        }
+        if (isReady && !isAckOrPauseOnly(trimmed) && isConfirmationIntent(trimmed)) {
             pushMsg('user', trimmed);
             setInput('');
             handleConfirm(resultRef.current?.payload || result?.payload);
@@ -2533,47 +2777,59 @@ export default function useTaskAgentSession({
             return;
         }
 
-        // Check AI plan entitlement & access immediately on open
+        // Check AI plan entitlement & access immediately on open (always bypass GET cache)
         let cancelled = false;
-        axiosInstance.get(AI_ENDPOINTS.TASK_AGENT_ENTITLEMENT).then(res => {
-            if (cancelled) return;
-            if (res?.data && res.data.hasAiAccess === false) {
-                const code = res.data.code || 'AI_SUBSCRIPTION_REQUIRED';
-                setIsAiDisabled(true);
-                setAiBlockCode(code);
-                userMutedRef.current = true;
-                setUserMuted(true);
-                cancelSpeech();
-                stop('cancelled');
-                if (code === 'AI_SUBSCRIPTION_REQUIRED') {
-                    setMessages([]);
-                    setResult({
-                        status: 'blocked',
-                        field: 'blocked',
-                        reply: '',
-                        speech: '',
-                        speakText: '',
-                        chips: [],
-                        draft: null,
-                    });
-                } else {
-                    const disabledMsg = res.data.message || "You don't have access to use CIIS AI. Please contact your company administrator.";
-                    setMessages([{ role: 'assistant', text: disabledMsg, id: 'msg_' + Date.now(), isError: true }]);
-                    setResult({
-                        status: 'blocked',
-                        field: 'blocked',
-                        reply: disabledMsg,
-                        speech: disabledMsg,
-                        speakText: disabledMsg,
-                        chips: [],
-                        draft: null,
-                    });
+        const fetchEntitlementUsage = () => {
+            axiosInstance.get(AI_ENDPOINTS.TASK_AGENT_ENTITLEMENT, {
+                noCache: true,
+                _skipRequestCache: true,
+                _skipErrorNotify: true,
+            }).then(res => {
+                if (cancelled) return;
+                if (res?.data && res.data.hasAiAccess === false) {
+                    const code = res.data.code || 'AI_SUBSCRIPTION_REQUIRED';
+                    setIsAiDisabled(true);
+                    setAiBlockCode(code);
+                    userMutedRef.current = true;
+                    setUserMuted(true);
+                    cancelSpeech();
+                    stop('cancelled');
+                    if (code === 'AI_SUBSCRIPTION_REQUIRED') {
+                        setMessages([]);
+                        setResult({
+                            status: 'blocked',
+                            field: 'blocked',
+                            reply: '',
+                            speech: '',
+                            speakText: '',
+                            chips: [],
+                            draft: null,
+                        });
+                    } else {
+                        const disabledMsg = res.data.message || "You don't have access to use CIIS AI. Please contact your company administrator.";
+                        setMessages([{ role: 'assistant', text: disabledMsg, id: 'msg_' + Date.now(), isError: true }]);
+                        setResult({
+                            status: 'blocked',
+                            field: 'blocked',
+                            reply: disabledMsg,
+                            speech: disabledMsg,
+                            speakText: disabledMsg,
+                            chips: [],
+                            draft: null,
+                        });
+                    }
+                    return;
                 }
-                return;
-            }
-            setIsAiDisabled(false);
-            setAiBlockCode(null);
-        }).catch(() => { });
+                setIsAiDisabled(false);
+                setAiBlockCode(null);
+                if (res?.data?.tokenUsage) {
+                    setTokenUsage(res.data.tokenUsage);
+                }
+            }).catch(() => { });
+        };
+
+        refreshEntitlementRef.current = fetchEntitlementUsage;
+        fetchEntitlementUsage();
 
         // Fresh profile verification in background on drawer open
         const userId = user?._id || user?.id;
@@ -2664,6 +2920,81 @@ export default function useTaskAgentSession({
         }
         return () => { cancelled = true; };
     }, [open, messages.length, isAiDisabled, pushMsg, variant, startWithMic, sttSupported, listening, start, autoSpeak, ttsSupported, userMuted, speak, cancelSpeech]);
+
+    // Sync AI token usage and chat sessions live across Web & Mobile on focus, tab visibility, or socket events
+    useEffect(() => {
+        if (!open) return undefined;
+        let disposed = false;
+        const syncLiveState = () => {
+            if (disposed) return;
+            void refreshEntitlementRef.current?.();
+            void refreshChatSessions();
+        };
+        const handleVisibilityChange = () => {
+            if (typeof document !== 'undefined' && !document.hidden) {
+                syncLiveState();
+            }
+        };
+        if (typeof window !== 'undefined') {
+            window.addEventListener('focus', syncLiveState);
+        }
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', handleVisibilityChange);
+        }
+
+        let boundSocket = null;
+        let socketRetryTimer = null;
+        const handleUsageUpdated = (payload) => {
+            if (!disposed && payload?.tokenUsage) {
+                setTokenUsage(payload.tokenUsage);
+            }
+        };
+        const handleSessionsUpdated = () => {
+            if (!disposed) {
+                void refreshChatSessions();
+            }
+        };
+        const handleSocketConnect = () => {
+            syncLiveState();
+        };
+        const attachSocketListeners = () => {
+            if (disposed) return true;
+            const s = socketService?.socket;
+            if (!s) return false;
+            boundSocket = s;
+            s.on('ai:usage-updated', handleUsageUpdated);
+            s.on('ai:sessions-updated', handleSessionsUpdated);
+            s.on('connect', handleSocketConnect);
+            return true;
+        };
+        if (!attachSocketListeners()) {
+            socketRetryTimer = setInterval(() => {
+                if (attachSocketListeners()) {
+                    clearInterval(socketRetryTimer);
+                    socketRetryTimer = null;
+                }
+            }, 500);
+        }
+
+        return () => {
+            disposed = true;
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('focus', syncLiveState);
+            }
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', handleVisibilityChange);
+            }
+            if (socketRetryTimer) {
+                clearInterval(socketRetryTimer);
+                socketRetryTimer = null;
+            }
+            if (boundSocket) {
+                boundSocket.off('ai:usage-updated', handleUsageUpdated);
+                boundSocket.off('ai:sessions-updated', handleSessionsUpdated);
+                boundSocket.off('connect', handleSocketConnect);
+            }
+        };
+    }, [open, refreshChatSessions]);
 
     // When re-opening drawer that was previously closed: resume listening if in voice mode and not muted
     const prevOpenRef = useRef(open);
@@ -2973,10 +3304,12 @@ export default function useTaskAgentSession({
         voiceInfo,
         isAiDisabled,
         aiBlockCode,
+        tokenUsage,
         // Chat History & Sessions
         chatSessions,
         loadChatSession,
         deleteChatSession,
         startNewChat,
+        refreshChatSessions,
     };
 }

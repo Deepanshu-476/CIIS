@@ -294,6 +294,14 @@
   padding: 8px 14px;
   word-break: break-word;
   white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.my-ai-bubble * {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .my-ai-bubble.user {
@@ -1210,3 +1218,20 @@ body.my-ai-expanded-active [class*="support-chat-launcher"] {
 }
 
 
+
+/* =====================================================================
+   EMPLOYEE DAILY AI TOKEN USAGE CIRCULAR RING (IN HEADER)
+   ===================================================================== */
+.my-ai-token-ring-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  cursor: help;
+  flex-shrink: 0;
+}
+
+.my-ai-token-ring-svg {
+  display: block;
+}

@@ -494,6 +494,12 @@ export const SocketProvider = ({ children }) => {
       });
 
 
+      socket.on('ai:task-updated', ({ taskId } = {}) => {
+        if (taskId) {
+          window.dispatchEvent(new CustomEvent('ciis:task-updated', { detail: { task: { _id: taskId } } }));
+        }
+      });
+
       socket.on('notification:unread_count', (count) => {
         void 0;
         setUnreadCount(count);

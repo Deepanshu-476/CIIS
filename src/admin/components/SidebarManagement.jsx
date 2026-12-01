@@ -6,7 +6,7 @@ import axiosInstance from "../../utils/axiosConfig";
 import Swal from 'sweetalert2';
 import './SidebarManagement.css';
 import CIISLoader from '../../Loader/CIISLoader';
-import { getCurrentUserId, getStoredUser, getUserIds, loadPagePermission } from "../../utils/pageAccess";
+import { getCurrentUserId, getPageAccessUserIds, getStoredUser, getUserIds, loadPagePermission } from "../../utils/pageAccess";
 import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
 
 
@@ -303,6 +303,7 @@ const SidebarManagement = () => {
   const [pageAccessReady, setPageAccessReady] = useState(false);
   const [canViewSidebar, setCanViewSidebar] = useState(true);
   const [canEditSidebar, setCanEditSidebar] = useState(true);
+  const [canDeleteSidebar, setCanDeleteSidebar] = useState(true);
 
   const [company, setCompany] = useState(null);
   const [departments, setDepartments] = useState([]);
@@ -446,27 +447,33 @@ const SidebarManagement = () => {
 
         const currentUserId = getCurrentUserId();
         const currentUser = getStoredUser();
-        const viewUserIds = getUserIds(page.viewUsers);
-        const editUserIds = getUserIds(page.editUsers);
+        const viewUserIds = getPageAccessUserIds(page, 'view');
+        const editUserIds = getPageAccessUserIds(page, 'edit');
+        const deleteUserIds = getPageAccessUserIds(page, 'delete');
         const configuredIds = [
           ...getUserIds(page.approvers),
           ...viewUserIds,
           ...editUserIds,
-          ...getUserIds(page.deleteUsers)
+          ...deleteUserIds
         ];
         const hasConfig = configuredIds.length > 0;
         const currentUserRoles = getNormalizedUserRoles(currentUser);
-        const isSuperAdmin = currentUserRoles.some(role => ['super_admin', 'superadmin'].includes(role));
+        const isPrivilegedManager = Boolean(currentUser?.isCompanyOwner || currentUser?.isSuperAdmin || currentUser?.superAdmin) ||
+          currentUserRoles.some(role => (
+            ['super_admin', 'superadmin', 'owner', 'company_owner', 'companyowner', 'admin', 'company_admin'].includes(role)
+          ));
         const fallbackAllowed = currentUserRoles.some(role => (
           ['owner', 'admin', 'hr', 'manager', 'super_admin', 'superadmin'].includes(role)
         ));
 
-        // Super Admin owns sidebar configuration and must never be locked out by
-        // a page-level user list that they are responsible for administering.
-        const canEdit = isSuperAdmin || editUserIds.includes(currentUserId) || (!hasConfig && fallbackAllowed);
-        const canView = canEdit || viewUserIds.includes(currentUserId) || (!hasConfig && fallbackAllowed);
+        // Company Owner, Admin, and Super Admin retain sidebar configuration control
+        // even when Page Management explicitly grants staff access.
+        const canEdit = isPrivilegedManager || editUserIds.includes(currentUserId) || (!hasConfig && fallbackAllowed);
+        const canDelete = isPrivilegedManager || deleteUserIds.includes(currentUserId) || (!hasConfig && fallbackAllowed);
+        const canView = canEdit || canDelete || viewUserIds.includes(currentUserId) || (!hasConfig && fallbackAllowed);
 
         setCanEditSidebar(canEdit);
+        setCanDeleteSidebar(canDelete);
         setCanViewSidebar(canView);
       } catch (error) {
         console.error('Failed to load sidebar permissions:', error);
@@ -1233,7 +1240,7 @@ const SidebarManagement = () => {
 
 
   const handleDelete = (configId) => {
-    if (!canEditSidebar) return;
+    if (!canDeleteSidebar) return;
     setModalState({
       isOpen: true,
       type: 'delete',
@@ -1271,7 +1278,7 @@ const SidebarManagement = () => {
       console.error('Error deleting config:', error);
       setSnackbar({
         open: true,
-        message: 'Failed to delete configuration',
+        message: error?.response?.data?.message || 'Failed to delete configuration',
         severity: 'error'
       });
       closeModal();
@@ -2205,7 +2212,7 @@ const SidebarManagement = () => {
                             className="SidebarManagement-config-item-btn SidebarManagement-config-item-btn-delete"
                             onClick={() => handleDelete(config._id)}
                             title="Delete"
-                            disabled={!canEditSidebar}
+                            disabled={!canDeleteSidebar}
                           >
                             🗑️
                           </button>

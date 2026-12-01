@@ -506,6 +506,9 @@ const decidePageAccess = (pagePath, catalog, { user, userId, telecallerPage, isS
       if (SELF_SERVICE_MANAGED_PATHS.has(path)) {
         return accessDecision(true);
       }
+      // Manage Projects is for admins/owners and people given it in Page Management, even
+      // when no one has been granted it yet. Employees see their projects on /ciisUser/project.
+      if (path === '/ciisuser/adminproject') return accessDecision(false);
       return accessDecision(!hasConfiguredPageAccess(managedPage));
     }
   }

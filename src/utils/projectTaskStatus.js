@@ -120,7 +120,7 @@ export const getPendingExtensionRequest = (task) =>
  * What the viewer can do with a task right now, and why anything is locked.
  * Mirrors updateTaskStatus in projectController.js:
  *  - a clock-in (attendance) is needed for every status change
- *  - Late tasks can only be changed by a manager (Company All Task edit permission)
+ *  - Late tasks can only be changed by this project's manager or Company All Task edit permission
  *  - On hold -> only Doing or Done; Done -> only Reopen
  *  - Doing needs at least one assignee
  *
@@ -135,13 +135,17 @@ export const getTaskNextSteps = (task, viewer = {}) => {
 
   if (late) {
     if (viewer.canManageLateTasks) {
+      // A project manager (no Company All Task permission) changes status on the project route,
+      // where the clock-in rule applies, so "Mark done" waits for clock-in. Extend / delegate
+      // do not change status and stay available. Company All Task holders are not affected.
+      const needsClockIn = viewer.lateTaskStatusNeedsClockIn === true && viewer.hasAttendanceToday === false;
       return {
         managerLate: true,
-        lock: null,
+        lock: needsClockIn ? { kind: "clock", message: "Clock in to mark this task done" } : null,
         actions: [
           { key: "extend", label: "Extend date" },
           { key: "delegate", label: "Delegate" },
-          { key: "manager-done", label: "Mark done" },
+          { key: "manager-done", label: "Mark done", disabled: needsClockIn },
         ],
       };
     }

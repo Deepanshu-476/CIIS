@@ -284,6 +284,7 @@ export const AdminProject = () => {
   const [priority, setPriority] = useState("Medium");
   const [status, setStatus] = useState("Active");
   const [members, setMembers] = useState([]);
+  const [managerId, setManagerId] = useState("");
   const [file, setFile] = useState(null);
   const [fileName, setFileName] = useState("");
 
@@ -573,6 +574,7 @@ export const AdminProject = () => {
     formData.append("priority", priority);
     formData.append("status", status);
     formData.append("users", JSON.stringify(members));
+    formData.append("managers", JSON.stringify(managerId ? [managerId] : []));
     formData.append("companyCode", companyCode);
     if (selectedBranchId) {
       formData.append("branchId", selectedBranchId);
@@ -712,6 +714,7 @@ export const AdminProject = () => {
     setStatus(toProjectStatusValue(p.status));
     const userIDs = (p.users || []).map(u => getUserId(u)).filter(Boolean);
     setMembers(userIDs);
+    setManagerId(String(getUserId((p.managers || [])[0]) || ""));
     const projectBranchId = getProjectBranchId(p);
     if (projectBranchId) {
       setSelectedBranchId(projectBranchId);
@@ -907,6 +910,7 @@ export const AdminProject = () => {
     setPriority("Medium");
     setStatus("Active");
     setMembers([]);
+    setManagerId("");
     setFile(null);
     setFileName("");
     setErrors({});
@@ -1627,7 +1631,25 @@ export const AdminProject = () => {
                 </div>
               </div>
 
-              
+              <div className="ap-form-group">
+                <label className="ap-form-label" htmlFor="ap-project-manager">Project manager</label>
+                <select
+                  id="ap-project-manager"
+                  className="ap-select"
+                  value={managerId}
+                  onChange={(e) => setManagerId(e.target.value)}
+                  disabled={loading}
+                >
+                  <option value="">No manager</option>
+                  {users.map((u) => (
+                    <option key={getUserId(u)} value={String(getUserId(u))}>
+                      {u.name || u.email}
+                    </option>
+                  ))}
+                </select>
+                <small style={{ display: "block", marginTop: 4, color: "#64748b" }}>The manager can run this project and its late tasks. They do not need to be a team member.</small>
+              </div>
+
               <div className="ap-form-group">
                 <label className="ap-form-label ap-required">Team Members</label>
                 <div className="ap-dropdown-container">

@@ -875,6 +875,25 @@ const ProjectDetailsPage = () => {
     }
   };
 
+  // ---- Project manager: set / change / remove from this page ----
+  const [managerPicker, setManagerPicker] = useState(null); // { users, value, loading }
+  const openManagerPicker = async () => {
+    const current = String(getUserId((projectDetails?.managers || [])[0]) || "");
+    setManagerPicker({ users: [], value: current, loading: true });
+    try {
+      const res = await axios.get("/users/company-users", { timeout: 10000 });
+      const list = res.data?.message?.users || res.data?.users || (Array.isArray(res.data) ? res.data : []);
+      setManagerPicker((prev) => (prev ? { ...prev, users: list, loading: false } : prev));
+    } catch {
+      setManagerPicker((prev) => (prev ? { ...prev, users: projectUsers, loading: false } : prev));
+    }
+  };
+  const saveManager = (managerId) =>
+    runProjectAction(
+      () => axios.patch(`/projects/${projectId}/managers`, { managerId: managerId || null }),
+      managerId ? "Manager saved." : "Manager removed."
+    ).then(() => setManagerPicker(null));
+
   const handleDecideExtension = (task, request, approve) =>
     runProjectAction(
       () =>
@@ -886,7 +905,15 @@ const ProjectDetailsPage = () => {
     const dialog = actionDialog;
     if (!dialog) return;
     const task = dialog.task;
-    const companyTaskUrl = task ? `/tasks/all/company/project/${projectId}/tasks/${task._id}` : "";
+    // Company All Task holders keep using the company routes. A project manager without that
+    // permission uses this project's own routes, which the backend allows for its manager only.
+    const useCompanyRoutes = viewer.hasCompanyTaskGrant === undefined ? true : Boolean(viewer.hasCompanyTaskGrant);
+    const companyTaskUrl = task
+      ? useCompanyRoutes
+        ? `/tasks/all/company/project/${projectId}/tasks/${task._id}`
+        : `/projects/${projectId}/tasks/${task._id}`
+      : "";
+    const writeTask = (body) => (useCompanyRoutes ? axios.put(companyTaskUrl, body) : axios.patch(companyTaskUrl, body));
 
     if (dialog.type === "ask-time") {
       runProjectAction(
@@ -903,14 +930,14 @@ const ProjectDetailsPage = () => {
         showSnackbar("Pick a new due date in the future.", "warning");
         return;
       }
-      runProjectAction(() => axios.put(companyTaskUrl, { dueDate: due.toISOString() }), "Due date extended.");
+      runProjectAction(() => writeTask({ dueDate: due.toISOString() }), "Due date extended.");
     } else if (dialog.type === "delegate") {
       if (!dialog.userId) {
         showSnackbar("Choose who should do this task.", "warning");
         return;
       }
       runProjectAction(
-        () => axios.put(companyTaskUrl, { assignedUsers: [dialog.userId], assignedTo: dialog.userId }),
+        () => writeTask({ assignedUsers: [dialog.userId], assignedTo: dialog.userId }),
         "Task handed over."
       );
     } else if (dialog.type === "manager-done") {
@@ -2434,10 +2461,41 @@ const ProjectDetailsPage = () => {
                 </>
               )}
               Manager:{" "}
-              {managerNames.length ? (
-                <strong>{managerNames.join(", ")}</strong>
-              ) : canManageProject ? (
-                <button type="button" className="pdv-inline-link" onClick={() => navigate("/ciisUser/adminproject")}>
+              {managerPicker ? (
+                <span className="pdv-manager-picker">
+                  <select
+                    aria-label="Project manager"
+                    value={managerPicker.value}
+                    disabled={managerPicker.loading || actionSaving}
+                    onChange={(e) => setManagerPicker((prev) => ({ ...prev, value: e.target.value }))}
+                  >
+                    <option value="">{managerPicker.loading ? "Loading people…" : "No manager"}</option>
+                    {managerPicker.users.map((user) => (
+                      <option key={getUserId(user)} value={String(getUserId(user))}>
+                        {user.name || user.email}
+                      </option>
+                    ))}
+                  </select>{" "}
+                  <button type="button" className="pdv-inline-link" disabled={managerPicker.loading || actionSaving} onClick={() => saveManager(managerPicker.value)}>
+                    [save]
+                  </button>{" "}
+                  <button type="button" className="pdv-inline-link" onClick={() => setManagerPicker(null)}>
+                    [cancel]
+                  </button>
+                </span>
+              ) : managerNames.length ? (
+                <>
+                  <strong>{managerNames.join(", ")}</strong>
+                  {viewer.canAssignManager && (
+                    <>
+                      {" "}
+                      <button type="button" className="pdv-inline-link" onClick={openManagerPicker}>[change]</button>{" "}
+                      <button type="button" className="pdv-inline-link" disabled={actionSaving} onClick={() => saveManager(null)}>[remove]</button>
+                    </>
+                  )}
+                </>
+              ) : viewer.canAssignManager ? (
+                <button type="button" className="pdv-inline-link" onClick={openManagerPicker}>
                   [set manager]
                 </button>
               ) : (

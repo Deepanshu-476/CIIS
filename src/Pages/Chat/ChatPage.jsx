@@ -13,6 +13,7 @@ import {
   deleteCompanyGroup,
   getCompanyGroups,
   getCompanyUsers,
+  getCallHistory,
   getConversations,
   getMyProfile,
   getNotificationPreferences,
@@ -97,7 +98,7 @@ const getCallTime = value => {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString([], {
+  return date.toLocaleString("en-US", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -106,13 +107,7 @@ const getCallTime = value => {
 };
 
 const getCallLabel = call => {
-  const direction = call.direction === "incoming" ? "Incoming" : "Outgoing";
-  const type = call.type === "video" ? "video" : "voice";
-  if (call.status === "missed") return `Missed ${type} call`;
-  if (call.status === "declined") return `Declined ${type} call`;
-  if (call.status === "cancelled") return `Cancelled ${type} call`;
-  if (call.status === "failed") return `Failed ${type} call`;
-  return `${direction} ${type} call${call.durationLabel ? ` · ${call.durationLabel}` : ""}`;
+  return `${call.label}${call.durationLabel ? ` · ${call.durationLabel}` : ""}`;
 };
 
 const ChatChannelsPanel = ({
@@ -454,26 +449,16 @@ const ChatChannelsPanel = ({
 
 const ChatCallsPanel = ({
   calls,
-  users,
-  groups,
   selectedCallId,
   setSelectedCallId,
-  startCall,
-  clearCallHistory,
+  refreshCallHistory,
+  loading,
+  error,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
 
-  const startContactCall = (callType, target) => {
-    startCall(callType, target);
-  };
-
-  const sortedCalls = [...(calls || [])].sort((first, second) => (
-    new Date(second.startedAt || second.updatedAt || 0).getTime() -
-    new Date(first.startedAt || first.updatedAt || 0).getTime()
-  ));
-
-  const filteredCalls = sortedCalls.filter(call => {
-    const query = searchTerm.trim().toLowerCase();
+  const query = searchTerm.trim().toLowerCase();
+  const filteredCalls = calls.filter(call => {
     if (!query) return true;
     return [
       call.title,
@@ -508,20 +493,14 @@ const ChatCallsPanel = ({
 
         <div className="chat-call-section-row">
           <span>Recent</span>
-          {calls.length > 0 && (
-            <button type="button" onClick={clearCallHistory}>Clear</button>
-          )}
+          <button type="button" onClick={refreshCallHistory} disabled={loading}>Refresh</button>
         </div>
 
         <div className="chat-call-list">
+          {error && <div className="chat-sidebar-empty">{error}</div>}
           {filteredCalls.map(call => {
             const callTime = getCallTime(call.startedAt || call.updatedAt);
-            const isMissed = call.status === "missed";
-            const directionLabel = isMissed
-              ? "Missed"
-              : call.direction === "incoming"
-                ? "Incoming"
-                : "Outgoing";
+            const isMissed = call.direction === "incoming" && call.viewerStatus === "missed";
             const icon = isMissed
               ? <PhoneMissed size={14} />
               : call.direction === "incoming"
@@ -561,18 +540,16 @@ const ChatCallsPanel = ({
                 <strong>{call.title || "User"}</strong>
                 <small className={isMissed ? "missed" : ""}>
                   {icon}
-                  {directionLabel}
-                  {call.durationLabel && !isMissed ? ` · ${call.durationLabel}` : ""}
-                  {call.repeatCount > 1 ? ` (${call.repeatCount})` : ""}
+                  {getCallLabel(call)}
                 </small>
               </span>
               <span className="chat-call-time">{callTime}</span>
-              <span className="chat-call-type">{call.type === "video" ? <Video size={15} /> : <Phone size={15} />}</span>
+              <span className="chat-call-type">{call.callType === "video" ? <Video size={15} /> : <Phone size={15} />}</span>
             </button>
             );
           })}
-          {filteredCalls.length === 0 && (
-            <div className="chat-sidebar-empty">Your call history will appear here.</div>
+          {filteredCalls.length === 0 && !error && (
+            <div className="chat-sidebar-empty">{loading ? "Loading calls…" : searchTerm.trim() ? "No matching calls" : "No calls yet"}</div>
           )}
         </div>
       </section>
@@ -581,8 +558,9 @@ const ChatCallsPanel = ({
 };
 
 const ChatCallsDetail = ({ call, users, groups, startCall }) => {
-  const contacts = [...(users || []), ...(groups || [])];
-  const target = contacts.find(item => getItemId(item) === call?.peerUserId) || call?.peerUser;
+  const target = call?.isGroupCall
+    ? groups.find(group => getEntityId(group.conversation) === getEntityId(call.conversationId) && call.conversationId)
+    : users.find(item => getItemId(item) === call?.peerUserId) || call?.peerUser;
 
   if (!call) {
     return (
@@ -612,21 +590,21 @@ const ChatCallsDetail = ({ call, users, groups, startCall }) => {
   return (
     <section className="chat-empty chat-calls-detail">
       <div className="chat-call-detail-card">
-        <span className={call.status === "missed" ? "chat-call-detail-icon missed" : "chat-call-detail-icon"}>
-          {call.type === "video" ? <Video size={28} /> : <Phone size={28} />}
+        <span className={call.direction === "incoming" && call.viewerStatus === "missed" ? "chat-call-detail-icon missed" : "chat-call-detail-icon"}>
+          {call.callType === "video" ? <Video size={28} /> : <Phone size={28} />}
         </span>
         <h2>{call.title || "User"}</h2>
         <p>{getCallLabel(call)}</p>
         <div className="chat-call-detail-grid">
           <span>Time</span><strong>{getCallTime(call.startedAt || call.updatedAt)}</strong>
           <span>Direction</span><strong>{call.direction === "incoming" ? "Incoming" : "Outgoing"}</strong>
-          <span>Status</span><strong>{call.status || "ended"}</strong>
-          <span>Duration</span><strong>{call.durationLabel || (["missed", "declined", "cancelled", "failed"].includes(call.status) ? "-" : "00:00")}</strong>
+          <span>Status</span><strong>{call.viewerStatus}</strong>
+          <span>Duration</span><strong>{call.durationLabel || "-"}</strong>
           <span>Participants</span><strong>{call.participantCount || 1}</strong>
         </div>
         <div className="chat-call-detail-actions">
-          <button type="button" onClick={() => startCall("audio", target || call.peerUser)}><Phone size={17} /> Voice call</button>
-          <button type="button" onClick={() => startCall("video", target || call.peerUser)}><Video size={17} /> Video call</button>
+          <button type="button" disabled={!target} onClick={() => startCall("audio", target)}><Phone size={17} /> Voice call</button>
+          <button type="button" disabled={!target} onClick={() => startCall("video", target)}><Video size={17} /> Video call</button>
         </div>
       </div>
     </section>
@@ -1126,10 +1104,44 @@ const ChatPage = () => {
   });
 
   const socketContext = useSocket();
-  const { startCall, callHistory, clearCallHistory } = useCall();
+  const { startCall } = useCall();
   const socket = socketContext?.socket;
   const isSocketConnected = socketContext?.isConnected;
   const currentUserId = (currentUser._id || currentUser.id || "").toString();
+  const [callHistory, setCallHistory] = useState([]);
+  const [callHistoryLoading, setCallHistoryLoading] = useState(false);
+  const [callHistoryError, setCallHistoryError] = useState("");
+  const callHistoryRequest = useRef(null);
+
+  const loadCallHistory = useCallback(async () => {
+    callHistoryRequest.current?.abort();
+    const request = new AbortController();
+    callHistoryRequest.current = request;
+    setCallHistoryLoading(true);
+    setCallHistoryError("");
+    try {
+      const { data } = await getCallHistory(request.signal);
+      if (!request.signal.aborted) setCallHistory(data.calls || []);
+    } catch {
+      if (!request.signal.aborted) setCallHistoryError("Could not load call history");
+    } finally {
+      if (!request.signal.aborted) setCallHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeView !== "calls" || !currentUserId) return;
+    loadCallHistory();
+    socket?.on("call:history-updated", loadCallHistory);
+    socket?.on("connect", loadCallHistory);
+    window.addEventListener("focus", loadCallHistory);
+    return () => {
+      callHistoryRequest.current?.abort();
+      socket?.off("call:history-updated", loadCallHistory);
+      socket?.off("connect", loadCallHistory);
+      window.removeEventListener("focus", loadCallHistory);
+    };
+  }, [activeView, currentUserId, loadCallHistory, socket]);
 
   const startSidebarResize = event => {
     if (event.button !== 0) return;
@@ -1677,12 +1689,11 @@ const ChatPage = () => {
       {activeView === "calls" && (
         <ChatCallsPanel
           calls={callHistory}
-          users={enrichedUsers}
-          groups={enrichedGroups}
           selectedCallId={selectedCallId}
           setSelectedCallId={setSelectedCallId}
-          startCall={startCall}
-          clearCallHistory={clearCallHistory}
+          refreshCallHistory={loadCallHistory}
+          loading={callHistoryLoading}
+          error={callHistoryError}
         />
       )}
 

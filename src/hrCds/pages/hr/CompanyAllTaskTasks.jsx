@@ -727,6 +727,17 @@ const CompanyAllTaskTasks = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [activeTab, setActiveTab] = useState("tasks");
 
+  // "Assigned to others" tab: tasks this employee created for other people.
+  const [assignedByTasks, setAssignedByTasks] = useState([]);
+  const [assignedByStats, setAssignedByStats] = useState({ total: 0, pending: 0, inProgress: 0, completed: 0, overdue: 0 });
+  const [assignedByStatus, setAssignedByStatus] = useState("all");
+  const [assignedBySearch, setAssignedBySearch] = useState("");
+  const [assignedByPage, setAssignedByPage] = useState(1);
+  const [assignedByPages, setAssignedByPages] = useState(1);
+  const [assignedByTotal, setAssignedByTotal] = useState(0);
+  const [assignedByLoading, setAssignedByLoading] = useState(false);
+  const [assignedByError, setAssignedByError] = useState("");
+
   // Additional Tabs State: Attendance
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [holidaysList, setHolidaysList] = useState([]);
@@ -1485,6 +1496,43 @@ const CompanyAllTaskTasks = () => {
       );
     }
   }, [activeTab, activeTimeframe, startDate, endDate, fetchPerfDataset, fetchPerfAttendance]);
+
+  // Load "Assigned to others" when that tab is open (follows the page's date range).
+  useEffect(() => {
+    if (activeTab !== "assignedByUser" || !effectiveUserId) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setAssignedByLoading(true);
+      setAssignedByError("");
+      try {
+        const res = await axios.get(`/task/user/${effectiveUserId}/assigned-by`, {
+          params: {
+            page: assignedByPage,
+            limit: 20,
+            startDate: startDate || undefined,
+            endDate: endDate || undefined,
+            status: assignedByStatus !== "all" ? assignedByStatus : undefined,
+            search: assignedBySearch.trim() || undefined,
+          },
+        });
+        if (cancelled) return;
+        const data = res.data || {};
+        setAssignedByTasks(Array.isArray(data.tasks) ? data.tasks : []);
+        setAssignedByStats(data.stats || { total: 0, pending: 0, inProgress: 0, completed: 0, overdue: 0 });
+        setAssignedByPages(data.pagination?.pages || 1);
+        setAssignedByTotal(data.pagination?.total ?? data.total ?? 0);
+      } catch (err) {
+        if (cancelled) return;
+        setAssignedByTasks([]);
+        setAssignedByError(err?.response?.status === 403
+          ? "You don't have access to see this employee's assigned tasks."
+          : "Could not load tasks assigned to others.");
+      } finally {
+        if (!cancelled) setAssignedByLoading(false);
+      }
+    }, assignedBySearch ? 300 : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [activeTab, effectiveUserId, startDate, endDate, assignedByStatus, assignedBySearch, assignedByPage]);
 
   const fetchTaskDetails = useCallback(async (task, activityOnly = false) => {
     if (!task?._id) return { remarks: [], activityLogs: [] };
@@ -3707,6 +3755,13 @@ const CompanyAllTaskTasks = () => {
           </button>
           <button
             type="button"
+            className={`subnav-item ${activeTab === "assignedByUser" ? "active" : ""}`}
+            onClick={() => setActiveTab("assignedByUser")}
+          >
+            <FiUser size={15} /> Assigned to others
+          </button>
+          <button
+            type="button"
             className={`subnav-item ${activeTab === "timetracking" ? "active" : ""}`}
             onClick={() => setActiveTab("timetracking")}
           >
@@ -3733,6 +3788,104 @@ const CompanyAllTaskTasks = () => {
             <FiAlertTriangle size={18} />
             {error}
           </div>
+        )}
+
+        {activeTab === "assignedByUser" && (
+          <section className="ato-panel" aria-label="Tasks assigned to others">
+            <div className="ato-head">
+              <div>
+                <h3 className="ato-title">Assigned to others</h3>
+                <p className="ato-sub">
+                  Tasks {employee?.name || "this employee"} gave to other people
+                  {startDate || endDate ? ` · ${startDate || "…"} to ${endDate || "…"}` : ""}
+                </p>
+              </div>
+              <div className="ato-search">
+                <FiSearch size={14} />
+                <input
+                  type="search"
+                  placeholder="Search tasks"
+                  value={assignedBySearch}
+                  onChange={(e) => { setAssignedBySearch(e.target.value); setAssignedByPage(1); }}
+                />
+              </div>
+            </div>
+
+            <div className="ato-chips" role="group" aria-label="Filter by status">
+              {[
+                ["all", "All", assignedByStats.total],
+                ["pending", "Pending", assignedByStats.pending],
+                ["in-progress", "In progress", assignedByStats.inProgress],
+                ["completed", "Completed", assignedByStats.completed],
+                ["overdue", "Overdue", assignedByStats.overdue],
+              ].map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`ato-chip ${assignedByStatus === key ? "active" : ""}`}
+                  onClick={() => { setAssignedByStatus(key); setAssignedByPage(1); }}
+                >
+                  {label} <span>{count || 0}</span>
+                </button>
+              ))}
+            </div>
+
+            {assignedByError && <div className="company-task-error"><FiAlertTriangle size={16} /> {assignedByError}</div>}
+
+            <div className="ato-table-wrap">
+              <table className="ato-table">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Assigned to</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Due</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignedByLoading ? (
+                    <tr><td colSpan={6} className="ato-empty">Loading…</td></tr>
+                  ) : assignedByTasks.length === 0 ? (
+                    <tr><td colSpan={6} className="ato-empty">No tasks assigned to others for these dates.</td></tr>
+                  ) : assignedByTasks.map((task) => {
+                    const people = [
+                      ...(task.assignedUsers || []).map((u) => u?.name || u?.email).filter(Boolean),
+                      ...(task.assignedGroups || []).map((g) => g?.name && `${g.name} (group)`).filter(Boolean),
+                    ];
+                    const due = task.dueDateTime || task.dueDate;
+                    const statusKey = task.isOverdue ? "overdue" : task.status;
+                    return (
+                      <tr key={task._id}>
+                        <td className="ato-task">
+                          <strong>{task.title || "Untitled task"}</strong>
+                          {task.description && <small>{String(task.description).slice(0, 90)}</small>}
+                        </td>
+                        <td>{people.length ? people.join(", ") : "—"}</td>
+                        <td><span className={`ato-pill pri-${String(task.priority || "medium").toLowerCase()}`}>{task.priority || "medium"}</span></td>
+                        <td><span className={`ato-pill st-${statusKey}`}>{statusKey === "in-progress" ? "in progress" : statusKey}</span></td>
+                        <td>{due ? new Date(due).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
+                        <td>{task.createdAt ? new Date(task.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {assignedByPages > 1 && (
+              <div className="ato-pager">
+                <button type="button" disabled={assignedByPage <= 1} onClick={() => setAssignedByPage((p) => Math.max(1, p - 1))}>
+                  <FiChevronLeft size={14} /> Prev
+                </button>
+                <span>Page {assignedByPage} of {assignedByPages} · {assignedByTotal} tasks</span>
+                <button type="button" disabled={assignedByPage >= assignedByPages} onClick={() => setAssignedByPage((p) => p + 1)}>
+                  Next <FiChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </section>
         )}
 
         {/* ========================================================

@@ -267,6 +267,7 @@ const getActiveClockState = record => {
 const normalizeAttendanceStatus = status => {
   const normalized = String(status || '').trim().toUpperCase().replace(/[-_]/g, ' ');
   if (normalized === 'HALFDAY' || normalized === 'HALF DAY') return 'HALF DAY';
+  if (normalized.replace(/\s+/g, '') === 'SHORTLEAVE') return 'SHORT LEAVE';
   return normalized;
 };
 
@@ -274,6 +275,7 @@ const getAttendanceStatusMeta = status => {
   const normalized = normalizeAttendanceStatus(status);
   const statusMap = {
     PRESENT: { label: 'Present', className: 'present' },
+    'SHORT LEAVE': { label: 'Present (Short Leave)', className: 'present' },
     LATE: { label: 'Late', className: 'late' },
     'HALF DAY': { label: 'Half Day', className: 'halfday' },
     LEAVE: { label: 'Leave', className: 'leave' },
@@ -350,7 +352,20 @@ const formatBreakTime = seconds => {
   return totalMinutes < 60 ? `${totalMinutes}m` : `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
 };
 
-const getAttendanceRecordDateKey = record => getIndiaDateKey(record?.date || record?.inTime || record?.createdAt);
+// `/attendance/list` returns `dateKey` in the attendance timezone (Asia/Kolkata).
+// Prefer it over parsing `date` in the browser: a Date is rendered in the viewer's
+// timezone and can otherwise move a record to the adjacent calendar day.
+const getAttendanceRecordDateKey = record => {
+  const apiDateKey = String(record?.dateKey || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(apiDateKey)) return apiDateKey;
+  return getIndiaDateKey(record?.date || record?.inTime || record?.createdAt);
+};
+
+const getAttendanceCalendarKey = record => {
+  const dateKey = getAttendanceRecordDateKey(record);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  return match ? `${Number(match[1])}-${Number(match[2]) - 1}-${Number(match[3])}` : '';
+};
 
 const formatTotalTimeValue = value => {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -1729,32 +1744,37 @@ const UserDashboard = () => {
 
   const markedDates = useMemo(() => {
     return filteredAttendanceData
-      .filter(record => record.status === 'PRESENT')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .filter(record => record.status === 'PRESENT' || record.status === 'SHORT LEAVE')
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const lateDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'LATE')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const halfDayDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'HALF DAY')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const absentDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'ABSENT')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const weekendDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'WEEKEND')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const approvedLeaveDates = useMemo(() => {
@@ -2229,10 +2249,7 @@ const UserDashboard = () => {
   const todayAttendance = useMemo(() => {
     if (loading.attendance) return null;
     const todayKey = getIndiaDateKey();
-    return attendanceData.find(record => {
-      const value = record.date || record.inTime || record.createdAt;
-      return value && getIndiaDateKey(value) === todayKey;
-    }) || null;
+    return attendanceData.find(record => getAttendanceRecordDateKey(record) === todayKey) || null;
   }, [attendanceData, loading.attendance, currentDate]);
 
   const isClockedOutToday = Boolean(todayAttendance?.outTime && (todayAttendance?.inTime || todayAttendance?.checkIn));
@@ -2271,10 +2288,7 @@ const UserDashboard = () => {
   const selectedDateAttendance = useMemo(() => {
     if (loading.attendance || !selectedCalendarDate) return null;
     const targetKey = getIndiaDateKey(selectedCalendarDate);
-    return attendanceData.find(record => {
-      const value = record.date || record.inTime || record.createdAt;
-      return value && getIndiaDateKey(value) === targetKey;
-    }) || null;
+    return attendanceData.find(record => getAttendanceRecordDateKey(record) === targetKey) || null;
   }, [attendanceData, loading.attendance, selectedCalendarDate]);
 
   const selectedDateStatusMeta = useMemo(() => {

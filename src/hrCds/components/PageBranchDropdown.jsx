@@ -167,6 +167,7 @@ export const usePageBranchScope = () => {
   );
 
   return {
+    companyBranches,
     branchOptions,
     selectedBranchId,
     setSelectedBranchId,

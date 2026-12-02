@@ -84,7 +84,7 @@ export const hasFieldChangeIntent = (text) => {
         /\b\d{1,2}[:.]\d{1,2}\b/i.test(text) ||
         /\b([1-9]|1[0-2])\s+[0-5]\d\b/i.test(text) ||
         hasDateWords ||
-        /(?:title|naam|नाम|description|विवरण|डिस्क्रिप्शन|priority|प्रायोरिटी|status|स्टेटस|due|baje|बजे|baaj|baj|bach|बज|time|samay|समय|date|tareekh|tarikh|तारीख|minute|min|मिनट|घंटा|hour|p\.?m\.?|a\.?m\.?|pm|am|subah|shaam|sham|dopahar|raat|reminder|रिमाइंडर|checkpoints|चेकपॉइंट|assign|photo|photos|file|files|image|images|attach|attachment|attachments|attachement|attachements|remove|hatao|delete|add|low|high|medium|pending|in-progress|completed|make\s+it|set\s+to|badlo|badal|change|chay|pchas|saadhe|sadhe|saade|sade|साढ़े|tees|तीस|pandrah|पंद्रह|pachaas|पचास)/iu.test(text)
+        /(?:title|naam|नाम|description|विवरण|डिस्क्रिप्शन|priority|प्रायोरिटी|status|स्टेटस|due|baje|बजे|baaj|baj|bach|बज|time|samay|समय|date|tareekh|tarikh|तारीख|minute|min|मिनट|घंटा|hour|p\.?m\.?|a\.?m\.?|pm|am|subah|shaam|sham|dopahar|raat|reminder|रिमाइंडर|checkpoints|चेकपॉइंट|assign|photo|photos|file|files|image|images|attach|attachment|attachments|attachement|attachements|remove|hatao|delete|add\s+(?:checkpoint|checkpoints|reminder|description|priority|status|assignee|file|files|photo|photos|image|images|attachment|attachments)|low|high|medium|pending|in-progress|completed|make\s+it|set\s+to|badlo|badal|change|chay|pchas|saadhe|sadhe|saade|sade|साढ़े|tees|तीस|pandrah|पंद्रह|pachaas|पचास)/iu.test(text)
     );
 };
 
@@ -141,12 +141,12 @@ export const isConfirmationIntent = (text, state = null) => {
 
     // Direct affirmative patterns
     const isDirect = (
-        // English & Hinglish create variations (including Whisper mishearings: "crete", "buna")
-        /(?:^|\P{L})(?:create\s*it|create\s*this|create\s*now|create\s*task|create\s*kardo|create\s*kar\s*do|create\s*karo|create\s*kar|crete\s*it|crete\s*kardo|create|submit|confirm)(?:\P{L}|$)/iu.test(text) ||
-        // Hindi/Hinglish bana do / buna do variations
-        /(?:^|\P{L})(?:bana\s*do|banao|bana\s*dijiye|bana\s*dena|buna\s*do|bana\s*dein|bana\s*karo)(?:\P{L}|$)/iu.test(text) ||
-        // Kar do variations (e.g., "kar do complete", "complete kar do", "kar do create", "kar do")
-        /(?:^|\P{L})(?:kar\s*do|kardo|kar\s*dijiye|karo|kar\s*dein|complete\s*kar\s*do|kar\s*do\s*complete)(?:\P{L}|$)/iu.test(text) ||
+        // English & Hinglish create/add variations (including shorthand "kr do", "add kr do isko", "bna do")
+        /(?:^|\P{L})(?:(?:create|add|save|daal|dal)\s*(?:it|this|now|task|isko|kar\s*do|kr\s*do|kardo|krdo|karo|kar|dijiye|dein)?|crete\s*(?:it|kardo|kr\s*do)|submit|confirm)(?:\P{L}|$)/iu.test(text) ||
+        // Hindi/Hinglish bana do / bna do / buna do variations
+        /(?:^|\P{L})(?:b(?:an|n|un)a\s*(?:do|dijiye|dein|dena|karo)|b(?:an|n)ado|banao)(?:\P{L}|$)/iu.test(text) ||
+        // Kar do / kr do variations
+        /(?:^|\P{L})(?:k(?:ar|r)\s*(?:do|dijiye|dein)|k(?:ar|r)do|karo|complete\s*k(?:ar|r)\s*do|k(?:ar|r)\s*do\s*complete)(?:\P{L}|$)/iu.test(text) ||
         // Direct affirmations
         /(?:^|\P{L})(?:haan|ha|haanji|hnji|yes|yep|yeah|sure|ok|okay|done|theek\s*hai|thik\s*hai|sahi\s*hai|bilkul)(?:\P{L}|$)/iu.test(text) ||
         // Devanagari explicit affirmation & creation patterns

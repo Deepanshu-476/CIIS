@@ -37,6 +37,7 @@ const MainContent = styled('main', {
   shouldForwardProp: (prop) => prop !== 'isMobile' && prop !== 'isSidebarHovered',
 })(({ isMobile, isSidebarHovered }) => ({
   flexGrow: 1,
+  minWidth: 0,
   padding: 0,
   minHeight: 'calc(100dvh - 64px)',
   width: '100%',
@@ -45,11 +46,8 @@ const MainContent = styled('main', {
   transition: `margin ${SIDEBAR_TRANSITION}, width ${SIDEBAR_TRANSITION}`,
 
   ...(!isMobile && {
-    marginLeft: `${drawerWidthClosed}px`,
-    width: `calc(100% - ${drawerWidthClosed}px)`,
-
-    // QA B08: the hover-expanded sidebar overlays the page (it is position: fixed with a shadow);
-    // the content keeps its width so cards no longer squeeze, wrap or jump.
+    marginLeft: `${isSidebarHovered ? drawerWidthOpen : drawerWidthClosed}px`,
+    width: `calc(100% - ${isSidebarHovered ? drawerWidthOpen : drawerWidthClosed}px)`,
   }),
 
   ...(isMobile && {

@@ -40,6 +40,10 @@ import {
 } from "../../utils/projectTaskStatus";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const usefulDescription = (project) => {
+  const text = String(project.description || '').trim();
+  return text && text.toLowerCase() !== String(project.projectName || '').trim().toLowerCase() && !/^(crm|project|n\/?a)$/i.test(text) ? text : '';
+};
 
 const HEALTH_FILTERS = [
   { key: "all", label: "All" },
@@ -194,7 +198,7 @@ const EmployeeProject = () => {
   const [loading, setLoading] = useState(true);
   const [projectSearchTerm, setProjectSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [projectView, setProjectView] = useState("list");
+  const [projectView, setProjectView] = useState("cards");
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [snackbar, setSnackbar] = useState({
     open: false,
@@ -492,13 +496,13 @@ const EmployeeProject = () => {
     return (
       <span className="epv-progress">
         <span className="epv-progress-head">
-          <strong>{p._pct}% done</strong>
+          <strong>{p._pct}% completed</strong>
           <span>
             {p._open} left
             {p._late > 0 && <b className="epv-red"> · {p._late} overdue</b>}
           </span>
         </span>
-        <span className="epv-bar" aria-label={`${p._pct}% done, ${p._open} left`}>
+        <span className="epv-bar" aria-label={`${p._pct}% completed, ${p._open} remaining, including ${p._late} overdue`}>
           <i className="epv-bar-done" style={{ width: `${(p._done / p._total) * 100}%` }} />
           <i className="epv-bar-open" style={{ width: `${(openNotLate / p._total) * 100}%` }} />
           <i className="epv-bar-late" style={{ width: `${(p._late / p._total) * 100}%` }} />
@@ -752,7 +756,7 @@ const EmployeeProject = () => {
           <span className="epv-stat-sub">
             {projectStats.mostLate
               ? `${projectStats.mostLate._late} in ${projectStats.mostLate.projectName}`
-              : "none late"}
+              : "none overdue"}
           </span>
         </div>
         <div className="epv-stat">
@@ -853,7 +857,7 @@ const EmployeeProject = () => {
                 </span>
                 <span className="epv-project-text">
                   <strong>{p.projectName}</strong>
-                  {p.description && p.description.trim() !== p.projectName && <small>{p.description}</small>}
+                  {usefulDescription(p) && <small>{usefulDescription(p)}</small>}
                 </span>
               </span>
               <span role="cell">{renderProgress(p)}</span>
@@ -878,14 +882,14 @@ const EmployeeProject = () => {
       ) : projectView === "cards" ? (
         <div className="epv-cards">
           {filteredProjects.map((p) => (
-            <button type="button" className="epv-card" key={p._id} onClick={() => handleProjectClick(p)}>
+            <div role="button" tabIndex={0} className="epv-card" key={p._id} onClick={() => handleProjectClick(p)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleProjectClick(p); } }}>
               <span className="epv-card-top">
                 <span className="epv-mark" style={{ background: getAvatarColor(p.projectName) }}>
                   {getInitials(p.projectName)}
                 </span>
                 <span className="epv-project-text">
                   <strong>{p.projectName}</strong>
-                  {p.description && p.description.trim() !== p.projectName && <small>{p.description}</small>}
+                  {usefulDescription(p) && <small>{usefulDescription(p)}</small>}
                 </span>
                 <span className={`epv-health epv-health-${p._health.key}`}>{p._health.label}</span>
               </span>
@@ -897,7 +901,18 @@ const EmployeeProject = () => {
               {p.nextDueDate && p._open > 0 && (
                 <span className="epv-next">Next task due {formatTaskDue(p.nextDueDate)}</span>
               )}
-            </button>
+              {p.pdfFile?.path && <button type="button" className="epv-btn epv-btn-outline" onClick={async (event) => {
+                event.stopPropagation();
+                try {
+                  const response = await axios.get(`/projects/${p._id}/document`, { responseType: 'blob' });
+                  const url = URL.createObjectURL(response.data);
+                  const link = document.createElement('a');
+                  link.href = url; link.download = p.pdfFile.originalName || p.pdfFile.filename || 'project-document';
+                  document.body.appendChild(link); link.click(); link.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch { window.alert('Unable to download project document.'); }
+              }}><FiFileText /> {p.pdfFile.originalName || p.pdfFile.filename || 'Download document'}</button>}
+            </div>
           ))}
         </div>
       ) : (
@@ -913,7 +928,7 @@ const EmployeeProject = () => {
               <button type="button" className="epv-timeline-row" key={p._id} onClick={() => handleProjectClick(p)}>
                 <span className="epv-timeline-name">
                   <strong>{p.projectName}</strong>
-                  <small>{p._open} left{p._late ? ` · ${p._late} late` : ""}</small>
+                  <small>{p._open} remaining{p._late ? ` · ${p._late} overdue` : ""}</small>
                 </span>
                 <span className="epv-timeline-track">
                   <span className="epv-timeline-today" style={{ left: `${timelineRange.todayPct}%` }} />
@@ -935,8 +950,8 @@ const EmployeeProject = () => {
 
       {projectView !== "timeline" && filteredProjects.length > 0 && (
         <div className="epv-legend">
-          <span><i className="epv-sw epv-sw-done" /> Done</span>
-          <span><i className="epv-sw epv-sw-open" /> Open</span>
+          <span><i className="epv-sw epv-sw-done" /> Completed</span>
+          <span><i className="epv-sw epv-sw-open" /> Remaining, not overdue</span>
           <span><i className="epv-sw epv-sw-late" /> Overdue</span>
         </div>
       )}

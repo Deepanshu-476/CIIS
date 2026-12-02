@@ -464,6 +464,9 @@ export default function useSpeech({
             const rec = mediaRecorderRef.current;
             if (rec && rec.state !== 'inactive') {
                 try {
+                    if (rec.state === 'recording' && typeof rec.requestData === 'function') {
+                        rec.requestData();
+                    }
                     rec.stop();
                 } catch {
                     /* ignore */
@@ -636,8 +639,8 @@ export default function useSpeech({
                 } else if (speechDetectedRef.current) {
                     // Speech was detected: check if user is STILL speaking or now SILENT
                     const peakRms = peakRmsRef.current || 20;
-                    // When speech stops, volume drops towards ambient noise and well below speech peak
-                    const relativeDropThresh = Math.max(silenceThreshold, peakRms * 0.45);
+                    // Cap relative drop floor so an early loud syllable/noise burst does not clip softer Hindi/English words mid-sentence
+                    const relativeDropThresh = Math.max(silenceThreshold, Math.min(peakRms * 0.3, silenceThreshold + 8));
                     const isVoiceActive = (curSmoothed > silenceThreshold && curSmoothed > relativeDropThresh);
 
                     if (isVoiceActive) {
@@ -1170,7 +1173,7 @@ export default function useSpeech({
 
         mediaRecorderRef.current = mediaRecorder;
         lastSpeechOrListenStartRef.current = recordingStartTime;
-        mediaRecorder.start();
+        try { mediaRecorder.start(250); } catch { mediaRecorder.start(); }
         isStartingRef.current = false;
         setListeningTracked(true);
 

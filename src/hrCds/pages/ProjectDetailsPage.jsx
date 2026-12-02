@@ -8,6 +8,7 @@ import { FALLBACK_API_URL } from "../../config";
 import "../Css/ProjectDetailsPage.css";
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings, normalizeReminderSettings } from '../components/TaskReminderControl';
 import ProjectBulkImportModal from '../components/ProjectBulkImportModal';
+import { canViewManageProjects } from '../components/PageAccessGate';
 import { downloadBackendReport, exportToPdf } from '../../utils/exportUtils';
 import {
   FiUploadCloud, FiPlus, FiPaperclip, FiMessageSquare, FiCalendar, FiAlertTriangle, FiUser,
@@ -24,6 +25,8 @@ import {
 } from "../../utils/projectTaskStatus";
 
 const SHOW_TASK_DOCUMENTS = false;
+const NO_IMPORT_PROJECTS = [];
+const EXISTING_PROJECT_IMPORT_MODE = ["existing"];
 
 const parseStoredJson = (key) => {
   try {
@@ -160,8 +163,8 @@ const LIVE_UPLOAD_BASE = `${FALLBACK_API_URL}/uploads`;
 
 // Statuses a new task may start in. Other changes go through the step buttons.
 const TASK_STATUS_OPTIONS = [
-  { value: "pending", label: "To do", color: "#64748b" },
-  { value: "in progress", label: "Doing", color: "#2563eb" },
+  { value: "pending", label: "Pending", color: "#64748b" },
+  { value: "in progress", label: "In Progress", color: "#2563eb" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -252,6 +255,19 @@ const ProjectDetailsPage = () => {
   const [taskFilter, setTaskFilter] = useState("all");
   const [taskAssigneeFilter, setTaskAssigneeFilter] = useState("all");
   const [taskSearchTerm, setTaskSearchTerm] = useState("");
+  const [canOpenManageProjects, setCanOpenManageProjects] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      canViewManageProjects().then((allowed) => {
+        if (active) setCanOpenManageProjects(Boolean(allowed));
+      }).catch(() => { if (active) setCanOpenManageProjects(false); });
+    };
+    refresh();
+    window.addEventListener('ciis:page-permissions-refresh', refresh);
+    return () => { active = false; window.removeEventListener('ciis:page-permissions-refresh', refresh); };
+  }, []);
 
   // Modals & Drawers state
   const [file, setFile] = useState(null);
@@ -289,8 +305,14 @@ const ProjectDetailsPage = () => {
   const [projectSummary, setProjectSummary] = useState(null);
   const [teamSummary, setTeamSummary] = useState([]);
   const [taskView, setTaskView] = useState("list");
+  const taskViewRef = useRef("list");
+  const [boardVisibleCounts, setBoardVisibleCounts] = useState({});
+  useEffect(() => {
+    setBoardVisibleCounts({});
+  }, [projectId, taskFilter, taskAssigneeFilter, taskSearchTerm]);
   const [showDoneGroup, setShowDoneGroup] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [exportingTasks, setExportingTasks] = useState("");
   // One dialog for: ask-time, extend, delegate, manager-done, set-end-date, close-project
   const [actionDialog, setActionDialog] = useState(null);
   const [actionSaving, setActionSaving] = useState(false);
@@ -302,6 +324,7 @@ const ProjectDetailsPage = () => {
     inProgressTasks: 0,
     overdueTasks: 0,
     onHoldTasks: 0,
+    reopenedTasks: 0,
     cancelledTasks: 0,
   });
 
@@ -392,7 +415,7 @@ const ProjectDetailsPage = () => {
       (t) => normalizeTaskStatus(t.status) === "completed"
     ).length;
     const pending = tasks.filter(
-      (t) => normalizeTaskStatus(t.status) === "pending"
+      (t) => normalizeTaskStatus(t.status) === "pending" && !isTaskOverdue(t)
     ).length;
     const inProgress = tasks.filter(
       (t) => normalizeTaskStatus(t.status) === "in progress"
@@ -404,6 +427,7 @@ const ProjectDetailsPage = () => {
     const cancelled = tasks.filter(
       (t) => normalizeTaskStatus(t.status) === "cancelled"
     ).length;
+    const reopened = tasks.filter((t) => ["reopen", "reopened"].includes(normalizeTaskStatus(t.status))).length;
 
     setStats({
       totalTasks: tasks.length,
@@ -412,6 +436,7 @@ const ProjectDetailsPage = () => {
       inProgressTasks: inProgress,
       overdueTasks: overdue,
       onHoldTasks: onHold,
+      reopenedTasks: reopened,
       cancelledTasks: cancelled,
     });
   }, [tasks]);
@@ -430,6 +455,7 @@ const ProjectDetailsPage = () => {
         page,
         limit,
       };
+      if ((filterOverrides.taskView || taskViewRef.current) === "board") params.all = 1;
       if (activeFilter && activeFilter !== "all") params.status = activeFilter;
       if (activeAssignee && activeAssignee !== "all") params.assignee = activeAssignee;
       if (activeSearch && activeSearch.trim()) params.search = activeSearch.trim();
@@ -959,31 +985,52 @@ const ProjectDetailsPage = () => {
     }
   };
 
-  const handleExportExcel = () => {
-    downloadBackendReport(
-      `/export-reports/project/${projectId}/tasks?format=xlsx`,
-      `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Tasks.xlsx`
-    );
+  const handleExportExcel = async () => {
+    if (exportingTasks) return;
+    setExportingTasks("Excel");
+    showSnackbar("Preparing Excel download...", "info");
+    try {
+      const started = await downloadBackendReport(
+        `/export-reports/project/${projectId}/tasks?format=xlsx`,
+        `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Tasks.xlsx`
+      );
+      showSnackbar(started ? "Excel download started. Check your browser downloads." : "Excel download failed. Please try again.", started ? "success" : "error");
+    } finally {
+      setExportingTasks("");
+    }
   };
 
-  const handleExportPdf = () => {
-    const headers = ["Task Title", "Description", "Due Date", "Priority", "Status"];
-    const rows = tasks.length > 0
-      ? tasks.map((t) => [
-          t.title || "Untitled",
-          t.description || "-",
-          t.dueDate ? formatTaskDue(t.dueDate, { withYear: true }) : "-",
-          (t.priority || "medium").toUpperCase(),
-          getTaskStatusMeta(t).label,
-        ])
-      : [["No tasks created yet for this project", "-", "-", "-", "-"]];
-    exportToPdf({
-      title: `PROJECT REPORT - ${(projectDetails?.projectName || "Project").toUpperCase()}`,
-      subtitle: `Total Tasks: ${stats.totalTasks || tasks.length} | Generated: ${new Date().toLocaleDateString()}`,
-      headers,
-      rows,
-      filename: `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Report`,
-    });
+  const handleExportPdf = async () => {
+    if (exportingTasks) return;
+    setExportingTasks("PDF");
+    showSnackbar("Preparing PDF download...", "info");
+    try {
+      const { data } = await axios.get(`/projects/${projectId}`, { params: { all: 1 }, cache: false });
+      if (!Array.isArray(data?.tasks)) throw new Error("Project tasks could not be loaded.");
+      const exportTasks = data.tasks;
+      const headers = ["Task Title", "Description", "Due Date", "Priority", "Status"];
+      const rows = exportTasks.length > 0
+        ? exportTasks.map((t) => [
+            t.title || "Untitled",
+            t.description || "-",
+            t.dueDate ? formatTaskDue(t.dueDate, { withYear: true }) : "-",
+            (t.priority || "medium").toUpperCase(),
+            getTaskStatusMeta(t).label,
+          ])
+        : [["No tasks created yet for this project", "-", "-", "-", "-"]];
+      await exportToPdf({
+        title: `PROJECT REPORT - ${(projectDetails?.projectName || "Project").toUpperCase()}`,
+        subtitle: `Total Tasks: ${exportTasks.length} | Generated: ${new Date().toLocaleDateString()}`,
+        headers,
+        rows,
+        filename: `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Report`,
+      });
+      showSnackbar("PDF download started. Check your browser downloads.", "success");
+    } catch (error) {
+      showSnackbar(error.response?.data?.message || error.message || "Could not export project tasks.", "error");
+    } finally {
+      setExportingTasks("");
+    }
   };
 
   const handleLoadActivityLogs = async (taskId) => {
@@ -2039,6 +2086,7 @@ const ProjectDetailsPage = () => {
   const nowForPage = new Date();
   const totalTaskCount = stats.totalTasks || 0;
   const doneTaskCount = stats.completedTasks || 0;
+  const reopenedTaskCount = stats.reopenedTasks ?? Math.max(0, totalTaskCount - (stats.completedTasks || 0) - (stats.pendingTasks || 0) - (stats.inProgressTasks || 0) - (stats.onHoldTasks || 0) - (stats.overdueTasks || 0) - (stats.cancelledTasks || 0));
   const lateTaskCount = projectSummary?.lateTasks ?? stats.overdueTasks ?? 0;
   const openTaskCount =
     projectSummary?.openTasks ??
@@ -2303,7 +2351,7 @@ const ProjectDetailsPage = () => {
         {lateTasksOnPage.length > 0 && (
           <section className="pdv-group">
             <div className="pdv-group-head pdv-group-late">
-              <span>LATE · {lateTasksOnPage.length}</span>
+              <span>OVERDUE · {lateTasksOnPage.length}</span>
               <span className="pdv-group-note">
                 {viewer.canManageLateTasks
                   ? "Manager view – the person doing the task sees “Ask for more time” instead"
@@ -2316,7 +2364,7 @@ const ProjectDetailsPage = () => {
         {openTasksOnPage.length > 0 && (
           <section className="pdv-group">
             <div className="pdv-group-head">
-              <span>OPEN · {openTasksOnPage.length}</span>
+              <span>NOT OVERDUE · {openTasksOnPage.length}</span>
             </div>
             {openTasksOnPage.map((task) => renderTaskRow(task))}
           </section>
@@ -2325,7 +2373,7 @@ const ProjectDetailsPage = () => {
           <section className="pdv-group">
             <div className="pdv-group-done">
               <span>
-                <strong>Done · {closedTasksOnPage.length}</strong>
+                <strong>Closed · {closedTasksOnPage.length}</strong>
                 {!showDoneGroup && (
                   <>
                     {" "}
@@ -2346,24 +2394,27 @@ const ProjectDetailsPage = () => {
   };
 
   const BOARD_COLUMNS = [
-    { key: "pending", label: "To do", match: (s) => s === "pending" || s === "reopen" },
-    { key: "in progress", label: "Doing", match: (s) => s === "in progress" },
-    { key: "on hold", label: "Paused", match: (s) => s === "on hold" },
-    { key: "overdue", label: "Late", match: (s) => s === "overdue" },
-    { key: "completed", label: "Done", match: (s) => s === "completed" || s === "cancelled" },
+    { key: "pending", label: "Pending / Reopen", match: (s) => s === "pending" || s === "reopen" },
+    { key: "in progress", label: "In Progress", match: (s) => s === "in progress" },
+    { key: "on hold", label: "On Hold", match: (s) => s === "on hold" },
+    { key: "overdue", label: "Overdue", match: (s) => s === "overdue" },
+    { key: "completed", label: "Completed / Cancelled", match: (s) => s === "completed" || s === "cancelled" },
   ];
 
-  const renderBoardView = () => (
+  const renderBoardView = () => loading.tasks ? (
+    <p className="pdv-muted" role="status">Loading board tasks...</p>
+  ) : (
     <div className="pdv-board">
       {BOARD_COLUMNS.map((column) => {
         const items = displayedTasks.filter((task) => column.match(getEffectiveTaskStatus(task)));
+        const visibleCount = boardVisibleCounts[column.key] || 20;
         return (
           <div className={`pdv-board-col pdv-board-${column.key.replace(" ", "-")}`} key={column.key}>
             <div className="pdv-board-head">
               <span>{column.label}</span>
               <span className="pdv-count">{items.length}</span>
             </div>
-            {items.map((task) => (
+            {items.slice(0, visibleCount).map((task) => (
               <button type="button" className="pdv-board-card" key={task._id} onClick={() => setDetailTaskId(task._id)}>
                 <span className="pdv-board-title">{task.title}</span>
                 <span className="pdv-board-meta">
@@ -2373,6 +2424,11 @@ const ProjectDetailsPage = () => {
               </button>
             ))}
             {items.length === 0 && <p className="pdv-board-empty">Nothing here</p>}
+            {items.length > visibleCount && (
+              <button type="button" className="pdv-link-btn" onClick={() => setBoardVisibleCounts((previous) => ({ ...previous, [column.key]: visibleCount + 20 }))}>
+                Show more ({items.length - visibleCount} remaining)
+              </button>
+            )}
           </div>
         );
       })}
@@ -2516,16 +2572,16 @@ const ProjectDetailsPage = () => {
               aria-expanded={moreMenuOpen}
               onClick={() => setMoreMenuOpen((value) => !value)}
             >
-              More <FiChevronDown />
+              {exportingTasks ? `Preparing ${exportingTasks}...` : "More"} <FiChevronDown />
             </button>
             {moreMenuOpen && (
               <>
                 <div className="pdv-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
                 <div className="pdv-menu" role="menu">
-                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
+                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
                     <FiDownload /> Export tasks (Excel)
                   </button>
-                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
+                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
                     <FiFileText /> Export tasks (PDF)
                   </button>
                   <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setIsBulkImportOpen(true); }}>
@@ -2547,7 +2603,7 @@ const ProjectDetailsPage = () => {
               </>
             )}
           </div>
-          {canManageProject && (
+          {canManageProject && canOpenManageProjects && (
             <button type="button" className="pdv-btn pdv-btn-outline" onClick={() => navigate("/ciisUser/adminproject")}>
               Edit project
             </button>
@@ -2564,24 +2620,24 @@ const ProjectDetailsPage = () => {
             {openTaskCount === 0
               ? "nothing open"
               : lateTaskCount === openTaskCount
-              ? `all ${lateTaskCount} ${lateTaskCount === 1 ? "is" : "are"} late`
+              ? `all ${lateTaskCount} ${lateTaskCount === 1 ? "is" : "are"} overdue`
               : lateTaskCount > 0
-              ? `${lateTaskCount} late`
+              ? `${lateTaskCount} overdue`
               : projectSummary?.nextDueDate
               ? `next due ${formatTaskDue(projectSummary.nextDueDate)}`
-              : "none late"}
+              : "none overdue"}
           </span>
         </div>
         <div className="pdv-progress">
           <div className="pdv-progress-head">
             <strong>
-              {totalTaskCount} task{totalTaskCount === 1 ? "" : "s"} · {progressPct}% done
+              Total: {totalTaskCount} task{totalTaskCount === 1 ? "" : "s"} · {progressPct}% completed
             </strong>
             <span className="pdv-muted">
-              {doneTaskCount} done · {openNotLateCount} open · {lateTaskCount} late
+              {doneTaskCount} Completed · {stats.pendingTasks || 0} Pending · {stats.inProgressTasks || 0} In Progress · {stats.onHoldTasks || 0} On Hold · {reopenedTaskCount} Reopen · {lateTaskCount} Overdue · {stats.cancelledTasks || 0} Cancelled
             </span>
           </div>
-          <div className="pdv-bar" aria-label={`${progressPct}% done`}>
+          <div className="pdv-bar" aria-label={`${doneTaskCount} completed, ${openNotLateCount} remaining and not overdue, ${lateTaskCount} overdue`}>
             <span className="pdv-bar-done" style={{ width: `${(doneTaskCount / barTotal) * 100}%` }} />
             <span className="pdv-bar-open" style={{ width: `${(openNotLateCount / barTotal) * 100}%` }} />
             <span className="pdv-bar-late" style={{ width: `${(lateTaskCount / barTotal) * 100}%` }} />
@@ -2640,7 +2696,15 @@ const ProjectDetailsPage = () => {
                   key={tab.key}
                   aria-selected={taskView === tab.key}
                   className={`pdv-view-tab ${taskView === tab.key ? "is-active" : ""}`}
-                  onClick={() => setTaskView(tab.key)}
+                  onClick={() => {
+                    if (tab.key === taskView) return;
+                    taskViewRef.current = tab.key;
+                    setTaskView(tab.key);
+                    if (["list", "board", "timeline"].includes(tab.key)) {
+                      setTaskPage(1);
+                      loadProjectDetails(projectId, 1, taskLimit, { taskView: tab.key });
+                    }
+                  }}
                 >
                   {tab.label}
                   {typeof tab.count === "number" && <span className="pdv-count">{tab.count}</span>}
@@ -2733,7 +2797,7 @@ const ProjectDetailsPage = () => {
                 </button>
               )}
               <span className="pdv-filters-spacer" />
-              {totalPagesCount > 1 && renderPager(true)}
+              {taskView !== "board" && totalPagesCount > 1 && renderPager(true)}
             </div>
           )}
 
@@ -2745,7 +2809,7 @@ const ProjectDetailsPage = () => {
                 {taskView === "list" && renderListView()}
                 {taskView === "board" && renderBoardView()}
                 {taskView === "timeline" && renderTimelineView()}
-                {isTaskView && displayedTasks.length > 0 && totalPagesCount > 1 && (
+                {isTaskView && taskView !== "board" && displayedTasks.length > 0 && totalPagesCount > 1 && (
                   <div className="pdv-pager-foot">{renderPager(false)}</div>
                 )}
               </>
@@ -3078,7 +3142,7 @@ const ProjectDetailsPage = () => {
                 <div className="pdv-work-top">
                   <span className="pdv-work-name">{row.name}</span>
                   <span className={row.overdue > 0 ? "pdv-late-text" : "pdv-muted"}>
-                    {row.open} open
+                    {row.open} remaining
                   </span>
                 </div>
                 <div className="pdv-work-bar">
@@ -3181,7 +3245,7 @@ const ProjectDetailsPage = () => {
                         {isTaskLate(detailTask)
                           ? "This task is late – the checklist opens again when your manager gives it a new date."
                           : normalizeTaskStatus(detailTask.status) === "completed"
-                          ? "Done – reopen the task to change the checklist."
+                          ? "Completed – reopen the task to change the checklist."
                           : "Start the task to tick these."}
                       </div>
                     )}
@@ -3607,12 +3671,12 @@ const ProjectDetailsPage = () => {
                       <div className="pdp-activity-meta">
                         <div className="pdp-activity-author">
                           <Icons.Person />
-                          <span>{log.performedBy?.name || "System"}</span>
+                          <span>{log.user?.name || log.performedBy?.name || (String(log.performedBy?._id || log.performedBy || "") === "000000000000000000000001" ? "System" : log.userName || (log.performedBy ? "Unknown User" : "System"))}</span>
                         </div>
                         <span className="pdp-activity-date">
                           <Icons.AccessTime />
-                          {log.performedAt
-                            ? new Date(log.performedAt).toLocaleString()
+                          {log.performedAt || log.createdAt
+                            ? new Date(log.performedAt || log.createdAt).toLocaleString()
                             : ""}
                         </span>
                       </div>
@@ -3809,7 +3873,7 @@ const ProjectDetailsPage = () => {
                         setNewTask({ ...newTask, status: e.target.value })
                       }
                     >
-                      {hasOverdueStatus(editingTask) && <option value="overdue">Late</option>}
+                      {hasOverdueStatus(editingTask) && <option value="overdue">Overdue</option>}
                       {TASK_STATUS_OPTIONS.map((status) => (
                         <option
                           key={status.value}
@@ -4112,7 +4176,7 @@ const ProjectDetailsPage = () => {
                     value={actionDialog.dueDate}
                     onChange={(e) => setActionDialog((prev) => ({ ...prev, dueDate: e.target.value }))}
                   />
-                  <small className="pdv-muted">The task goes back to To do with this date.</small>
+                  <small className="pdv-muted">The task goes back to Pending with this date.</small>
                 </div>
               )}
 
@@ -4135,7 +4199,7 @@ const ProjectDetailsPage = () => {
                             {getInitials(user.name)}
                           </span>
                           <span className="pdv-person-name">{user.name || user.email}</span>
-                          <span className="pdv-muted">{row ? `${row.open} open` : ""}</span>
+                          <span className="pdv-muted">{row ? `${row.open} remaining` : ""}</span>
                         </label>
                       );
                     })}
@@ -4219,11 +4283,11 @@ const ProjectDetailsPage = () => {
           showSnackbar(data.message || "Tasks imported successfully!", "success");
           loadProjectDetails(projectId);
         }}
-        allowedModes={["existing"]}
+        allowedModes={EXISTING_PROJECT_IMPORT_MODE}
         currentProjectId={projectId}
         currentProjectName={projectDetails?.projectName || ""}
-        projectsList={[]}
-        branchId={projectDetails?.branch}
+        projectsList={NO_IMPORT_PROJECTS}
+        branchId={projectDetails?.branch?._id || projectDetails?.branch?.id || projectDetails?.branch}
       />
     </div>
   );

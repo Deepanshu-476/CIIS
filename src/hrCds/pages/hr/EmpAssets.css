@@ -2698,7 +2698,7 @@ body .EmpAssets-lightbox img {
 
 .EmpAssets-filter-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.5fr;
+  grid-template-columns: 1fr 1fr 1fr 1.5fr;
   gap: 14px;
   align-items: end;
 }
@@ -2936,6 +2936,16 @@ body .EmpAssets-lightbox img {
   margin-top: 3px;
   font-size: 12px;
   color: #64748b;
+}
+
+.EmpAssets-employee-info .EmpAssets-employee-reason {
+  display: -webkit-box;
+  max-width: 220px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .EmpAssets-asset-cell,

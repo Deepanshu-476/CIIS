@@ -10,16 +10,20 @@ import {
   FiShield, FiHome, FiUpload, FiImage, FiX,
   FiEye, FiSend, FiPaperclip, FiTrash2 as FiDelete, FiFileText,
   FiSearch, FiFilter, FiDownload, FiRefreshCw, FiMoreVertical, FiCalendar,
-  FiExternalLink
+  FiExternalLink, FiGitBranch
 } from 'react-icons/fi';
 import './EmpAssets.css';
 import { API_URL_IMG } from '../../../config';
 import { getPageAccessUserIds } from '../../../utils/pageAccess';
+import { getRecordId, usePageBranchScope } from '../../components/PageBranchDropdown';
 
 const EmpAssets = () => {
   const [requests, setRequests] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const { branchOptions, companyBranches } = usePageBranchScope();
+  const requestSequenceRef = useRef(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStat, setSelectedStat] = useState('all');
   const [notification, setNotification] = useState(null);
@@ -64,6 +68,13 @@ const EmpAssets = () => {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isHR, setIsHR] = useState(false);
   const [isManager, setIsManager] = useState(false);
+  const branchRoleTokens = [currentUser?.companyRole, currentUser?.role, currentUser?.jobRole, currentUser?.jobRoleName]
+    .map(value => String(value?.name || value || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  const canSeeEveryBranch = Boolean(currentUser?.isCompanyOwner || currentUser?.isSuperAdmin || currentUser?.superAdmin ||
+    branchRoleTokens.some(role => ['owner', 'company_owner', 'companyowner', 'admin', 'super_admin', 'superadmin', 'career_infowis_admin'].includes(role)));
+  const visibleBranchOptions = canSeeEveryBranch
+    ? companyBranches.map(branch => ({ id: getRecordId(branch), label: `${branch.name || branch.branchName || 'Branch'}${branch.branchCode ? ` (${branch.branchCode})` : ''}` })).filter(branch => branch.id)
+    : branchOptions.filter(branch => branch.id);
   const [permissions, setPermissions] = useState({
     canViewAllRequests: false,
     canApproveRequests: false,
@@ -184,7 +195,7 @@ const EmpAssets = () => {
     if (currentUserCompanyCode || currentUserCompanyId) {
       fetchRequests();
     }
-  }, [currentUserCompanyCode, currentUserCompanyId, isOwner, approverPermissionUserIds, deletePermissionUserIds, currentUserId]);
+  }, [currentUserCompanyCode, currentUserCompanyId, isOwner, approverPermissionUserIds, deletePermissionUserIds, currentUserId, branchFilter]);
 
   useEffect(() => {
     if (currentUserCompanyId) {
@@ -436,6 +447,7 @@ const EmpAssets = () => {
   
   
   const fetchRequests = async () => {
+    const requestSequence = ++requestSequenceRef.current;
     setLoading(true);
     try {
       
@@ -446,29 +458,16 @@ const EmpAssets = () => {
       if (currentUserCompanyCode) {
         params.push(`companyCode=${encodeURIComponent(currentUserCompanyCode)}`);
       }
+      if (branchFilter) params.push(`requesterBranchId=${encodeURIComponent(branchFilter)}`);
+      params.push('limit=100');
       
-      
-      if (!isOwner && !isAdmin && !isHR && !hasConfiguredPageAccess()) {
-        if (currentUserDepartment) {
-          void 0;
-          const deptValue = typeof currentUserDepartment === 'object' 
-            ? currentUserDepartment._id || currentUserDepartment.id 
-            : currentUserDepartment;
-          params.push(`department=${deptValue}`);
-        } else {
-          console.warn("⚠️ No department found for non-owner user");
-          setNotification({ message: 'Department information missing', severity: 'warning' });
-          setLoading(false);
-          return;
-        }
-      }
       
       if (params.length > 0) {
         url += `?${params.join('&')}`;
       }
       
       void 0;
-      const { data } = await axios.get(url, { cache: false });
+      const { data } = await axios.get(url, { noCache: true });
       
       let requestsData = [];
       if (data.requests) {
@@ -476,25 +475,16 @@ const EmpAssets = () => {
       } else if (Array.isArray(data)) {
         requestsData = data;
       }
+      const totalPages = Number(data?.pagination?.totalPages || data?.pagination?.pages || 1);
+      for (let page = 2; page <= totalPages; page += 1) {
+        const next = await axios.get(`${url}&page=${page}`, { noCache: true });
+        if (requestSequence !== requestSequenceRef.current) return;
+        requestsData.push(...(Array.isArray(next.data?.requests) ? next.data.requests : []));
+      }
+      if (requestSequence !== requestSequenceRef.current) return;
       
       void 0;
       
-      
-      if (!isOwner && !isAdmin && !isHR && !hasConfiguredPageAccess() && currentUserDepartment) {
-        const beforeFilter = requestsData.length;
-        const deptValue = typeof currentUserDepartment === 'object' 
-          ? currentUserDepartment._id || currentUserDepartment.id 
-          : currentUserDepartment;
-        
-        requestsData = requestsData.filter(req => {
-          const reqDept = req.department?._id || req.department || req.departmentId;
-          return reqDept === deptValue;
-        });
-        
-        if (requestsData.length !== beforeFilter) {
-          void 0;
-        }
-      }
       
       setRequests(requestsData);
       calculateStats(requestsData);
@@ -503,10 +493,11 @@ const EmpAssets = () => {
       
       extractDepartmentsFromRequests(requestsData);
     } catch (err) {
+      if (requestSequence !== requestSequenceRef.current) return;
       setNotification({ message: 'Failed to fetch requests', severity: 'error' });
       console.error('Fetch requests error:', err);
     } finally {
-      setLoading(false);
+      if (requestSequence === requestSequenceRef.current) setLoading(false);
     }
   };
 
@@ -1208,6 +1199,23 @@ const EmpAssets = () => {
       <section className="EmpAssets-filter-shell">
         <div className="EmpAssets-filter-grid">
           <div className="EmpAssets-filter-field">
+            <label htmlFor="asset-branch-filter">Employee branch</label>
+            <div className="EmpAssets-select-wrap">
+              <FiGitBranch size={16} />
+              <select
+                id="asset-branch-filter"
+                className="EmpAssets-select"
+                value={branchFilter}
+                onChange={(event) => setBranchFilter(event.target.value)}
+              >
+                <option value="">All accessible branches</option>
+                {visibleBranchOptions.map((branch) => (
+                  <option key={branch.id} value={branch.id}>{branch.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="EmpAssets-filter-field">
             <label htmlFor="department-filter">Department</label>
             <div className="EmpAssets-select-wrap">
               <FiUsers size={16} />
@@ -1283,6 +1291,7 @@ const EmpAssets = () => {
               setSelectedStat('all');
               setStatusFilter('');
               setDepartmentFilter('');
+              setBranchFilter('');
               setSearchQuery('');
             }}
           >
@@ -1384,8 +1393,7 @@ const EmpAssets = () => {
                         </div>
                         <div className="EmpAssets-employee-info">
                           <h4>{req.user?.name || 'Unknown User'}</h4>
-                          <p>{getEmployeeCode(req) || req.user?.email || 'No employee code'}</p>
-                          <small>{req.user?.email || 'No email'}</small>
+                          <small className="EmpAssets-employee-reason" title={req.reason?.trim() || 'Not provided'}>Reason: {req.reason?.trim() || 'Not provided'}</small>
                         </div>
                       </div>
                     </td>

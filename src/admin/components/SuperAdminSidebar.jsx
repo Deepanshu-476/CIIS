@@ -352,6 +352,12 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
       showForOwnerSuperAdmin: true
     },
     {
+      icon: <AiManagementIcon size={20} strokeWidth={1.9} />,
+      name: 'CIIS AI Review',
+      route: '/Ciis-network/ai-usage-analytics',
+      showForSuperAdmin: true
+    },
+    {
       icon: <EmailIcon size={20} strokeWidth={1.9} />, 
       name: 'Email Settings',
       route: '/Ciis-network/email-settings',

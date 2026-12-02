@@ -352,7 +352,7 @@ export default function useTaskAgentSession({
         setSpeakDiag,
     } = useSpeech({
         defaultEngine: 'whisper',
-        defaultLang: 'auto', // Defaults to auto language detection
+        defaultLang: 'hi-IN', // CIIS task voice defaults to Hindi/Hinglish; users can still switch to Auto or English.
         enableChunking: false,
         maxSttUploads: 12,
         onFinalTranscript: (text) => handleFinalTranscriptRef.current?.(text),

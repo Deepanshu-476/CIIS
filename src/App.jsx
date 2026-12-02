@@ -86,6 +86,7 @@ const ClientServicesTasks = lazy(() => import("./hrCds/pages/ClientServicesTasks
 const ClientAccountSettingsPage = lazy(() => import("./hrCds/pages/client/AccountSettingsPage.jsx"));
 const Settings = lazy(() => import("./admin/page/Settings.jsx"));
 const AiManagement = lazy(() => import("./admin/page/AiManagement.jsx"));
+const AiUsageAnalytics = lazy(() => import("./admin/page/AiUsageAnalytics.jsx"));
 const EmailSettings = lazy(() => import("./admin/page/EmailSettings.jsx"));
 const MarketingAdsSettings = lazy(() => import("./admin/page/MarketingAdsSettings.jsx"));
 const DemoRequests = lazy(() => import("./admin/page/DemoRequests.jsx"));
@@ -284,6 +285,7 @@ function App() {
               <Route path="page-management" element={<PageManagement />} />
               <Route path="plans" element={<PlanManagement />} />
               <Route path="ai-management" element={<ProtectedSuperAdminRoute><AiManagement /></ProtectedSuperAdminRoute>} />
+              <Route path="ai-usage-analytics" element={<ProtectedSuperAdminRoute><AiUsageAnalytics /></ProtectedSuperAdminRoute>} />
               <Route path="holiday" element={<Holiday />} />
               <Route path="branch" element={<BranchManagement />} />
               <Route path="support-operations" element={<SupportOperations />} />

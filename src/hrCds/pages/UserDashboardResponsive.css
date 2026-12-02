@@ -68,7 +68,8 @@
   .project-progress-list strong,
   .schedule-row strong
 ) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 /* Never tie document flow to viewport height. */
@@ -314,7 +315,8 @@
   }
 
   .MobileDashV2-hero,
-  .MobileDashV2-stats {
+  .MobileDashV2-stats,
+  .MobileDashV2-shell .dash-break-card {
     grid-column: 1 / -1;
   }
 
@@ -908,5 +910,382 @@
   .ClientDashboard-sidebar-open .dashboard-container .dashboard-right-rail {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* =====================================================================
+   MacBook & Compact Desktop Fixes (1201px–1520px) + Sidebar-Open Safety
+   ===================================================================== */
+@media (min-width: 1201px) and (max-width: 1520px) {
+  .dashboard-container .dashboard-content-grid,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-content-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(290px, 0.9fr) !important;
+    gap: 16px !important;
+    align-items: stretch !important;
+  }
+
+  .dashboard-container .dashboard-calendar-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    height: auto !important;
+    min-height: 355px !important;
+    overflow: visible !important;
+    padding: 14px calc(36% + 20px) 14px 14px !important;
+  }
+
+  .dashboard-container .calendar-header,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-header {
+    gap: 6px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .dashboard-container .calendar-controls,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-controls {
+    gap: 5px !important;
+  }
+
+  .dashboard-container .calendar-nav-btn,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-nav-btn {
+    width: 28px !important;
+    height: 28px !important;
+  }
+
+  .dashboard-container .calendar-today-btn,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-today-btn {
+    height: 28px !important;
+    padding: 0 9px !important;
+    font-size: 11px !important;
+  }
+
+  .dashboard-container .calendar-current-month,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-current-month {
+    font-size: 11px !important;
+    min-width: 0 !important;
+  }
+
+  .dashboard-container .calendar-body,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-body {
+    justify-content: flex-start !important;
+  }
+
+  .dashboard-container .calendar-week-header,
+  .dashboard-container .calendar-week,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-week-header,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    column-gap: 4px !important;
+  }
+
+  .dashboard-container .calendar-day-wrapper,
+  .dashboard-container .calendar-empty-day,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day-wrapper,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-empty-day {
+    height: 32px !important;
+    min-height: 32px !important;
+  }
+
+  .dashboard-container .calendar-day,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day {
+    max-width: 36px !important;
+    height: 32px !important;
+    font-size: 12px !important;
+  }
+
+  .dashboard-container .calendar-day.day-today,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day.day-today {
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  .dashboard-container .attendance-day-summary,
+  html .ClientDashboard-sidebar-open .dashboard-container .attendance-day-summary {
+    width: 35% !important;
+    top: 14px !important;
+    right: 14px !important;
+    bottom: 14px !important;
+    padding: 12px !important;
+  }
+
+  .dashboard-container .calendar-legend,
+  html .ClientDashboard-sidebar-open .dashboard-container .calendar-legend {
+    gap: 8px 12px !important;
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+  }
+
+  .dashboard-container .legend-item,
+  html .ClientDashboard-sidebar-open .dashboard-container .legend-item {
+    white-space: nowrap !important;
+  }
+
+  .dashboard-container .dashboard-activity-card .activity-list,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-list {
+    max-height: none !important;
+    overflow-y: auto !important;
+  }
+
+  .dashboard-container .timeline-activity,
+  html .ClientDashboard-sidebar-open .dashboard-container .timeline-activity {
+    grid-template-columns: 48px minmax(0, 1fr) auto !important;
+    column-gap: 10px !important;
+    align-items: center !important;
+  }
+
+  .dashboard-container .activity-timeline-time,
+  html .ClientDashboard-sidebar-open .dashboard-container .activity-timeline-time {
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+
+  .dashboard-container .activity-title,
+  .dashboard-container .activity-time,
+  html .ClientDashboard-sidebar-open .dashboard-container .activity-title,
+  html .ClientDashboard-sidebar-open .dashboard-container .activity-time {
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+  }
+
+  .dashboard-container .activity-status,
+  html .ClientDashboard-sidebar-open .dashboard-container .activity-status {
+    grid-column: 3 !important;
+    justify-self: end !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+  }
+}
+
+@media (min-width: 1201px) {
+  html .dashboard-container {
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: min(calc(100dvh - 92px), 1140px) !important;
+  }
+
+  html .dashboard-container .dashboard-reference-grid {
+    flex: 1 1 auto !important;
+    align-items: stretch !important;
+  }
+
+  html .dashboard-container .dashboard-main-column {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  html .dashboard-container .dashboard-content-grid {
+    flex: 1 1 auto !important;
+    min-height: 355px !important;
+    height: auto !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card {
+    height: auto !important;
+  }
+
+  html .dashboard-container .dashboard-insights-row {
+    flex: 0 0 auto !important;
+    margin-top: 14px !important;
+  }
+
+  html .dashboard-container .dashboard-right-rail {
+    height: auto !important;
+    min-height: 100% !important;
+  }
+
+  html .dashboard-container .dashboard-clock-rail,
+  html .dashboard-container .dash-break-card {
+    flex: 0 0 auto !important;
+  }
+
+  html .dashboard-container .dashboard-schedule-panel {
+    flex: 1 1 auto !important;
+    min-height: 168px !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  html .dashboard-container .dashboard-schedule-panel .schedule-empty-state {
+    flex: 1 1 auto !important;
+    min-height: 110px !important;
+  }
+
+  html .dashboard-container .dashboard-quick-actions-panel {
+    flex: 0 0 205px !important;
+    height: 205px !important;
+    min-height: 205px !important;
+  }
+}
+
+@container employee-dashboard (max-width: 760px) {
+  .dashboard-container .dashboard-content-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .dashboard-container .dashboard-calendar-card {
+    padding: 14px !important;
+  }
+
+  .dashboard-container .attendance-day-summary {
+    position: static !important;
+    width: 100% !important;
+    margin-top: 12px !important;
+  }
+}
+
+/* =====================================================================
+   Mobile & Tablet Recent Activity Timeline + All-Activity Modal
+   ===================================================================== */
+@media (max-width: 1200px) {
+  .MobileDashV2-recent .MobileDashV2-sectionHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .MobileDashV2-recentAllBtn {
+    border: 1px solid #d7e3f4;
+    background: #f8fbff;
+    color: #2563eb;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .MobileDashV2-recentRow {
+    display: grid;
+    grid-template-columns: 56px auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .MobileDashV2-recentRow:last-child {
+    border-bottom: none;
+  }
+
+  .MobileDashV2-recentTime {
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+    white-space: nowrap;
+  }
+
+  .MobileDashV2-recentIcon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    background: #eff6ff;
+    color: #2563eb;
+    flex-shrink: 0;
+  }
+
+  .MobileDashV2-recentBody {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .MobileDashV2-recentTitle {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .MobileDashV2-recentMeta {
+    font-size: 11.5px;
+    color: #64748b;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .MobileDashV2-recentStatus {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    justify-self: end;
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  .MobileDashV2-recentStatus.status-completed,
+  .MobileDashV2-recentStatus.status-approved,
+  .MobileDashV2-recentStatus.status-active {
+    background: #dcfce7;
+    color: #15803d;
+  }
+
+  .MobileDashV2-recentStatus.status-pending,
+  .MobileDashV2-recentStatus.status-warning {
+    background: #fef3c7;
+    color: #b45309;
+  }
+
+  .MobileDashV2-recentStatus.status-rejected {
+    background: #fee2e2;
+    color: #b91c1c;
+  }
+}
+
+@media (max-width: 380px) {
+  .MobileDashV2-recentRow {
+    grid-template-columns: 50px auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .MobileDashV2-recentStatus {
+    grid-column: 2 / -1;
+    justify-self: start;
+    margin-top: 2px;
+  }
+}
+
+.activity-modal {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(82vh, 680px);
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.activity-modal-row {
+  display: grid;
+  grid-template-columns: 64px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+@media (max-width: 560px) {
+  .activity-modal-row {
+    grid-template-columns: 54px auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .activity-modal-row .activity-status {
+    grid-column: 2 / -1;
+    justify-self: start;
+    margin-top: 2px;
   }
 }

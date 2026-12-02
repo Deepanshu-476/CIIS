@@ -6,7 +6,7 @@ import { getPlaceNameFromCoords } from '../../utils/geocoding';
 import { getSidebarConfigParams, saveSidebarConfig } from '../../utils/sidebarConfigStore';
 import { ToastContainer, toast } from 'react-toastify';
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings } from '../components/TaskReminderControl';
-import { useSocket } from '../../context/SocketContext';
+import BreakCard from '../components/BreakCard';
 import 'react-toastify/dist/ReactToastify.css';
 import './UserDashboard.css';
 import './UserDashboardMobileV2.css';
@@ -24,7 +24,7 @@ import {
   FiPlay, FiSquare, FiRefreshCw, FiBriefcase, FiUser,
   FiCheckCircle, FiAlertCircle, FiTrendingUp, FiActivity,
   FiX, FiAlertTriangle, FiCamera, FiPlus, FiUmbrella, FiBox,
-  FiUserPlus, FiFolder, FiMessageSquare, FiZap, FiSun, FiVolume2, FiVolumeX
+  FiUserPlus, FiFolder, FiMessageSquare, FiZap, FiSun
 } from 'react-icons/fi';
 import {
   MdWork, MdOutlineCrop54, MdBeachAccess,
@@ -241,6 +241,39 @@ const formatActivityDateLabel = dateValue => {
   return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 };
 
+const getActivityTimeText = item => {
+  if (item?.displayTime) return item.displayTime;
+  if (item?.type === 'holiday') return 'All Day';
+  const date = new Date(item?.date);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const getActivityStatusClass = item => {
+  if (item?.type === 'holiday') return 'status-holiday';
+  const key = String(item?.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (['present', 'completed', 'task_completed'].includes(key)) return 'status-present';
+  if (['late'].includes(key)) return 'status-late';
+  if (['half_day', 'halfday', 'on_hold', 'onhold'].includes(key)) return 'status-halfday';
+  if (['absent', 'missed_punch', 'overdue'].includes(key)) return 'status-absent';
+  if (['holiday'].includes(key)) return 'status-holiday';
+  return 'status-default';
+};
+
+const renderActivityIcon = item => {
+  if (item?.type === 'clock-in') return <Play size={14} />;
+  if (item?.type === 'clock-out') return <LogOut size={14} />;
+  if (item?.type === 'lunch') return <Coffee size={14} />;
+  if (item?.type === 'holiday') return <CalendarDays size={14} />;
+  if (item?.type === 'task' || item?.type === 'project-task') return <ClipboardCheck size={14} />;
+  const normalized = String(item?.status || '').trim().toUpperCase();
+  if (normalized === 'PRESENT') return <CheckCircle2 size={14} />;
+  if (normalized === 'LATE') return <CalendarClock size={14} />;
+  if (normalized === 'HALF DAY') return <Coffee size={14} />;
+  if (normalized === 'ABSENT') return <LogOut size={14} />;
+  return <FiClock size={14} />;
+};
+
 const getIndiaDateKey = value => {
   const date = value ? new Date(value) : new Date();
   if (Number.isNaN(date.getTime())) return '';
@@ -445,7 +478,6 @@ const LiveTime = ({ seconds, running }) => {
 
 const UserDashboard = () => {
   const navigate = useNavigate();
-  const { voiceAlertsEnabled = false, setVoiceAlertsEnabled } = useSocket() || {};
 
   // If the user's Job Role or company has Dynamic Dashboard Overview configured, auto open it instead of user-dashboard
   useEffect(() => {
@@ -574,7 +606,25 @@ const UserDashboard = () => {
   const [quickDepartments, setQuickDepartments] = useState([]);
   const [quickDepartmentsLoading, setQuickDepartmentsLoading] = useState(false);
   const [quickAssigneeOpen, setQuickAssigneeOpen] = useState(false);
-  const [weather, setWeather] = useState({ loading: false, temperature: null, feelsLike: null, label: 'Weather' });
+  const WEATHER_CACHE_KEY = 'ciis_weather_cache_v1';
+  const COORDS_CACHE_KEY = 'ciis_coords_cache_v1';
+  const [weather, setWeather] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ciis_weather_cache_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Date.now() - Number(parsed.timestamp || 0) < 20 * 60 * 1000 && Number.isFinite(parsed.temperature)) {
+          return {
+            loading: false,
+            temperature: parsed.temperature,
+            feelsLike: parsed.feelsLike ?? null,
+            label: parsed.label || 'Current weather'
+          };
+        }
+      }
+    } catch { /* ignore cache read errors */ }
+    return { loading: false, temperature: null, feelsLike: null, label: 'Weather' };
+  });
   // Bumped by the "Enable location for weather" button to ask for location again (QA B16).
   const [weatherRequest, setWeatherRequest] = useState(0);
   const requestWeatherLocation = useCallback(async () => {
@@ -746,46 +796,140 @@ const UserDashboard = () => {
 
   useEffect(() => {
     if (!initialLoadDone) return undefined;
-    if (!navigator.geolocation) {
-      setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
-      return;
-    }
     let active = true;
     const controller = new AbortController();
+
+    const saveCachedCoords = (latitude, longitude) => {
+      try {
+        localStorage.setItem(COORDS_CACHE_KEY, JSON.stringify({ latitude, longitude, timestamp: Date.now() }));
+      } catch { /* ignore storage quota */ }
+    };
+
+    const readCachedCoords = () => {
+      try {
+        const raw = localStorage.getItem(COORDS_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          Date.now() - Number(parsed.timestamp || 0) < 24 * 60 * 60 * 1000 &&
+          Number.isFinite(Number(parsed.latitude)) &&
+          Number.isFinite(Number(parsed.longitude))
+        ) {
+          return { latitude: Number(parsed.latitude), longitude: Number(parsed.longitude) };
+        }
+      } catch { /* ignore cache errors */ }
+      return null;
+    };
+
+    const fetchWeatherForCoords = async (latitude, longitude) => {
+      const response = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,weather_code&temperature_unit=celsius&timezone=auto`,
+        { signal: controller.signal }
+      );
+      if (!response.ok) throw new Error('Weather request failed');
+      const data = await response.json();
+      const actualTemperature = Number(data.current?.temperature_2m);
+      const apparentTemperature = Number(data.current?.apparent_temperature);
+      if (!Number.isFinite(actualTemperature)) throw new Error('Weather response is incomplete');
+      const nextWeather = {
+        loading: false,
+        temperature: Math.round(actualTemperature),
+        feelsLike: Number.isFinite(apparentTemperature) ? Math.round(apparentTemperature) : null,
+        label: getWeatherLabel(data.current?.weather_code)
+      };
+      try {
+        localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ ...nextWeather, timestamp: Date.now() }));
+      } catch { /* ignore storage quota */ }
+      if (active) setWeather(nextWeather);
+    };
+
+    const fetchApproxCoordsFromIp = async () => {
+      const providers = [
+        {
+          url: 'https://get.geojs.io/v1/ip/geo.json',
+          parse: data => ({ latitude: Number(data?.latitude), longitude: Number(data?.longitude) })
+        },
+        {
+          url: 'https://ipwho.is/',
+          parse: data => (data?.success === false ? null : { latitude: Number(data?.latitude), longitude: Number(data?.longitude) })
+        }
+      ];
+      for (const provider of providers) {
+        try {
+          const response = await fetch(provider.url, { signal: controller.signal });
+          if (!response.ok) continue;
+          const coords = provider.parse(await response.json());
+          if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+            return coords;
+          }
+        } catch {
+          if (controller.signal.aborted) return null;
+        }
+      }
+      return null;
+    };
+
+    const resolveFallbackWeather = async (permissionDenied = false) => {
+      if (!active) return;
+      const fallbackCoords = (await fetchApproxCoordsFromIp()) || readCachedCoords();
+      if (!active) return;
+      if (fallbackCoords) {
+        try {
+          await fetchWeatherForCoords(fallbackCoords.latitude, fallbackCoords.longitude);
+          return;
+        } catch {
+          if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
+          return;
+        }
+      }
+      setWeather({
+        loading: false,
+        temperature: null,
+        label: permissionDenied ? 'Enable location for weather' : 'Weather unavailable'
+      });
+    };
+
+    if (!navigator.geolocation) {
+      resolveFallbackWeather(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
     const stopLoadingTimer = window.setTimeout(() => {
       if (!active) return;
-      active = false;
-      controller.abort();
-      setWeather({ loading: false, temperature: null, label: 'Enable location for weather' });
-    }, 7000);
+      resolveFallbackWeather(false);
+    }, 12000);
 
-    navigator.geolocation.getCurrentPosition(async position => {
-      if (!active) return;
-      try {
-        const { latitude, longitude } = position.coords;
-        const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,weather_code&temperature_unit=celsius&timezone=auto`, {
-          signal: controller.signal
-        });
-        if (!response.ok) throw new Error('Weather request failed');
-        const data = await response.json();
-        const actualTemperature = Number(data.current?.temperature_2m);
-        const apparentTemperature = Number(data.current?.apparent_temperature);
-        if (!Number.isFinite(actualTemperature)) throw new Error('Weather response is incomplete');
-        if (active) setWeather({
-          loading: false,
-          temperature: Math.round(actualTemperature),
-          feelsLike: Number.isFinite(apparentTemperature) ? Math.round(apparentTemperature) : null,
-          label: getWeatherLabel(data.current?.weather_code)
-        });
-      } catch {
-        if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
-      } finally {
+    navigator.geolocation.getCurrentPosition(
+      async position => {
         window.clearTimeout(stopLoadingTimer);
-      }
-    }, () => {
-      window.clearTimeout(stopLoadingTimer);
-      if (active) setWeather({ loading: false, temperature: null, label: 'Enable location for weather' });
-    }, { enableHighAccuracy: false, timeout: 5000, maximumAge: 2 * 60 * 1000 });
+        if (!active) return;
+        try {
+          const { latitude, longitude } = position.coords;
+          saveCachedCoords(latitude, longitude);
+          await fetchWeatherForCoords(latitude, longitude);
+        } catch {
+          if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
+        }
+      },
+      async error => {
+        window.clearTimeout(stopLoadingTimer);
+        if (!active) return;
+        let isDenied = error?.code === 1;
+        if (isDenied) {
+          try {
+            const permission = await navigator.permissions?.query?.({ name: 'geolocation' });
+            if (permission?.state === 'granted') isDenied = false;
+          } catch { /* ignore permissions API errors */ }
+        }
+        await resolveFallbackWeather(isDenied);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 15 * 60 * 1000 }
+    );
+
     return () => {
       active = false;
       window.clearTimeout(stopLoadingTimer);
@@ -1162,6 +1306,7 @@ const UserDashboard = () => {
     }
     try {
       const response = await axios.get('/breaks/today', {
+        cache: false,
         headers: { Authorization: `Bearer ${token}` },
         timeout: 10000
       });
@@ -1931,17 +2076,27 @@ const UserDashboard = () => {
         return;
       }
 
+      const onSuccess = (position) => {
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude
+        });
+      };
+
       navigator.geolocation.getCurrentPosition(
-        (position) => {
-          resolve({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude
-          });
-        },
+        onSuccess,
         (error) => {
+          if (error?.code === 2 || error?.code === 3) {
+            navigator.geolocation.getCurrentPosition(
+              onSuccess,
+              (fallbackError) => resolve({ error: fallbackError.message }),
+              { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+            );
+            return;
+          }
           resolve({ error: error.message });
         },
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
       );
     });
   };
@@ -2097,10 +2252,12 @@ const UserDashboard = () => {
       writeDashboardCache({ activeClock: null });
       setShowClockOutConfirm(false);
       window.dispatchEvent(new Event('ciis-attendance-updated'));
+      window.dispatchEvent(new Event('ciis-break-updated'));
       toast.success("Clocked out successfully!");
 
       setTimeout(() => {
         fetchCurrentStatus();
+        fetchBreakStatus();
         fetchAttendanceData(true);
       }, 500);
 
@@ -2870,16 +3027,16 @@ const UserDashboard = () => {
             </header>
             <div className="activity-modal-list">
               {recentActivity.map((item, index) => {
-                const itemDate = new Date(item.date || Date.now());
                 const title = item.title || (item.type === 'attendance' ? `${formatActivityStatusLabel(item.status || 'Attendance')} recorded` : 'Activity');
                 const subtitle = item.subtitle || item.assignedTo || item.totalTime || 'Your workspace';
+                const statusClass = getActivityStatusClass(item);
                 const activityTarget = item.targetPath || (item.type === 'attendance' ? '/ciisUser/attendance' : item.type === 'task' || item.type === 'project-task' ? '/ciisUser/task-management?period=all' : '');
                 const openActivity = () => { if (!activityTarget) return; setShowAllActivities(false); navigate(activityTarget); };
-                return <article className={`activity-modal-row activity-type-${item.type}${activityTarget ? ' is-clickable' : ''}`} key={item._id || item.id || `${item.type}-${index}`} role={activityTarget ? 'button' : undefined} tabIndex={activityTarget ? 0 : undefined} onClick={openActivity} onKeyDown={event => { if (event.key === 'Enter') openActivity(); }} style={activityTarget ? { cursor: 'pointer' } : undefined}>
-                  <time><strong>{item.displayTime || (Number.isNaN(itemDate.getTime()) ? '--:--' : itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</strong><span>{formatActivityDateLabel(item.date)}</span></time>
-                  <i aria-hidden="true">{item.type === 'attendance' ? <FiClock /> : <FiCheckCircle />}</i>
+                return <article className={`activity-modal-row activity-type-${item.type}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}${activityTarget ? ' is-clickable' : ''}`} key={item._id || item.id || `${item.type}-${index}`} role={activityTarget ? 'button' : undefined} tabIndex={activityTarget ? 0 : undefined} onClick={openActivity} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openActivity(); } }} style={activityTarget ? { cursor: 'pointer' } : undefined}>
+                  <time><strong>{getActivityTimeText(item)}</strong><span>{formatActivityDateLabel(item.date)}</span></time>
+                  <i className={statusClass} aria-hidden="true">{renderActivityIcon(item)}</i>
                   <div><strong>{title}</strong><span>{subtitle}</span></div>
-                  <em>{formatActivityStatusLabel(item.status || item.type)}</em>
+                  <em className={statusClass}>{formatActivityStatusLabel(item.status || item.type)}</em>
                 </article>;
               })}
               {!recentActivity.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
@@ -3152,6 +3309,8 @@ const UserDashboard = () => {
             </div>
           </section>
 
+          <BreakCard variant="dashboard" initialData={breakStatus} />
+
           <section className="MobileDashV2-stats">
             {[
               ['Present', monthlyStats.presentDays, 'green'],
@@ -3204,14 +3363,28 @@ const UserDashboard = () => {
               <div><i><FiActivity /></i><span><strong>Recent activity</strong><small>Your latest updates</small></span></div>
               <button type="button" onClick={() => setShowAllActivities(true)}>View all</button>
             </header>
-            <div>
-              {recentActivity.slice(0, 4).map((item, index) => {
-                const itemDate = new Date(item.date || Date.now());
+            <div className="MobileDashV2-recentList">
+              {recentActivity.slice(0, 5).map((item, index) => {
+                const statusClass = getActivityStatusClass(item);
+                const statusLabel = formatActivityStatusLabel(item.status || item.type);
+                const title = item.title || (item.type === 'attendance' ? `${statusLabel} recorded` : 'Activity');
+                const subtitle = item.subtitle || item.assignedTo || item.totalTime || (item.type === 'holiday' ? 'Company Holiday' : 'Your workspace');
                 return (
-                  <article key={item._id || item.id || `${item.type}-${index}`}>
-                    <time>{Number.isNaN(itemDate.getTime()) ? '--:--' : <>{itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small style={{ display: 'block', fontSize: '10px', opacity: 0.7 }}>{formatActivityDateLabel(item.date)}</small></>}</time>
-                    <i className={`type-${item.type || 'default'}`}><FiCheckCircle /></i>
-                    <span><strong>{item.title || `${formatActivityStatusLabel(item.status || 'Activity')} recorded`}</strong><small>{item.subtitle || item.assignedTo || item.totalTime || 'Your workspace'}</small></span>
+                  <article key={item._id || item.id || `${item.type}-${index}`} className={`type-${item.type || 'default'}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}`}>
+                    <time>
+                      <span>{getActivityTimeText(item)}</span>
+                      <small>{formatActivityDateLabel(item.date)}</small>
+                    </time>
+                    <i className={`MobileDashV2-recentIcon type-${item.type || 'default'}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}`} aria-hidden="true">
+                      {renderActivityIcon(item)}
+                    </i>
+                    <div className="MobileDashV2-recentBody">
+                      <strong>{title}</strong>
+                      <div className="MobileDashV2-recentMeta">
+                        <small>{subtitle}</small>
+                        <em className={`MobileDashV2-recentStatus ${statusClass}`}>{statusLabel}</em>
+                      </div>
+                    </div>
                   </article>
                 );
               })}
@@ -3782,75 +3955,7 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="dashboard-ai-card">
-            <div className="dashboard-section-heading">
-              <strong><FiZap /> AI Voice Notifications</strong>
-              <span className={`ai-voice-status-badge ${voiceAlertsEnabled ? 'active' : 'muted'}`}>
-                {voiceAlertsEnabled && <span className="ai-voice-pulse-dot" />}
-                {voiceAlertsEnabled ? 'Voice ON' : 'Voice OFF'}
-              </span>
-            </div>
-            <div className="dashboard-ai-summary dashboard-ai-coming-soon">
-              <div className="ai-coming-soon-visual">
-                <div className={`ai-orb ${voiceAlertsEnabled ? '' : 'muted'}`}>
-                  {voiceAlertsEnabled ? <FiVolume2 size={24} /> : <FiVolumeX size={24} />}
-                </div>
-                {voiceAlertsEnabled && (
-                  <>
-                    <i className="ai-orbit-dot ai-orbit-dot-one" />
-                    <i className="ai-orbit-dot ai-orbit-dot-two" />
-                  </>
-                )}
-              </div>
-              <p>{voiceAlertsEnabled ? 'AI Voice Alerts Active' : 'AI Voice Alerts Muted'}</p>
-              <div className="ai-voice-actions">
-                <button
-                  type="button"
-                  className={`ai-voice-toggle-btn ${voiceAlertsEnabled ? 'active' : 'muted'}`}
-                  onClick={() => {
-                    const next = !voiceAlertsEnabled;
-                    setVoiceAlertsEnabled?.(next);
-                    if (next) {
-                      toast.success('AI Notification Voice is ON 🔊');
-                    } else {
-                      toast.info('AI Notification Voice is OFF 🔇');
-                    }
-                  }}
-                >
-                  {voiceAlertsEnabled ? <FiVolumeX size={14} /> : <FiVolume2 size={14} />}
-                  <span>{voiceAlertsEnabled ? 'Turn Voice OFF' : 'Turn Voice ON'}</span>
-                </button>
-                {voiceAlertsEnabled && (
-                  <button
-                    type="button"
-                    className="ai-voice-test-btn"
-                    title="Awaz check karein"
-                    onClick={() => {
-                      toast.info('🔊 Voice test chal raha hai…', { autoClose: 2500 });
-                      if (typeof window !== 'undefined' && window.__ciisSpeakNotification) {
-                        window.__ciisSpeakNotification({
-                          title: 'Test Notification',
-                          message: 'Aapka AI notification voice bilkul sahi se kaam kar raha hai.',
-                          type: 'system_announcement'
-                        });
-                      } else if (window.speechSynthesis) {
-                        const u = new SpeechSynthesisUtterance('Aapka AI notification voice bilkul sahi se kaam kar raha hai.');
-                        u.rate = 1;
-                        window.speechSynthesis.speak(u);
-                      }
-                    }}
-                  >
-                    <FiVolume2 size={12} /> Test
-                  </button>
-                )}
-              </div>
-              <div className="ai-feature-pills">
-                <span>Task alerts</span>
-                <span>Due reminders</span>
-                <span>Updates</span>
-              </div>
-            </div>
-          </section>
+          <BreakCard variant="dashboard" initialData={breakStatus} />
 
           <section className="dashboard-side-panel dashboard-schedule-panel">
             <div className="dashboard-section-heading"><strong>Upcoming Schedule</strong><button onClick={() => navigate('/ciisUser/employee-meeting')}>View All</button></div>

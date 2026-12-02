@@ -24,6 +24,8 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import InfoIcon from "@mui/icons-material/Info";
 import WarningIcon from "@mui/icons-material/Warning";
+import VolumeUpIcon from "@mui/icons-material/VolumeUp";
+import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../src/context/useAuth";
 import { useSocket } from "../../src/context/SocketContext";
@@ -45,6 +47,8 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
   const { 
     onNewNotification = () => () => {}, 
     markAsRead = async () => {},
+    voiceAlertsEnabled = false,
+    setVoiceAlertsEnabled,
   } = useSocket();
   const { showToast = () => {} } = useNotification();
   
@@ -598,6 +602,41 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
     setToast(prev => ({ ...prev, open: false }));
   };
 
+  const handleToggleVoiceAlerts = useCallback((event) => {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    const next = !voiceAlertsEnabled;
+    if (!next && typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore speech cancel errors */
+      }
+    }
+    setVoiceAlertsEnabled?.(next);
+    showToast(
+      next ? 'AI Notification Voice is ON 🔊' : 'AI Notification Voice is OFF 🔇',
+      next ? 'success' : 'info',
+      2500
+    );
+  }, [voiceAlertsEnabled, setVoiceAlertsEnabled, showToast]);
+
+  const handleTestVoiceAlerts = useCallback((event) => {
+    event?.stopPropagation?.();
+    showToast('🔊 AI Voice test chal raha hai…', 'info', 2500);
+    if (typeof window !== 'undefined' && window.__ciisSpeakNotification) {
+      window.__ciisSpeakNotification({
+        title: 'Test Notification',
+        message: 'Aapka AI notification voice bilkul sahi se kaam kar raha hai.',
+        type: 'system_announcement'
+      });
+    } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+      const utterance = new SpeechSynthesisUtterance('Aapka AI notification voice bilkul sahi se kaam kar raha hai.');
+      utterance.rate = 1;
+      window.speechSynthesis.speak(utterance);
+    }
+  }, [showToast]);
+
   
   const handleLogoClick = useCallback(() => {
     try {
@@ -716,7 +755,7 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
 
           
           <Box sx={{ display: "flex", alignItems: "center", gap: isMobile ? 1 : 2 }}>
-            <Tooltip title="Notifications">
+            <Tooltip title={voiceAlertsEnabled ? "Notifications · AI Voice ON" : "Notifications · AI Voice OFF"}>
               <IconButton 
                 onClick={handleNotificationClick}
                 onMouseEnter={() => preloadRouteChunk("/ciisUser/alert")}
@@ -763,6 +802,28 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
                     }} 
                   />
                 </Badge>
+                <Box
+                  aria-hidden="true"
+                  sx={{
+                    position: 'absolute',
+                    right: -2,
+                    bottom: -2,
+                    width: isMobile ? 15 : 17,
+                    height: isMobile ? 15 : 17,
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    bgcolor: voiceAlertsEnabled ? '#10b981' : '#64748b',
+                    color: '#fff',
+                    border: '2px solid #fff',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.25)',
+                  }}
+                >
+                  {voiceAlertsEnabled
+                    ? <VolumeUpIcon sx={{ fontSize: isMobile ? 9 : 10 }} />
+                    : <VolumeOffIcon sx={{ fontSize: isMobile ? 9 : 10 }} />}
+                </Box>
               </IconButton>
             </Tooltip>
 
@@ -773,9 +834,12 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
               PaperProps={{
                 sx: {
                   mt: 1.5,
-                  width: 380,
-                  maxHeight: 500,
+                  width: { xs: 'calc(100vw - 24px)', sm: 380 },
+                  maxWidth: 'calc(100vw - 24px)',
+                  maxHeight: 540,
                   overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
                   borderRadius: 3,
                   boxShadow: '0 10px 40px rgba(0,0,0,0.1)',
                   border: '1px solid rgba(0,0,0,0.05)',
@@ -874,7 +938,118 @@ const Header = ({ toggleSidebar, isMobile, isDashboard = false }) => {
               </Box>
 
               
-              <Box sx={{ maxHeight: 400, overflowY: 'auto' }}>
+              <Box
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                sx={{
+                  px: 2,
+                  py: 1.25,
+                  bgcolor: voiceAlertsEnabled ? '#f5f3ff' : '#ffffff',
+                  borderBottom: '1px solid rgba(15, 23, 42, 0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.25,
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, minWidth: 0 }}>
+                  <Box
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      bgcolor: voiceAlertsEnabled ? 'rgba(102, 126, 234, 0.14)' : '#f1f5f9',
+                      color: voiceAlertsEnabled ? '#5b38e5' : '#64748b',
+                      transition: 'background-color 0.22s ease, color 0.22s ease',
+                    }}
+                  >
+                    {voiceAlertsEnabled ? <VolumeUpIcon sx={{ fontSize: 18 }} /> : <VolumeOffIcon sx={{ fontSize: 18 }} />}
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.2 }}>
+                      AI Voice Notifications
+                    </Typography>
+                    <Typography sx={{ fontSize: '0.68rem', color: voiceAlertsEnabled ? '#059669' : '#64748b', fontWeight: 600 }}>
+                      {voiceAlertsEnabled ? 'Voice ON · Alerts will speak' : 'Voice OFF · Muted'}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                  {voiceAlertsEnabled && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleTestVoiceAlerts}
+                      sx={{
+                        minWidth: 0,
+                        px: 1.1,
+                        py: 0.3,
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        textTransform: 'none',
+                        borderRadius: '999px',
+                        borderColor: '#c4b5fd',
+                        color: '#5b38e5',
+                        bgcolor: '#fff',
+                        whiteSpace: 'nowrap',
+                        '&:hover': { borderColor: '#7c3aed', bgcolor: '#faf5ff' },
+                      }}
+                    >
+                      Check Voice
+                    </Button>
+                  )}
+                  <Box
+                    component="button"
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(voiceAlertsEnabled)}
+                    aria-label="Toggle AI Voice Notifications"
+                    onClick={handleToggleVoiceAlerts}
+                    sx={{
+                      position: 'relative',
+                      width: 44,
+                      height: 24,
+                      p: '3px',
+                      border: 0,
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      flexShrink: 0,
+                      background: voiceAlertsEnabled
+                        ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+                        : '#cbd5e1',
+                      boxShadow: voiceAlertsEnabled
+                        ? '0 2px 8px rgba(102, 126, 234, 0.35)'
+                        : 'inset 0 1px 2px rgba(15, 23, 42, 0.12)',
+                      transition: 'background 0.25s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.25s ease',
+                      outline: 'none',
+                      '&:focus-visible': {
+                        boxShadow: '0 0 0 3px rgba(102, 126, 234, 0.28)',
+                      },
+                    }}
+                  >
+                    <Box
+                      component="span"
+                      sx={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        bgcolor: '#ffffff',
+                        boxShadow: '0 1px 4px rgba(15, 23, 42, 0.25)',
+                        transform: voiceAlertsEnabled ? 'translateX(20px)' : 'translateX(0px)',
+                        transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                      }}
+                    />
+                  </Box>
+                </Box>
+              </Box>
+
+              <Box sx={{ maxHeight: 340, overflowY: 'auto' }}>
                 {loading ? (
                   <Box sx={{ 
                     display: 'flex', 

@@ -1393,8 +1393,7 @@ const EmpAssets = () => {
                         </div>
                         <div className="EmpAssets-employee-info">
                           <h4>{req.user?.name || 'Unknown User'}</h4>
-                          <p>{getEmployeeCode(req) || req.user?.email || 'No employee code'}</p>
-                          <small>{req.user?.email || 'No email'}</small>
+                          <small className="EmpAssets-employee-reason" title={req.reason?.trim() || 'Not provided'}>Reason: {req.reason?.trim() || 'Not provided'}</small>
                         </div>
                       </div>
                     </td>

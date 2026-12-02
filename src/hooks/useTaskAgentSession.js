@@ -213,6 +213,7 @@ export default function useTaskAgentSession({
     const resultRef = useRef(null);
     const sessionLangRef = useRef('en');
     const currentSessionIdRef = useRef(null);
+    const lastCreatedTaskRef = useRef(null);
     const pendingSpreadsheetRef = useRef(null);
     const pendingBulkNewTaskRef = useRef(null);
     const bulkPreviewRef = useRef(null);
@@ -543,6 +544,7 @@ export default function useTaskAgentSession({
                 status: latestResult?.status || 'open',
                 language: sessionLangRef.current || 'en',
                 entityContext: activeEntityContextRef.current || null,
+                lastCreatedTask: lastCreatedTaskRef.current,
             };
 
             setChatSessions(prev => {
@@ -566,6 +568,7 @@ export default function useTaskAgentSession({
     const startNewChat = useCallback(() => {
         resetFlow();
         currentSessionIdRef.current = null;
+        lastCreatedTaskRef.current = null;
         sessionLangRef.current = 'en';
         const user = getUser();
         const isPrivileged = isPrivilegedRoleUser(user);
@@ -604,6 +607,7 @@ export default function useTaskAgentSession({
     const loadChatSession = useCallback((session) => {
         if (!session) return;
         currentSessionIdRef.current = session.id;
+        lastCreatedTaskRef.current = session.lastCreatedTask || null;
         if (session.language) sessionLangRef.current = session.language;
         if (session.entityContext) activeEntityContextRef.current = session.entityContext;
         if (Array.isArray(session.messages)) {
@@ -1370,6 +1374,7 @@ export default function useTaskAgentSession({
                     language: detectedLanguage,
                     allowedIntents,
                     history,
+                    lastCreatedTask: lastCreatedTaskRef.current,
                 });
                 const { data } = await axiosInstance.post(
                     AI_ENDPOINTS.TASK_AGENT_PARSE,
@@ -1379,6 +1384,21 @@ export default function useTaskAgentSession({
                         timeout: TURN_TIMEOUT_MS,
                     }
                 );
+
+                const pendingToolName = String(enrichedDraft?.pendingToolCall?.name || '').toLowerCase();
+                const agentCreatedTaskId = data?.status === 'created' && data?.taskUpdated
+                    ? (data?.createdTask?._id || data?.createdTask?.id || data?.updatedTask?._id || data?.updatedTask?.id || data?.updatedTaskId)
+                    : null;
+                if (agentCreatedTaskId && pendingToolName.includes('task')) {
+                    const taskType = pendingToolName.includes('client')
+                        ? 'client_task'
+                        : (pendingToolName.includes('project') ? 'project_task' : 'task');
+                    lastCreatedTaskRef.current = {
+                        id: String(agentCreatedTaskId),
+                        taskType,
+                        title: String(data?.createdTask?.title || data?.createdTask?.name || data?.updatedTask?.title || data?.updatedTask?.name || enrichedDraft?.title || '').slice(0, 200),
+                    };
+                }
 
                 if (data?.draft?.lastClientId) {
                     activeEntityContextRef.current = {
@@ -2205,6 +2225,14 @@ export default function useTaskAgentSession({
             const isCreatingClientTask = payload.endpoint?.includes('/tasks/client-tasks') || currentDraft?.intent === 'create_client_task';
             if (isCreatingClientTask) {
                 const createdTask = response?.data?.data || response?.data?.task || response?.data || null;
+                const clientTaskId = createdTask?._id || createdTask?.id || response?.data?._id || response?.data?.id;
+                if (clientTaskId) {
+                    lastCreatedTaskRef.current = {
+                        id: String(clientTaskId),
+                        taskType: 'client_task',
+                        title: String(createdTask?.name || payload.fields?.name || currentDraft?.title || '').slice(0, 200),
+                    };
+                }
                 const taskTitle = createdTask?.name || payload.fields?.name || currentDraft?.title || 'Client Task';
                 const serviceName = currentDraft?.service || 'service';
                 const clientName = currentDraft?.client || 'Client';
@@ -2342,6 +2370,11 @@ export default function useTaskAgentSession({
             invalidateTaskManagementCache();
 
             const isProject = Boolean(payload.endpoint?.includes('/projects/') || payload.fields?.projectId || currentDraft.projectId);
+            lastCreatedTaskRef.current = {
+                id: String(newTaskId),
+                taskType: isProject ? 'project_task' : 'task',
+                title: String(createdTask?.title || payload.fields?.title || currentDraft?.title || '').slice(0, 200),
+            };
             const source = isProject ? 'project' : (payload.endpoint?.includes('others') ? 'assigned' : 'self');
 
             broadcastTaskCreated(createdTask || { _id: newTaskId, ...payload.fields }, {
@@ -2442,6 +2475,7 @@ export default function useTaskAgentSession({
         resetFlow();
         sessionLangRef.current = 'en';
         currentSessionIdRef.current = null;
+        lastCreatedTaskRef.current = null;
 
         const currentUser = getUser();
         const currentSidebarConfig = getSidebarConfig();
@@ -2640,6 +2674,7 @@ export default function useTaskAgentSession({
             resetFlow();
             sessionLangRef.current = 'en';
             currentSessionIdRef.current = null;
+            lastCreatedTaskRef.current = null;
             const currentUser = getUser();
             const currentSidebarConfig = getSidebarConfig();
             const allowed = filterWelcomeButtonsByPermissions(currentUser, { sidebarConfig: currentSidebarConfig, pagePermissions: getStoredPagePermissions(), companyDetails: getCompanyDetails(), language: 'en' });

@@ -105,17 +105,17 @@ const StyledListItemButton = styled(ListItemButton, {
   alignItems: 'center',
   borderRadius: isCollapsed ? 10 : theme.spacing(1),
   color: selected ? '#1d4ed8' : '#475569',
-  backgroundColor: selected 
+  backgroundColor: selected
     ? (isCollapsed ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.08)')
     : 'transparent',
-  border: isCollapsed 
+  border: isCollapsed
     ? (selected ? '1px solid rgba(37, 99, 235, 0.25)' : '1px solid transparent')
     : (selected ? '1px solid rgba(37, 99, 235, 0.18)' : '1px solid transparent'),
   boxShadow: isCollapsed && selected ? '0 2px 8px rgba(37, 99, 235, 0.15)' : 'none',
   transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
   boxSizing: 'border-box',
   '&:hover': {
-    backgroundColor: selected 
+    backgroundColor: selected
       ? (isCollapsed ? 'rgba(37, 99, 235, 0.18)' : 'rgba(37, 99, 235, 0.12)')
       : 'rgba(241, 245, 249, 0.9)',
     color: '#1d4ed8',
@@ -216,7 +216,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
   const { logout } = useAuth();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-  
+
   const [userEmail, setUserEmail] = useState('');
   const [pendingRegisterCount, setPendingRegisterCount] = useState(0);
 
@@ -244,11 +244,11 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
       window.removeEventListener('ciis-sidebar-badges-refresh', refreshListener);
     };
   }, []);
-  
+
   useEffect(() => {
     try {
       const userDataString = accountStorage.getItem('superAdmin');
-      
+
       if (userDataString) {
         const parsedData = JSON.parse(userDataString);
 
@@ -273,45 +273,45 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
 
   const ciisUserMenuItems = [
     { heading: 'MPA Management' },
-    { 
-      icon: <CompanyDetailsIcon size={20} strokeWidth={1.9} />, 
-      name: 'Company Details', 
+    {
+      icon: <CompanyDetailsIcon size={20} strokeWidth={1.9} />,
+      name: 'Company Details',
       route: '/Ciis-network/company-details',
       showForAll: true
     },
-    { 
-      icon: <AllCompanyIcon size={20} strokeWidth={1.9} />, 
-      name: 'All Company', 
+    {
+      icon: <AllCompanyIcon size={20} strokeWidth={1.9} />,
+      name: 'All Company',
       route: '/Ciis-network/all-company',
       showForOwnerSuperAdmin: true
     },
-    { 
-      icon: <CompanyAccessIcon size={20} strokeWidth={1.9} />, 
-      name: 'Company Access', 
+    {
+      icon: <CompanyAccessIcon size={20} strokeWidth={1.9} />,
+      name: 'Company Access',
       route: '/Ciis-network/CompanyAccessManagement',
       showForOwnerSuperAdmin: true
     },
-    { 
-      icon: <DepartmentIcon size={20} strokeWidth={1.9} />, 
-      name: 'Department', 
+    {
+      icon: <DepartmentIcon size={20} strokeWidth={1.9} />,
+      name: 'Department',
       route: '/Ciis-network/department',
       showForAll: true
     },
-    { 
-      icon: <BranchIcon size={20} strokeWidth={1.9} />, 
-      name: 'Manage Branches', 
+    {
+      icon: <BranchIcon size={20} strokeWidth={1.9} />,
+      name: 'Manage Branches',
       route: '/Ciis-network/branch',
       showForAll: true
     },
-    { 
-      icon: <JobRoleIcon size={20} strokeWidth={1.9} />, 
-      name: 'Job Roles', 
+    {
+      icon: <JobRoleIcon size={20} strokeWidth={1.9} />,
+      name: 'Job Roles',
       route: '/Ciis-network/JobRoleManagement',
       showForAll: true
     },
-    { 
-      icon: <CreateUserIcon size={20} strokeWidth={1.9} />, 
-      name: 'Create User', 
+    {
+      icon: <CreateUserIcon size={20} strokeWidth={1.9} />,
+      name: 'Create User',
       route: '/Ciis-network/create-user',
       showForAll: true
     },
@@ -321,32 +321,32 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
       route: '/Ciis-network/register-request',
       showForAll: true
     },
-    { 
-      icon: <AssetsIcon size={20} strokeWidth={1.9} />, 
-      name: 'Assets Management', 
+    {
+      icon: <AssetsIcon size={20} strokeWidth={1.9} />,
+      name: 'Assets Management',
       route: '/Ciis-network/company-assets',
       showForAll: true
     },
-    { 
-      icon: <SidebarManagementIcon size={20} strokeWidth={1.9} />, 
-      name: 'Sidebar Management', 
+    {
+      icon: <SidebarManagementIcon size={20} strokeWidth={1.9} />,
+      name: 'Sidebar Management',
       route: '/Ciis-network/SidebarManagement',
       showForAll: true
     },
     {
-      icon: <PageManagementIcon size={20} strokeWidth={1.9} />, 
+      icon: <PageManagementIcon size={20} strokeWidth={1.9} />,
       name: 'Page Management',
       route: '/Ciis-network/page-management',
       showForAll: true
     },
     {
-      icon: <PlansIcon size={20} strokeWidth={1.9} />, 
+      icon: <PlansIcon size={20} strokeWidth={1.9} />,
       name: 'Plans',
       route: '/Ciis-network/plans',
       showForOwnerSuperAdmin: true
     },
     {
-      icon: <AiManagementIcon size={20} strokeWidth={1.9} />, 
+      icon: <AiManagementIcon size={20} strokeWidth={1.9} />,
       name: 'AI Management',
       route: '/Ciis-network/ai-management',
       showForOwnerSuperAdmin: true
@@ -358,43 +358,43 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
       showForSuperAdmin: true
     },
     {
-      icon: <EmailIcon size={20} strokeWidth={1.9} />, 
+      icon: <EmailIcon size={20} strokeWidth={1.9} />,
       name: 'Email Settings',
       route: '/Ciis-network/email-settings',
       showForOwnerSuperAdmin: true
     },
     {
-      icon: <AdsConfigIcon size={20} strokeWidth={1.9} />, 
+      icon: <AdsConfigIcon size={20} strokeWidth={1.9} />,
       name: 'Marketing Ads Settings',
       route: '/Ciis-network/marketing-ads-settings',
       showForOwnerSuperAdmin: true
     },
     {
-      icon: <AppUpdateIcon size={20} strokeWidth={1.9} />, 
+      icon: <AppUpdateIcon size={20} strokeWidth={1.9} />,
       name: 'App Version',
       route: '/Ciis-network/app-version-control',
       showForOwnerSuperAdmin: true
     },
     {
-      icon: <SupportAgentIcon size={20} strokeWidth={1.9} />, 
+      icon: <SupportAgentIcon size={20} strokeWidth={1.9} />,
       name: 'Support Operations',
       route: '/Ciis-network/support-operations',
       showForAll: true
     },
     {
-      icon: <FeedbackIcon size={20} strokeWidth={1.9} />, 
+      icon: <FeedbackIcon size={20} strokeWidth={1.9} />,
       name: 'Feedback / Questionnaire',
       route: '/Ciis-network/feedback-questionnaire',
       showForAll: true
     },
     {
-      icon: <LeavePolicyIcon size={20} strokeWidth={1.9} />, 
+      icon: <LeavePolicyIcon size={20} strokeWidth={1.9} />,
       name: 'Leave Policy',
       route: '/Ciis-network/leave-policy',
       showForAll: true
     },
     {
-      icon: <DemoIcon size={20} strokeWidth={1.9} />, 
+      icon: <DemoIcon size={20} strokeWidth={1.9} />,
       name: 'Demo Requests',
       route: '/Ciis-network/demo-requests',
       showForSuperAdmin: true
@@ -405,15 +405,15 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
       route: '/Ciis-network/promotions',
       showForSuperAdmin: true
     },
-    { 
-      icon: <HolidayIcon size={20} strokeWidth={1.9} />, 
-      name: 'Holiday', 
+    {
+      icon: <HolidayIcon size={20} strokeWidth={1.9} />,
+      name: 'Holiday',
       route: '/Ciis-network/holiday',
       showForAll: true
     },
-    { 
-      icon: <SettingsIcon size={20} strokeWidth={1.9} />, 
-      name: 'Settings', 
+    {
+      icon: <SettingsIcon size={20} strokeWidth={1.9} />,
+      name: 'Settings',
       route: '/Ciis-network/settings',
       showForAll: true
     },
@@ -422,10 +422,10 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
   const getFilteredMenuItems = () => {
     const filteredItems = [];
     let skipNextHeading = false;
-    
+
     for (let i = 0; i < ciisUserMenuItems.length; i++) {
       const item = ciisUserMenuItems[i];
-      
+
       if (item.heading) {
         if (skipNextHeading) {
           skipNextHeading = false;
@@ -433,9 +433,9 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
         }
         filteredItems.push(item);
       } else {
-        
+
         let shouldShow = false;
-        
+
         if (!isAllowedByPlan(item)) {
           shouldShow = false;
         } else if (item.showForAll) {
@@ -447,7 +447,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
         } else if (item.showForEmail && item.showForEmail.includes(userEmail)) {
           shouldShow = true;
         }
-        
+
         if (shouldShow) {
           filteredItems.push(item);
           skipNextHeading = false;
@@ -458,7 +458,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
         }
       }
     }
-    
+
     return filteredItems.filter((item, index, array) => {
       if (item.heading) {
         const hasMenuItemAfter = array
@@ -485,7 +485,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
     if (window.confirm('Are you sure you want to logout?')) {
       logout?.();
       navigate('/');
-      
+
       if (isMobile) {
         closeSidebar?.();
       }

@@ -1945,6 +1945,16 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
         });
         assert.equal('description' in body2.draft, false);
         assert.equal('startDate' in body2.draft, false);
+
+        const body3 = buildParseRequestBody({
+            text: 'task bana diya?',
+            lastCreatedTask: { id: '64b000000000000000000002', taskType: 'task', title: 'QA task' },
+        });
+        assert.deepEqual(body3.lastCreatedTask, {
+            id: '64b000000000000000000002',
+            taskType: 'task',
+            title: 'QA task',
+        });
     });
 
     test('37. collapseRepeatedUtterance collapses duplicate sentences, repeated clauses, and halves without altering single utterances', () => {

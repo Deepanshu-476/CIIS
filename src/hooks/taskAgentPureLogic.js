@@ -1410,7 +1410,7 @@ export const sanitizeDraftForTransport = (draftObj) => {
     return Object.keys(clean).length > 0 ? clean : undefined;
 };
 
-export const buildParseRequestBody = ({ text = '', action, pick, draft, language = 'hinglish', allowedIntents, history } = {}) => {
+export const buildParseRequestBody = ({ text = '', action, pick, draft, language = 'hinglish', allowedIntents, history, lastCreatedTask } = {}) => {
     return {
         message: text || undefined,
         action: action || undefined,
@@ -1419,6 +1419,11 @@ export const buildParseRequestBody = ({ text = '', action, pick, draft, language
         draft: sanitizeDraftForTransport(draft),
         allowedIntents: Array.isArray(allowedIntents) && allowedIntents.length > 0 ? allowedIntents : undefined,
         history: Array.isArray(history) && history.length > 0 ? history : undefined,
+        lastCreatedTask: lastCreatedTask?.id && lastCreatedTask?.taskType ? {
+            id: String(lastCreatedTask.id),
+            taskType: lastCreatedTask.taskType,
+            ...(lastCreatedTask.title ? { title: String(lastCreatedTask.title).slice(0, 200) } : {}),
+        } : undefined,
     };
 };
 

@@ -203,7 +203,8 @@ export const downloadBackendReport = async (endpoint, filename) => {
   try {
     const cleanEndpoint = String(endpoint || '').replace(/^\/?api\/?/, '/');
     const response = await axiosInstance.get(cleanEndpoint, {
-      responseType: 'blob'
+      responseType: 'blob',
+      timeout: 120000,
     });
     const blob = new Blob([response.data]);
     const url = URL.createObjectURL(blob);
@@ -213,7 +214,8 @@ export const downloadBackendReport = async (endpoint, filename) => {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
   } catch (err) {
     let errorMsg = 'Failed to download report. Please try again.';
     try {
@@ -224,8 +226,9 @@ export const downloadBackendReport = async (endpoint, filename) => {
       } else if (err.message) {
         errorMsg = err.message;
       }
-    } catch {}
+    } catch { /* Keep the fallback message when the response is not JSON. */ }
     console.error('[exportUtils] downloadBackendReport error:', err);
     alert(errorMsg);
+    return false;
   }
 };

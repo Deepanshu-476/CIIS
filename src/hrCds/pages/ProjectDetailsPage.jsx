@@ -8,6 +8,7 @@ import { FALLBACK_API_URL } from "../../config";
 import "../Css/ProjectDetailsPage.css";
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings, normalizeReminderSettings } from '../components/TaskReminderControl';
 import ProjectBulkImportModal from '../components/ProjectBulkImportModal';
+import { canViewManageProjects } from '../components/PageAccessGate';
 import { downloadBackendReport, exportToPdf } from '../../utils/exportUtils';
 import {
   FiUploadCloud, FiPlus, FiPaperclip, FiMessageSquare, FiCalendar, FiAlertTriangle, FiUser,
@@ -254,8 +255,19 @@ const ProjectDetailsPage = () => {
   const [taskFilter, setTaskFilter] = useState("all");
   const [taskAssigneeFilter, setTaskAssigneeFilter] = useState("all");
   const [taskSearchTerm, setTaskSearchTerm] = useState("");
-  const [milestoneTitle, setMilestoneTitle] = useState("");
-  const [milestoneSaving, setMilestoneSaving] = useState(false);
+  const [canOpenManageProjects, setCanOpenManageProjects] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      canViewManageProjects().then((allowed) => {
+        if (active) setCanOpenManageProjects(Boolean(allowed));
+      }).catch(() => { if (active) setCanOpenManageProjects(false); });
+    };
+    refresh();
+    window.addEventListener('ciis:page-permissions-refresh', refresh);
+    return () => { active = false; window.removeEventListener('ciis:page-permissions-refresh', refresh); };
+  }, []);
 
   // Modals & Drawers state
   const [file, setFile] = useState(null);
@@ -293,8 +305,14 @@ const ProjectDetailsPage = () => {
   const [projectSummary, setProjectSummary] = useState(null);
   const [teamSummary, setTeamSummary] = useState([]);
   const [taskView, setTaskView] = useState("list");
+  const taskViewRef = useRef("list");
+  const [boardVisibleCounts, setBoardVisibleCounts] = useState({});
+  useEffect(() => {
+    setBoardVisibleCounts({});
+  }, [projectId, taskFilter, taskAssigneeFilter, taskSearchTerm]);
   const [showDoneGroup, setShowDoneGroup] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [exportingTasks, setExportingTasks] = useState("");
   // One dialog for: ask-time, extend, delegate, manager-done, set-end-date, close-project
   const [actionDialog, setActionDialog] = useState(null);
   const [actionSaving, setActionSaving] = useState(false);
@@ -437,6 +455,7 @@ const ProjectDetailsPage = () => {
         page,
         limit,
       };
+      if ((filterOverrides.taskView || taskViewRef.current) === "board") params.all = 1;
       if (activeFilter && activeFilter !== "all") params.status = activeFilter;
       if (activeAssignee && activeAssignee !== "all") params.assignee = activeAssignee;
       if (activeSearch && activeSearch.trim()) params.search = activeSearch.trim();
@@ -966,14 +985,25 @@ const ProjectDetailsPage = () => {
     }
   };
 
-  const handleExportExcel = () => {
-    downloadBackendReport(
-      `/export-reports/project/${projectId}/tasks?format=xlsx`,
-      `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Tasks.xlsx`
-    );
+  const handleExportExcel = async () => {
+    if (exportingTasks) return;
+    setExportingTasks("Excel");
+    showSnackbar("Preparing Excel download...", "info");
+    try {
+      const started = await downloadBackendReport(
+        `/export-reports/project/${projectId}/tasks?format=xlsx`,
+        `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Tasks.xlsx`
+      );
+      showSnackbar(started ? "Excel download started. Check your browser downloads." : "Excel download failed. Please try again.", started ? "success" : "error");
+    } finally {
+      setExportingTasks("");
+    }
   };
 
   const handleExportPdf = async () => {
+    if (exportingTasks) return;
+    setExportingTasks("PDF");
+    showSnackbar("Preparing PDF download...", "info");
     try {
       const { data } = await axios.get(`/projects/${projectId}`, { params: { all: 1 }, cache: false });
       if (!Array.isArray(data?.tasks)) throw new Error("Project tasks could not be loaded.");
@@ -995,8 +1025,11 @@ const ProjectDetailsPage = () => {
         rows,
         filename: `Project_${(projectDetails?.projectName || "Tasks").replace(/\s+/g, "_")}_Report`,
       });
+      showSnackbar("PDF download started. Check your browser downloads.", "success");
     } catch (error) {
       showSnackbar(error.response?.data?.message || error.message || "Could not export project tasks.", "error");
+    } finally {
+      setExportingTasks("");
     }
   };
 
@@ -2368,17 +2401,20 @@ const ProjectDetailsPage = () => {
     { key: "completed", label: "Completed / Cancelled", match: (s) => s === "completed" || s === "cancelled" },
   ];
 
-  const renderBoardView = () => (
+  const renderBoardView = () => loading.tasks ? (
+    <p className="pdv-muted" role="status">Loading board tasks...</p>
+  ) : (
     <div className="pdv-board">
       {BOARD_COLUMNS.map((column) => {
         const items = displayedTasks.filter((task) => column.match(getEffectiveTaskStatus(task)));
+        const visibleCount = boardVisibleCounts[column.key] || 20;
         return (
           <div className={`pdv-board-col pdv-board-${column.key.replace(" ", "-")}`} key={column.key}>
             <div className="pdv-board-head">
               <span>{column.label}</span>
               <span className="pdv-count">{items.length}</span>
             </div>
-            {items.map((task) => (
+            {items.slice(0, visibleCount).map((task) => (
               <button type="button" className="pdv-board-card" key={task._id} onClick={() => setDetailTaskId(task._id)}>
                 <span className="pdv-board-title">{task.title}</span>
                 <span className="pdv-board-meta">
@@ -2388,6 +2424,11 @@ const ProjectDetailsPage = () => {
               </button>
             ))}
             {items.length === 0 && <p className="pdv-board-empty">Nothing here</p>}
+            {items.length > visibleCount && (
+              <button type="button" className="pdv-link-btn" onClick={() => setBoardVisibleCounts((previous) => ({ ...previous, [column.key]: visibleCount + 20 }))}>
+                Show more ({items.length - visibleCount} remaining)
+              </button>
+            )}
           </div>
         );
       })}
@@ -2531,16 +2572,16 @@ const ProjectDetailsPage = () => {
               aria-expanded={moreMenuOpen}
               onClick={() => setMoreMenuOpen((value) => !value)}
             >
-              More <FiChevronDown />
+              {exportingTasks ? `Preparing ${exportingTasks}...` : "More"} <FiChevronDown />
             </button>
             {moreMenuOpen && (
               <>
                 <div className="pdv-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
                 <div className="pdv-menu" role="menu">
-                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
+                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
                     <FiDownload /> Export tasks (Excel)
                   </button>
-                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
+                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
                     <FiFileText /> Export tasks (PDF)
                   </button>
                   <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setIsBulkImportOpen(true); }}>
@@ -2562,7 +2603,7 @@ const ProjectDetailsPage = () => {
               </>
             )}
           </div>
-          {canManageProject && (
+          {canManageProject && canOpenManageProjects && (
             <button type="button" className="pdv-btn pdv-btn-outline" onClick={() => navigate("/ciisUser/adminproject")}>
               Edit project
             </button>
@@ -2643,43 +2684,6 @@ const ProjectDetailsPage = () => {
         </div>
       </section>
 
-      <section className="pdv-panel" style={{ margin: '16px 0', padding: '20px' }} aria-label="Project milestones">
-        <h2>Milestones</h2>
-        <p>Track project phases manually. Milestone status is separate from task completion.</p>
-        {(projectDetails.milestones || []).length === 0 && <p>No milestones added yet.</p>}
-        <ul>
-          {(projectDetails.milestones || []).map((milestone) => (
-            <li key={milestone._id}>
-              <label>
-                <input type="checkbox" checked={Boolean(milestone.completed)} disabled={!canManageProject || milestoneSaving} onChange={async (event) => {
-                  setMilestoneSaving(true);
-                  try {
-                    const completed = event.target.checked;
-                    await axios.patch(`/projects/${projectId}/milestones/${milestone._id}`, { completed });
-                    setProjectDetails((previous) => ({ ...previous, milestones: previous.milestones.map((item) => item._id === milestone._id ? { ...item, completed } : item) }));
-                  } catch (error) { showSnackbar(error.response?.data?.message || 'Could not update milestone.', 'error'); }
-                  finally { setMilestoneSaving(false); }
-                }} /> {milestone.title} {milestone.completed ? '(Done)' : '(Open)'}
-              </label>
-            </li>
-          ))}
-        </ul>
-        {canManageProject && <form onSubmit={async (event) => {
-          event.preventDefault();
-          if (!milestoneTitle.trim()) return;
-          setMilestoneSaving(true);
-          try {
-            const { data } = await axios.post(`/projects/${projectId}/milestones`, { title: milestoneTitle.trim() });
-            setProjectDetails((previous) => ({ ...previous, milestones: [...(previous.milestones || []), data.milestone] }));
-            setMilestoneTitle('');
-          } catch (error) { showSnackbar(error.response?.data?.message || 'Could not add milestone.', 'error'); }
-          finally { setMilestoneSaving(false); }
-        }}>
-          <label>New milestone <input value={milestoneTitle} maxLength={120} onChange={(event) => setMilestoneTitle(event.target.value)} placeholder="e.g. Design complete" /></label>{' '}
-          <button className="pdv-btn pdv-btn-outline" type="submit" disabled={milestoneSaving || !milestoneTitle.trim()}>Add milestone</button>
-        </form>}
-      </section>
-
       <div className="pdv-body">
         {/* Tasks */}
         <section className="pdv-panel">
@@ -2692,7 +2696,15 @@ const ProjectDetailsPage = () => {
                   key={tab.key}
                   aria-selected={taskView === tab.key}
                   className={`pdv-view-tab ${taskView === tab.key ? "is-active" : ""}`}
-                  onClick={() => setTaskView(tab.key)}
+                  onClick={() => {
+                    if (tab.key === taskView) return;
+                    taskViewRef.current = tab.key;
+                    setTaskView(tab.key);
+                    if (["list", "board", "timeline"].includes(tab.key)) {
+                      setTaskPage(1);
+                      loadProjectDetails(projectId, 1, taskLimit, { taskView: tab.key });
+                    }
+                  }}
                 >
                   {tab.label}
                   {typeof tab.count === "number" && <span className="pdv-count">{tab.count}</span>}
@@ -2785,7 +2797,7 @@ const ProjectDetailsPage = () => {
                 </button>
               )}
               <span className="pdv-filters-spacer" />
-              {totalPagesCount > 1 && renderPager(true)}
+              {taskView !== "board" && totalPagesCount > 1 && renderPager(true)}
             </div>
           )}
 
@@ -2797,7 +2809,7 @@ const ProjectDetailsPage = () => {
                 {taskView === "list" && renderListView()}
                 {taskView === "board" && renderBoardView()}
                 {taskView === "timeline" && renderTimelineView()}
-                {isTaskView && displayedTasks.length > 0 && totalPagesCount > 1 && (
+                {isTaskView && taskView !== "board" && displayedTasks.length > 0 && totalPagesCount > 1 && (
                   <div className="pdv-pager-foot">{renderPager(false)}</div>
                 )}
               </>

@@ -479,8 +479,10 @@
   padding: 0 16px;
 }
 
-.ActiveClientsOverview-profileActionRow button:last-child {
-  width: 42px;
+.ActiveClientsOverview-profileActionRow button {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .ActiveClientsOverview-profileActions .ActiveClientsOverview-uploadPrimary {
@@ -1342,7 +1344,7 @@
 
   .ActiveClientsOverview-profileActionRow {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 42px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ActiveClientsOverview-profileActionRow button:last-child {

@@ -305,6 +305,21 @@ export const AdminProject = () => {
   const [errors, setErrors] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingProjects, setExportingProjects] = useState(false);
+
+  const handleProjectsExport = async (format) => {
+    if (exportingProjects) return;
+    setExportMenuOpen(false);
+    setExportingProjects(true);
+    try {
+      await downloadBackendReport(
+        `/export-reports/projects-master?format=${format}`,
+        `Projects_Master_Report_${new Date().toISOString().slice(0, 10)}.${format}`
+      );
+    } finally {
+      setExportingProjects(false);
+    }
+  };
   const [openPdfDialog, setOpenPdfDialog] = useState(false);
   const [selectedPdfUrl, setSelectedPdfUrl] = useState("");
   const [selectedPdfName, setSelectedPdfName] = useState("");
@@ -881,7 +896,7 @@ export const AdminProject = () => {
       setTimeout(() => {
         try {
           URL.revokeObjectURL(blobUrl);
-        } catch (_) {}
+        } catch { /* The download URL may already have been released. */ }
       }, 1000);
     } catch (error) {
       console.error("Error downloading file:", error);
@@ -1375,10 +1390,10 @@ export const AdminProject = () => {
                     fontWeight: 600,
                   }}
                   onClick={() => setExportMenuOpen((prev) => !prev)}
-                  disabled={loading}
+                  disabled={loading || exportingProjects}
                   title="Export all projects overview report"
                 >
-                  <FiDownload size={16} /> Export Projects
+                  <FiDownload size={16} /> {exportingProjects ? "Exporting..." : "Export Projects"}
                 </button>
                 {exportMenuOpen && (
                   <div
@@ -1412,13 +1427,7 @@ export const AdminProject = () => {
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        downloadBackendReport(
-                          "/export-reports/projects-master?format=xlsx",
-                          `Projects_Master_Report_${new Date().toISOString().slice(0, 10)}.xlsx`
-                        );
-                      }}
+                      onClick={() => handleProjectsExport("xlsx")}
                     >
                       <FiFileText size={15} color="#16a34a" /> Export as Excel (XLSX)
                     </button>
@@ -1439,13 +1448,7 @@ export const AdminProject = () => {
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        downloadBackendReport(
-                          "/export-reports/projects-master?format=csv",
-                          `Projects_Master_Report_${new Date().toISOString().slice(0, 10)}.csv`
-                        );
-                      }}
+                      onClick={() => handleProjectsExport("csv")}
                     >
                       <FiFileText size={15} color="#2563eb" /> Export as CSV
                     </button>
@@ -1466,13 +1469,7 @@ export const AdminProject = () => {
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        downloadBackendReport(
-                          "/export-reports/projects-master?format=pdf",
-                          `Projects_Master_Report_${new Date().toISOString().slice(0, 10)}.pdf`
-                        );
-                      }}
+                      onClick={() => handleProjectsExport("pdf")}
                     >
                       <FiFileText size={15} color="#dc2626" /> Export as PDF
                     </button>

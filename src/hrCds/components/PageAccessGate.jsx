@@ -532,6 +532,19 @@ const decidePageAccess = (pagePath, catalog, { user, userId, telecallerPage, isS
     (!isCrmPage(pagePath) && isCompanyPageOwner(user)))) : null;
 };
 
+// Use the same route decision for links to Manage Projects as for the route itself.
+export const canViewManageProjects = async () => {
+  const pagePath = '/ciisUser/adminproject';
+  const path = getManagedPermissionPath(pagePath);
+  const context = getAccessContext(path);
+  const catalog = await loadPagePermissionCatalog().catch(() => null);
+  const decision = decidePageAccess(pagePath, catalog, context);
+  if (decision) return decision.allowed;
+  if (!hasCompanyPlanAccess(pagePath)) return false;
+  const page = await loadPagePermission(pagePath);
+  return page?.entitled !== false && (hasPageAccess(page, context.userId, 'view') || isCompanyPageOwner(context.user));
+};
+
 const PageAccessGate = ({ children }) => {
   const location = useLocation();
   const [checked, setChecked] = useState(null);

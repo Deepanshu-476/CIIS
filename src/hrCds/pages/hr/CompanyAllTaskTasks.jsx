@@ -618,8 +618,11 @@ const getCleanCheckpoints = (checkpoints) => {
     .filter((c) => c.title.length > 0);
 };
 
+const employeeTaskScope = "task-management";
+
 const buildCompanyTaskCacheKey = ({ userId, page, limit, startDate, endDate, search, status, priority, project, client, taskType }) => {
   const query = new URLSearchParams({
+    scope: employeeTaskScope,
     page: String(page || 1),
     limit: String(limit || 10),
     startDate: startDate || "",
@@ -1043,6 +1046,7 @@ const CompanyAllTaskTasks = () => {
 
     try {
       const params = {
+        scope: employeeTaskScope,
         page,
         limit,
         period: (startDate === todayStr && endDate === todayStr) ? "today" : (startDate || endDate ? "custom" : "all"),
@@ -1209,6 +1213,7 @@ const CompanyAllTaskTasks = () => {
       }
 
       const params = {
+        scope: employeeTaskScope,
         all: "true",
         export: "true",
         limit: 2500,
@@ -2117,6 +2122,7 @@ const CompanyAllTaskTasks = () => {
     try {
       const response = await axios.get(`/task/user/${effectiveUserId}/all-tasks`, {
         params: {
+          scope: employeeTaskScope,
           page: 1,
           limit: 1000,
           startDate: startDate || undefined,

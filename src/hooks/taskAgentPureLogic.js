@@ -2149,6 +2149,84 @@ export const removeTaskFromBulk = (tasks = [], text = '') => {
     };
 };
 
+export const VAD_POST_SPEECH_SILENCE_MS = 1500;
+export const VAD_ACTIVE_VOICE_DEBOUNCE_FRAMES = 3;
+
+/**
+ * Evaluates a single analyser frame after speech onset using consecutive-frame debounce
+ * so single ambient noise/fan spikes never reset the post-speech silence timer.
+ */
+export const evaluateVadSilenceFrame = ({
+    now,
+    curSmoothed,
+    voicePeak = 0,
+    floor = 4,
+    peakRms = 20,
+    firstSpeechTime = null,
+    silenceStartTime = null,
+    activeVoiceFrames = 0,
+    silenceTimeoutMs = VAD_POST_SPEECH_SILENCE_MS,
+    requiredActiveFrames = VAD_ACTIVE_VOICE_DEBOUNCE_FRAMES,
+}) => {
+    const silenceThreshold = Math.max(floor + 2.5, 5.5);
+    const relativeDropThresh = Math.max(silenceThreshold, Math.min(peakRms * 0.3, silenceThreshold + 8));
+    const isStrongPeak = voicePeak >= Math.max(12, floor + 5);
+    const isFrameVoiceActive = (curSmoothed > silenceThreshold && curSmoothed > relativeDropThresh) ||
+        (curSmoothed > silenceThreshold && isStrongPeak);
+
+    if (isFrameVoiceActive) {
+        const nextActiveFrames = activeVoiceFrames + 1;
+        const shouldResetSilence = !silenceStartTime || nextActiveFrames >= requiredActiveFrames;
+        return {
+            isFrameVoiceActive: true,
+            silenceThreshold,
+            activeVoiceFrames: nextActiveFrames,
+            silenceStartTime: shouldResetSilence ? null : silenceStartTime,
+            silenceMs: shouldResetSilence || !silenceStartTime ? 0 : now - silenceStartTime,
+            shouldStopForSilence: false,
+            isFalseOnsetReset: false,
+        };
+    }
+
+    const nextSilenceStart = silenceStartTime || now;
+    const silenceMs = now - nextSilenceStart;
+    const speechDurationMs = firstSpeechTime ? (now - firstSpeechTime) : 0;
+
+    if (silenceMs >= silenceTimeoutMs && speechDurationMs >= 100) {
+        return {
+            isFrameVoiceActive: false,
+            silenceThreshold,
+            activeVoiceFrames: 0,
+            silenceStartTime: nextSilenceStart,
+            silenceMs,
+            shouldStopForSilence: true,
+            isFalseOnsetReset: false,
+        };
+    }
+
+    if (silenceMs >= silenceTimeoutMs && speechDurationMs < 100) {
+        return {
+            isFrameVoiceActive: false,
+            silenceThreshold,
+            activeVoiceFrames: 0,
+            silenceStartTime: null,
+            silenceMs: 0,
+            shouldStopForSilence: false,
+            isFalseOnsetReset: true,
+        };
+    }
+
+    return {
+        isFrameVoiceActive: false,
+        silenceThreshold,
+        activeVoiceFrames: 0,
+        silenceStartTime: nextSilenceStart,
+        silenceMs,
+        shouldStopForSilence: false,
+        isFalseOnsetReset: false,
+    };
+};
+
 
 
 

@@ -182,6 +182,8 @@ export default function useTaskAgentSession({
     }, [propUser]);
 
     const [messages, setMessages] = useState([]);
+    const messagesRef = useRef([]);
+    messagesRef.current = messages;
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -301,7 +303,11 @@ export default function useTaskAgentSession({
     const pushMsg = useCallback((role, text, extra = {}) => {
         idRef.current += 1;
         const newId = idRef.current;
-        setMessages((m) => [...m, { id: newId, role, text, ...extra }]);
+        setMessages((m) => {
+            const next = [...m, { id: newId, role, text, ...extra }];
+            messagesRef.current = next;
+            return next;
+        });
         return newId;
     }, []);
 
@@ -1361,8 +1367,8 @@ export default function useTaskAgentSession({
                     ...(draft || {}),
                     ...(activeEntityContextRef.current?.lastActiveType ? activeEntityContextRef.current : {})
                 };
-                const history = (messages || []).slice(-10).map(m => ({
-                    role: m.role || m.sender || 'user',
+                const history = (messagesRef.current || messages || []).slice(-10).map(m => ({
+                    role: m.role === 'assistant' || m.sender === 'assistant' ? 'assistant' : 'user',
                     content: m.text || m.content || ''
                 }));
 

@@ -57,6 +57,7 @@ import {
     isMaleVoice,
     MALE_VOICE_EXCLUSIONS,
     PREFERRED_FEMALE_VOICE_NAMES,
+    evaluateVadSilenceFrame,
 } from './taskAgentPureLogic.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -3308,6 +3309,66 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
         });
         assert.equal(restrictedChips.length, 1);
         assert.equal(restrictedChips[0].action.intent, 'self_task');
+    });
+
+    test('66. VAD silence cutoff stops at 1500ms without being reset by single-frame ambient spikes', () => {
+        // User finished speaking at t=1000 (firstSpeechTime=200 -> 800ms speech)
+        const s1 = evaluateVadSilenceFrame({
+            now: 1000,
+            curSmoothed: 4,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: null,
+            activeVoiceFrames: 0,
+        });
+        assert.equal(s1.silenceStartTime, 1000);
+        assert.equal(s1.shouldStopForSilence, false);
+
+        // Single brief ambient noise spike at t=1600 must NOT wipe out silenceStartTime
+        const spike1 = evaluateVadSilenceFrame({
+            now: 1600,
+            curSmoothed: 18,
+            voicePeak: 22,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: s1.silenceStartTime,
+            activeVoiceFrames: s1.activeVoiceFrames,
+        });
+        assert.equal(spike1.silenceStartTime, 1000);
+        assert.equal(spike1.activeVoiceFrames, 1);
+
+        // Quiet again up to t=2550 (1550ms elapsed) -> triggers clean auto-stop
+        const sEnd = evaluateVadSilenceFrame({
+            now: 2550,
+            curSmoothed: 5,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: spike1.silenceStartTime,
+            activeVoiceFrames: spike1.activeVoiceFrames,
+        });
+        assert.equal(sEnd.shouldStopForSilence, true);
+
+        // Real sustained speech (3+ active frames) DOES reset silenceStartTime cleanly
+        let active = 0;
+        let silStart = 1000;
+        for (let i = 0; i < 3; i += 1) {
+            const res = evaluateVadSilenceFrame({
+                now: 1200 + i * 20,
+                curSmoothed: 22,
+                voicePeak: 30,
+                floor: 4,
+                peakRms: 35,
+                firstSpeechTime: 200,
+                silenceStartTime: silStart,
+                activeVoiceFrames: active,
+            });
+            silStart = res.silenceStartTime;
+            active = res.activeVoiceFrames;
+        }
+        assert.equal(silStart, null);
     });
 
 });

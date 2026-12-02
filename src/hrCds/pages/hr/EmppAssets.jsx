@@ -314,7 +314,7 @@ const EmpAssets = () => {
       }
       
       void 0;
-      const { data } = await axios.get(url);
+      const { data } = await axios.get(url, { cache: false });
       
       void 0;
       
@@ -452,11 +452,11 @@ const EmpAssets = () => {
     try {
       
       let url = `/asset-requests/all`;
-      const params = [];
+      const params = ['limit=500'];
       
       
       if (currentUserCompanyCode) {
-        params.push(`companyCode=${currentUserCompanyCode}`);
+        params.push(`companyCode=${encodeURIComponent(currentUserCompanyCode)}`);
       }
       if (branchFilter) params.push(`requesterBranchId=${encodeURIComponent(branchFilter)}`);
       params.push('limit=100');
@@ -621,6 +621,7 @@ const EmpAssets = () => {
         }
       }
       setNotification({ message: 'Request deleted successfully', severity: 'success' });
+      window.dispatchEvent(new Event('ciis-sidebar-badges-refresh'));
       fetchRequests();
     } catch (err) {
       setNotification({ 
@@ -792,6 +793,7 @@ const EmpAssets = () => {
       const payload = buildStatusPayload(request, newStatus);
       await patchStatusWithFallbacks(reqId, payload);
       setNotification({ message: 'Status updated successfully', severity: 'success' });
+      window.dispatchEvent(new Event('ciis-sidebar-badges-refresh'));
       await fetchRequests();
     } catch (err) {
       const message =
@@ -1251,6 +1253,7 @@ const EmpAssets = () => {
                 }}
               >
                 <option value="">All Status</option>
+                <option value="pending">Pending</option>
                 <option value="approved">Assigned</option>
                 <option value="return_requested">Return Requested</option>
                 <option value="pending_verification">Pending Verification</option>
@@ -1331,6 +1334,7 @@ const EmpAssets = () => {
       <div className="EmpAssets-stats-grid">
         {[
           { label: 'Total Requests', count: stats.total, color: 'primary', type: 'all', icon: <FiPackage />, alwaysShow: true, hint: 'All time requests' },
+          { label: 'Pending', count: stats.pending, color: 'warning', type: 'pending', icon: <FiClock />, hint: 'Awaiting review' },
           { label: 'Assigned', count: stats.approved, color: 'success', type: 'approved', icon: <FiCheckCircle />, hint: 'Currently assigned' },
           { label: 'Return Requested', count: stats.returnRequested, color: 'warning', type: 'return_requested', icon: <FiAlertCircle />, hint: 'Awaiting employee action' },
           { label: 'Pending Verification', count: stats.pendingVerification, color: 'primary', type: 'pending_verification', icon: <FiClock />, hint: 'Waiting for deposit' },

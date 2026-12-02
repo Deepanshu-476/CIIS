@@ -616,6 +616,10 @@ const emptyExternalStats = () => ({
   inProgress: { count: 0, percentage: 0 },
   completed: { count: 0, percentage: 0 },
   onHold: { count: 0, percentage: 0 },
+  approved: { count: 0, percentage: 0 },
+  rejected: { count: 0, percentage: 0 },
+  reopen: { count: 0, percentage: 0 },
+  cancelled: { count: 0, percentage: 0 },
   overdue: { count: 0, percentage: 0 }
 });
 
@@ -2286,18 +2290,19 @@ const UserCreateTask = () => {
   // never depend on whichever list happened to render the card.
   const openTaskDetails = useCallback(async (task) => {
     const taskId = task?._id || task?.id;
+    const apiTaskId = task?._sourceTaskId || taskId;
     if (!taskId) return;
 
     setSelectedTaskDetails({ ...task, detailsLoading: true });
     const source = getTaskSource(task);
     const projectId = task.projectId || task.project?._id || task.project;
     const routes = source === 'project' && projectId
-      ? { remarks: `/tasks/project/${projectId}/tasks/${taskId}/remarks`, activity: `/tasks/project/${projectId}/tasks/${taskId}/activity` }
+      ? { remarks: `/tasks/project/${projectId}/tasks/${apiTaskId}/remarks`, activity: `/tasks/project/${projectId}/tasks/${apiTaskId}/activity` }
       : source === 'client'
-        ? { remarks: `/tasks/client-tasks/${taskId}/client-remarks`, activity: `/tasks/client-tasks/${taskId}/client-activity-logs` }
+        ? { remarks: `/tasks/client-tasks/${apiTaskId}/client-remarks`, activity: `/tasks/client-tasks/${apiTaskId}/client-activity-logs` }
         : source === 'self'
-          ? { remarks: `/tasks/self/${taskId}/remarks`, activity: `/tasks/self/${taskId}/activity-logs` }
-          : { remarks: `/tasks/assigned/${taskId}/remarks`, activity: `/tasks/assigned/${taskId}/activity-logs` };
+          ? { remarks: `/tasks/self/${apiTaskId}/remarks`, activity: `/tasks/self/${apiTaskId}/activity-logs` }
+          : { remarks: `/tasks/assigned/${apiTaskId}/remarks`, activity: `/tasks/assigned/${apiTaskId}/activity-logs` };
 
     const [remarksResult, activityResult] = await Promise.allSettled([
       axios.get(routes.remarks),
@@ -2579,6 +2584,10 @@ const UserCreateTask = () => {
       'in-progress': 0,
       completed: 0,
       onhold: 0,
+      approved: 0,
+      rejected: 0,
+      reopen: 0,
+      cancelled: 0,
       overdue: 0
     };
 
@@ -2604,12 +2613,16 @@ const UserCreateTask = () => {
 
         if (status === 'completed') {
           counts.completed++;
+        } else if (['approved', 'rejected', 'cancelled'].includes(status)) {
+          counts[status]++;
         } else if (status === 'onhold') {
           counts.onhold++;
         } else if (status === 'overdue' || taskIsOverdue) {
           counts.overdue++;
         } else if (status === 'in-progress') {
           counts['in-progress']++;
+        } else if (status === 'reopen') {
+          counts.reopen++;
         } else {
           counts.pending++;
         }
@@ -2639,6 +2652,10 @@ const UserCreateTask = () => {
       inProgress: { count: counts['in-progress'], percentage: calculatePercentage(counts['in-progress']) },
       completed: { count: counts.completed, percentage: calculatePercentage(counts.completed) },
       onHold: { count: counts.onhold, percentage: calculatePercentage(counts.onhold) },
+      approved: { count: counts.approved, percentage: calculatePercentage(counts.approved) },
+      rejected: { count: counts.rejected, percentage: calculatePercentage(counts.rejected) },
+      reopen: { count: counts.reopen, percentage: calculatePercentage(counts.reopen) },
+      cancelled: { count: counts.cancelled, percentage: calculatePercentage(counts.cancelled) },
       overdue: { count: counts.overdue, percentage: calculatePercentage(counts.overdue) }
     };
   }, [getStatusForTask, getDueDateForTask, isOverdue]);
@@ -2842,7 +2859,6 @@ const UserCreateTask = () => {
       setProjectTasksGrouped(nextProjectTasksGrouped);
     }
 
-    setAllTaskStats(calculateUnifiedStatsFromTasks(nextAllTasksGrouped));
     calculateStatsFromTasks(nextMyTasksGrouped);
     calculateAssignedStatsFromTasks(nextAssignedTasksGrouped);
     calculateClientStatsFromTasks(nextClientTasksGrouped);
@@ -5100,7 +5116,6 @@ const UserCreateTask = () => {
 
       setAllTasksGrouped(prev => {
         const next = insertCreatedTask(prev);
-        setAllTaskStats(calculateUnifiedStatsFromTasks(next));
         return next;
       });
       setAllTasksStatsGrouped(prev => insertCreatedTask(prev));
@@ -5609,7 +5624,6 @@ const UserCreateTask = () => {
         });
         setAllTasksGrouped(prev => {
           const next = insertCreatedTask(prev);
-          setAllTaskStats(calculateUnifiedStatsFromTasks(next));
           return next;
         });
         setAllTasksStatsGrouped(prev => insertCreatedTask(prev));
@@ -5650,7 +5664,7 @@ const UserCreateTask = () => {
   };
 
   const handleStopRecurringTask = async (task) => {
-    const taskId = task?._id || task?.id;
+    const taskId = task?._sourceTaskId || task?.recurrenceSourceId || task?._id || task?.id;
     if (!taskId) {
       showSnackbar('Task details are missing. Please refresh and try again.', 'error');
       return;
@@ -5995,7 +6009,13 @@ const UserCreateTask = () => {
     { label: 'In Progress', value: activeStats.inProgress?.count || 0, color: '#3478e5' },
     { label: 'Pending', value: activeStats.pending?.count || 0, color: '#f3a51f' },
     { label: 'Overdue', value: activeStats.overdue?.count || 0, color: '#e34850' },
-    { label: 'On Hold', value: activeStats.onHold?.count || 0, color: '#7553cf' }
+    { label: 'On Hold', value: activeStats.onHold?.count || 0, color: '#7553cf' },
+    ...[
+      { label: 'Approved', value: activeStats.approved?.count || 0, color: '#0d9488' },
+      { label: 'Rejected', value: activeStats.rejected?.count || 0, color: '#be123c' },
+      { label: 'Reopened', value: activeStats.reopen?.count || 0, color: '#0284c7' },
+      { label: 'Cancelled', value: activeStats.cancelled?.count || 0, color: '#64748b' }
+    ].filter(item => item.value > 0)
   ];
   const overviewAccounted = overviewItems.reduce((total, item) => total + item.value, 0);
   const overviewOther = Math.max(0, (activeStats.total || 0) - overviewAccounted);
@@ -6013,7 +6033,14 @@ const UserCreateTask = () => {
     { label: 'Pending', value: activeStats.pending?.count || 0, icon: FiClock, tone: 'pending' },
     { label: 'In Progress', value: activeStats.inProgress?.count || 0, icon: FiTrendingUp, tone: 'progress' },
     { label: 'Completed', value: activeStats.completed?.count || 0, icon: FiCheckCircle, tone: 'completed' },
-    { label: 'Overdue', value: activeStats.overdue?.count || 0, icon: FiXCircle, tone: 'overdue' }
+    { label: 'Overdue', value: activeStats.overdue?.count || 0, icon: FiXCircle, tone: 'overdue' },
+    { label: 'On Hold', value: activeStats.onHold?.count || 0, icon: FiPause, tone: 'progress' },
+    ...[
+      { label: 'Approved', value: activeStats.approved?.count || 0, icon: FiCheckCircle, tone: 'completed' },
+      { label: 'Rejected', value: activeStats.rejected?.count || 0, icon: FiXCircle, tone: 'overdue' },
+      { label: 'Reopened', value: activeStats.reopen?.count || 0, icon: FiClock, tone: 'progress' },
+      { label: 'Cancelled', value: activeStats.cancelled?.count || 0, icon: FiXCircle, tone: 'pending' }
+    ].filter(card => card.value > 0)
   ];
 
   
@@ -6299,7 +6326,17 @@ const UserCreateTask = () => {
                 { title: 'Low Priority', value: `${lowPriorityCompleted}/${lowPriorityTotal}`, percentage: lowPriorityPercentage, icon: FiArrowDownCircle, color: 'info', description: `${lowPriorityPercentage}% of low`, status: 'low-priority', clickable: true },
                 { title: 'In Progress', value: inProgress.count, percentage: inProgress.percentage, icon: FiTrendingUp, color: 'info', description: `${inProgress.percentage}% of total`, status: 'in-progress', clickable: true },
                 { title: 'Pending', value: pending.count, percentage: pending.percentage, icon: FiClock, color: 'warning', description: `${pending.percentage}% of total`, status: 'pending', clickable: true },
-                { title: 'On Hold', value: onHold.count, percentage: onHold.percentage, icon: FiPause, color: 'secondary', description: `${onHold.percentage}% of total`, status: 'onhold', clickable: true }
+                { title: 'On Hold', value: onHold.count, percentage: onHold.percentage, icon: FiPause, color: 'secondary', description: `${onHold.percentage}% of total`, status: 'onhold', clickable: true },
+                ...[
+                  { key: 'overdue', title: 'Overdue', icon: FiAlertTriangle, color: 'error' },
+                  { key: 'approved', title: 'Approved', icon: FiCheckCircle, color: 'success' },
+                  { key: 'rejected', title: 'Rejected', icon: FiXCircle, color: 'error' },
+                  { key: 'reopen', title: 'Reopened', icon: FiClock, color: 'info' },
+                  { key: 'cancelled', title: 'Cancelled', icon: FiXCircle, color: 'secondary' }
+                ].map(({ key, title, icon, color }) => {
+                  const stat = getStat(key);
+                  return { title, value: stat.count, percentage: stat.percentage, icon, color, description: `${stat.percentage}% of total`, status: key, clickable: true };
+                }).filter(stat => stat.value > 0)
               ];
 
               return statsData.map((stat, index) => {
@@ -7403,6 +7440,16 @@ const UserCreateTask = () => {
                                     <div className="user-create-task-mobile-card-title" title={task.title || task.name || 'Untitled'}>
                                       {task.title || task.name || 'Untitled'}
                                     </div>
+                                    {Boolean(task.isRecurring || (task.repeatPattern && task.repeatPattern !== 'none')) && (
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
+                                        {task.isRecurringPreview && (
+                                          <span style={{ background: '#ede9fe', color: '#5b21b6', padding: '2px 7px', borderRadius: '999px', fontSize: '10px', fontWeight: 700 }}>
+                                            Scheduled Repeat
+                                          </span>
+                                        )}
+                                        <span>Repeat until {formatDateInputValue(task.recurrenceEndDate) || 'not set'}</span>
+                                      </div>
+                                    )}
                                     <div className="user-create-task-mobile-card-description">
                                       {task.description || ''}
                                     </div>
@@ -7542,8 +7589,8 @@ const UserCreateTask = () => {
                                   <div style={{ minWidth: '120px', flex: '1 1 130px', maxWidth: '100%' }}>
                                     <select
                                       value={displayedSelectValue}
-                                      disabled={taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
-                                      title={taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status'}
+                                      disabled={Boolean(task.isRecurringPreview) || taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
+                                      title={task.isRecurringPreview ? 'Scheduled repeat task — updates once created on this date' : (taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status')}
                                       onChange={(e) => {
                                         const selectedStatus = e.target.value;
                                         handleTaskStatusSelection(task, selectedStatus, taskSource);
@@ -7674,8 +7721,13 @@ const UserCreateTask = () => {
                                   </div>
                                 )}
                                 {Boolean(task.isRecurring || (task.repeatPattern && task.repeatPattern !== 'none')) && (
-                                  <div className="task-checkpoint-progress" style={{ color: '#15803d' }}>
-                                    Repeat until {formatDateInputValue(task.recurrenceEndDate) || 'not set'}
+                                  <div className="task-checkpoint-progress" style={{ color: '#15803d', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                                    {task.isRecurringPreview && (
+                                      <span style={{ background: '#ede9fe', color: '#5b21b6', padding: '2px 7px', borderRadius: '999px', fontSize: '10px', fontWeight: 700 }}>
+                                        Scheduled Repeat
+                                      </span>
+                                    )}
+                                    <span>Repeat until {formatDateInputValue(task.recurrenceEndDate) || 'not set'}</span>
                                     {(taskSource === 'self' || task.taskFor === 'self' || String(task.createdBy?._id || task.createdBy) === String(userId)) && (
                                       <button
                                         type="button"
@@ -7685,7 +7737,7 @@ const UserCreateTask = () => {
                                           event.stopPropagation();
                                           handleStopRecurringTask(task);
                                         }}
-                                        style={{ marginLeft: '8px', color: '#b91c1c' }}
+                                        style={{ marginLeft: '4px', color: '#b91c1c' }}
                                       >
                                         <FiSlash size={12} />
                                       </button>
@@ -7870,7 +7922,7 @@ const UserCreateTask = () => {
                                   </button>
                                   <button 
                                     className="user-create-task-action-button"
-                                    onClick={() => fetchTaskRemarks(taskSource === 'project' ? task : task._id, taskSource)}
+                                    onClick={() => fetchTaskRemarks(taskSource === 'project' ? task : (task._sourceTaskId || task._id), taskSource)}
                                     title="View Remarks"
                                   >
                                     <FiMessageSquare size={isMobile ? 14 : 16} />
@@ -7878,7 +7930,7 @@ const UserCreateTask = () => {
 
                                   <button 
                                     className="user-create-task-action-button"
-                                    onClick={() => fetchActivityLogs(taskSource === 'project' ? task : task._id, taskSource)}
+                                    onClick={() => fetchActivityLogs(taskSource === 'project' ? task : (task._sourceTaskId || task._id), taskSource)}
                                     title="Activity Logs"
                                   >
                                     <FiActivity size={isMobile ? 14 : 16} />
@@ -7903,8 +7955,8 @@ const UserCreateTask = () => {
                               <td style={{ padding: isMobile ? '8px' : '10px 12px', width: '165px', minWidth: '165px' }}>
                                 <select
                                   value={displayedSelectValue}
-                                  disabled={taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
-                                  title={taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status'}
+                                  disabled={Boolean(task.isRecurringPreview) || taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
+                                  title={task.isRecurringPreview ? 'Scheduled repeat task — updates once created on this date' : (taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status')}
                                   onChange={(e) => {
                                     const selectedStatus = e.target.value;
                                     handleTaskStatusSelection(task, selectedStatus, taskSource);

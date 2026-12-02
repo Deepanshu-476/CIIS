@@ -774,7 +774,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         if (localVideoRef.current && localStreamRef.current) {
             localVideoRef.current.srcObject = localStreamRef.current;
         }
-    }, [call?.status, call?.type, isMinimized]);
+    }, [call?.status, call?.type, isMinimized, localStream, remoteParticipants, isScreenSharing]);
 
     const upsertRemoteParticipant = (userId, patch) => {
         setRemoteParticipants(prev => {
@@ -1510,7 +1510,29 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         publishMuteState();
     };
 
-    const toggleCamera = () => {
+    const toggleCamera = async () => {
+        if (!cameraVideoTrackRef.current && localStreamRef.current) {
+            try {
+                const callId = activeCallRef.current?.callId;
+                const cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                const track = cameraStream.getVideoTracks()[0];
+                if (!track || activeCallRef.current?.callId !== callId || !localStreamRef.current) {
+                    cameraStream.getTracks().forEach(item => item.stop());
+                    return;
+                }
+                cameraVideoTrackRef.current = track;
+                localStreamRef.current.addTrack(track);
+                for (const connection of peerConnectionsRef.current.values()) {
+                    connection.addTrack(track, localStreamRef.current);
+                }
+                setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+                setIsCameraOff(false);
+                await renegotiatePeers();
+            } catch (mediaError) {
+                setError(describeMediaError(mediaError, "video"));
+            }
+            return;
+        }
         const nextCameraOff = !isCameraOff;
         localStreamRef.current?.getVideoTracks().forEach(track => {
             track.enabled = !nextCameraOff;
@@ -2310,7 +2332,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         : "Connected";
     const displayStatus = connectionStatus || statusLabel;
     const callDuration = call.status === "active" ? formatCallDuration(elapsedSeconds) : "00:00";
-    const showsVideoStage = isVideoCall || isScreenSharing;
+    const showsVideoStage = isVideoCall || isScreenSharing || Boolean(localStream?.getVideoTracks().length) || remoteParticipants.some(participant => participant.stream?.getVideoTracks().length);
     // Someone else's shared screen becomes the stage; the cameras shrink into a strip below it.
     const presenter = showsVideoStage ? findPresenter(remoteParticipants, screenShareUserId) : null;
     const localUserInfo = getCurrentUserPublicInfo(currentUser);
@@ -2587,9 +2609,9 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                         <button type="button" className={isMuted ? "call-btn active" : "call-btn"} onClick={toggleMute} title={isMuted ? "Unmute" : "Mute"}>
                             {isMuted ? <MicOff size={21} /> : <Mic size={21} />}
                         </button>
-                        {isVideoCall && (
-                            <button type="button" className={isCameraOff ? "call-btn active" : "call-btn"} onClick={toggleCamera} title={isCameraOff ? "Camera on" : "Camera off"}>
-                                {isCameraOff ? <VideoOff size={21} /> : <Video size={21} />}
+                        {(isVideoCall || call.status === "active") && (
+                            <button type="button" className={isCameraOff ? "call-btn active" : "call-btn"} onClick={toggleCamera} title={isCameraOff || !localStream?.getVideoTracks().length ? "Camera on" : "Camera off"}>
+                                {isCameraOff || !localStream?.getVideoTracks().length ? <VideoOff size={21} /> : <Video size={21} />}
                             </button>
                         )}
                         {isVideoCall && (

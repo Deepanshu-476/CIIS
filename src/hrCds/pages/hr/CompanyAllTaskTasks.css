@@ -3412,6 +3412,28 @@
   opacity: 1;
 }
 
+.perf-loading-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4f46e5;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.perf-loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #dbeafe;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  animation: perfLoadingSpin 0.7s linear infinite;
+}
+
+@keyframes perfLoadingSpin {
+  to { transform: rotate(360deg); }
+}
+
 @keyframes perfSmoothShimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }

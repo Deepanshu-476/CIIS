@@ -123,12 +123,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 10px 11px;
   border-radius: 13px;
   background: linear-gradient(145deg, #fcfbff, #f4f1ff);
   border: 1px solid #e7e2fb;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .dash-break-card.is-on-break .dash-break-hero {
@@ -141,13 +141,14 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .dash-break-eyebrow {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: #6b7280;
 }
 
@@ -156,7 +157,7 @@
 }
 
 .dash-break-timer {
-  font-size: 22px;
+  font-size: clamp(18px, 1.4vw, 22px);
   font-weight: 800;
   line-height: 1.1;
   color: #111827;
@@ -165,10 +166,13 @@
 }
 
 .dash-break-sub {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   color: #64748b;
   line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dash-break-card.is-on-break .dash-break-sub {
@@ -180,13 +184,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 8px 14px;
+  gap: 5px;
+  min-height: 33px;
+  padding: 7px 11px;
   border: 0;
   border-radius: 10px;
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -315,7 +319,7 @@
 }
 
 .dash-break-stat {
-  padding: 6px 8px;
+  padding: 6px 6px;
   border-radius: 10px;
   background: #f8fafc;
   border: 1px solid #eef2f6;
@@ -326,10 +330,10 @@
 }
 
 .dash-break-stat span {
-  font-size: 9px;
+  font-size: 7.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0;
   color: #8b96aa;
   white-space: nowrap;
   overflow: hidden;
@@ -391,6 +395,88 @@
   line-height: 1.4;
 }
 
+.dash-break-emptyHero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #fcfbff, #f5f3ff);
+  border: 1px dashed #d8cef8;
+}
+
+.dash-break-emptyIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid #e7e2fb;
+  color: #6547e8;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 3px 10px rgba(101, 71, 232, 0.1);
+}
+
+.dash-break-emptyCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-break-emptyCopy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #172033;
+}
+
+.dash-break-emptyCopy p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.dash-break-emptyActions {
+  margin-top: 2px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.dash-break-emptyBtn {
+  min-height: 33px;
+  padding: 7px 14px;
+  font-size: 11px;
+}
+
+.dash-break-emptyRefresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid #ddd6fe;
+  background: #ffffff;
+  color: #6547e8;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.dash-break-emptyRefresh:hover:not(:disabled) {
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+}
+
+.dash-break-emptyRefresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 @media (max-width: 1200px) {
   .dash-break-card {
     border-radius: 18px;
@@ -406,6 +492,7 @@
   }
 
   .dash-break-hero {
+    flex-wrap: wrap;
     padding: 11px;
   }
 

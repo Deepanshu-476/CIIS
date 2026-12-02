@@ -2563,52 +2563,6 @@ const ProjectDetailsPage = () => {
             <p className="pdv-desc">{projectDetails.description}</p>
           )}
         </div>
-        <div className="pdv-header-actions">
-          <div className="pdv-menu-wrap">
-            <button
-              type="button"
-              className="pdv-btn pdv-btn-outline"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              onClick={() => setMoreMenuOpen((value) => !value)}
-            >
-              {exportingTasks ? `Preparing ${exportingTasks}...` : "More"} <FiChevronDown />
-            </button>
-            {moreMenuOpen && (
-              <>
-                <div className="pdv-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
-                <div className="pdv-menu" role="menu">
-                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportExcel(); }}>
-                    <FiDownload /> Export tasks (Excel)
-                  </button>
-                  <button type="button" role="menuitem" disabled={Boolean(exportingTasks)} onClick={() => { setMoreMenuOpen(false); handleExportPdf(); }}>
-                    <FiFileText /> Export tasks (PDF)
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setIsBulkImportOpen(true); }}>
-                    <FiUploadCloud /> Import tasks (Excel)
-                  </button>
-                  {canManageProject && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setActionDialog({ type: "set-end-date", endDate: toDateInputValue(projectDetails.endDate) });
-                      }}
-                    >
-                      <FiCalendar /> Change end date
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-          {canManageProject && canOpenManageProjects && (
-            <button type="button" className="pdv-btn pdv-btn-outline" onClick={() => navigate("/ciisUser/adminproject")}>
-              Edit project
-            </button>
-          )}
-        </div>
       </header>
 
       {/* What is left */}

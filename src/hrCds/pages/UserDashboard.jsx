@@ -261,6 +261,7 @@ const getActivityStatusClass = item => {
 };
 
 const renderActivityIcon = item => {
+  if (item?.type === 'break') return <Coffee size={14} />;
   if (item?.type === 'clock-in') return <Play size={14} />;
   if (item?.type === 'clock-out') return <LogOut size={14} />;
   if (item?.type === 'lunch') return <Coffee size={14} />;
@@ -582,6 +583,16 @@ const UserDashboard = () => {
     jobRoles: false
   });
   const [recentActivity, setRecentActivity] = useState(() => Array.isArray(initialDashboardSnapshot.recentActivity) ? initialDashboardSnapshot.recentActivity : []);
+  const activityWithBreaks = useMemo(() => {
+    const breaks = (breakStatus?.breaks || []).flatMap((entry, index) => {
+      const label = entry.label || entry.reason || entry.type || 'Break';
+      return [
+        entry.start && { id: `break-start-${index}-${entry.start}`, type: 'break', date: entry.start, title: 'Break started', subtitle: label, status: 'Started' },
+        entry.end && { id: `break-end-${index}-${entry.end}`, type: 'break', date: entry.end, title: 'Break ended', subtitle: label, status: 'Ended' },
+      ].filter(Boolean);
+    });
+    return [...recentActivity, ...breaks].sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [recentActivity, breakStatus]);
   const [showAllActivities, setShowAllActivities] = useState(false);
   const [upcomingMeetings, setUpcomingMeetings] = useState([]);
   const [dashboardProjects, setDashboardProjects] = useState(() => Array.isArray(initialDashboardSnapshot.projects) ? initialDashboardSnapshot.projects : []);
@@ -666,6 +677,8 @@ const UserDashboard = () => {
   const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [attendanceMode, setAttendanceMode] = useState('normal');
+  const [dashboardWidgets, setDashboardWidgets] = useState([]);
+  const widgetVisible = id => dashboardWidgets.find(item => item.componentId === id)?.isEnabled !== false;
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [modalMode, setModalMode] = useState(null);
   const [cameraStream, setCameraStream] = useState(null);
@@ -1371,11 +1384,18 @@ const UserDashboard = () => {
       const todayEvents = allTaskEvents.filter(isToday);
 
       setTaskActivity(tasks);
-      setRecentTaskEvents((todayEvents.length ? todayEvents : allTaskEvents).slice(0, 10));
+      setRecentTaskEvents(previous => {
+        const combined = [...previous, ...(todayEvents.length ? todayEvents : allTaskEvents)]
+          .filter(item => item.date && !Number.isNaN(new Date(item.date).getTime()))
+          .sort((a, b) => new Date(b.date) - new Date(a.date));
+        return combined.filter((item, index) => index === combined.findIndex(candidate =>
+          String(candidate.taskId || candidate._id || '') === String(item.taskId || item._id || '') &&
+          candidate.title === item.title && candidate.status === item.status
+        )).slice(0, 10);
+      });
     } catch (error) {
       console.error('Failed to load recent task activity:', error);
       setTaskActivity([]);
-      setRecentTaskEvents([]);
     } finally {
       fetchInProgress.current.taskActivity = false;
     }
@@ -1608,6 +1628,7 @@ const UserDashboard = () => {
 
       const response = await axios.get('/dashboard/employee-summary', {
         headers: { Authorization: `Bearer ${token}` },
+        cache: false,
         timeout: 15000
       });
 
@@ -1615,6 +1636,7 @@ const UserDashboard = () => {
       if (!response.data?.success || !summary) return false;
 
       const dashboardConfig = summary.dashboardConfig || [];
+      setDashboardWidgets(dashboardConfig);
       const clockConfig = dashboardConfig.find(item => item.componentId === 'clock-in');
       setAttendanceMode(clockConfig?.settings?.attendanceMode || 'normal');
 
@@ -1688,9 +1710,11 @@ const UserDashboard = () => {
       }
       setLeaveData(leaves);
 
-      const tasks = (summary.recentTasks?.length ? summary.recentTasks : pickTaskRecords(summary))
-        .slice(0, 8)
-        .map(mapTaskToActivity);
+      const tasks = Array.isArray(summary.recentActivity) && summary.recentActivity.length
+        ? summary.recentActivity
+        : (summary.recentTasks?.length ? summary.recentTasks : pickTaskRecords(summary))
+          .slice(0, 8)
+          .map(mapTaskToActivity);
       setTaskActivity(tasks);
       setRecentTaskEvents(tasks);
       updateRecentActivity(
@@ -1764,7 +1788,7 @@ const UserDashboard = () => {
     const idleHandle = runWhenIdle(() => {
       if (!upcomingMeetings.length) timers.push(window.setTimeout(fetchUpcomingMeetings, 600));
       if (!dashboardProjects.length) timers.push(window.setTimeout(fetchDashboardProjects, 1200));
-      if (!recentTaskEvents.length) timers.push(window.setTimeout(fetchRecentTaskActivity, 1800));
+      timers.push(window.setTimeout(fetchRecentTaskActivity, 1800));
     });
 
     return () => {
@@ -1779,7 +1803,7 @@ const UserDashboard = () => {
     fetchRecentTaskActivity,
     upcomingMeetings.length,
     dashboardProjects.length,
-    recentTaskEvents.length
+    recentTaskEvents.length > 0
   ]);
 
 
@@ -3026,7 +3050,7 @@ const UserDashboard = () => {
               <button onClick={() => setShowAllActivities(false)} aria-label="Close recent activities"><FiX /></button>
             </header>
             <div className="activity-modal-list">
-              {recentActivity.map((item, index) => {
+              {activityWithBreaks.map((item, index) => {
                 const title = item.title || (item.type === 'attendance' ? `${formatActivityStatusLabel(item.status || 'Attendance')} recorded` : 'Activity');
                 const subtitle = item.subtitle || item.assignedTo || item.totalTime || 'Your workspace';
                 const statusClass = getActivityStatusClass(item);
@@ -3039,7 +3063,7 @@ const UserDashboard = () => {
                   <em className={statusClass}>{formatActivityStatusLabel(item.status || item.type)}</em>
                 </article>;
               })}
-              {!recentActivity.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
+              {!activityWithBreaks.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
             </div>
           </section>
         </div>
@@ -3249,7 +3273,7 @@ const UserDashboard = () => {
 
       {isMobile && (
         <main className="MobileDashV2-shell">
-          <section className="MobileDashV2-hero">
+          <section className="MobileDashV2-hero" hidden={!widgetVisible('header')}>
             <div className="MobileDashV2-heroTop">
               <span className="MobileDashV2-eyebrow">
                 {new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}
@@ -3283,7 +3307,7 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="MobileDashV2-clock">
+          <section className="MobileDashV2-clock" hidden={!widgetVisible('clock-in')}>
             <div>
               <span>Work session</span>
               <strong><LiveTime seconds={displayTimer} running={isRunning} /></strong>
@@ -3300,7 +3324,7 @@ const UserDashboard = () => {
             </button>
           </section>
 
-          <section className="MobileDashV2-focus">
+          <section className="MobileDashV2-focus" hidden={!widgetVisible('focus')}>
             <header><div><FiZap /><span>Today’s focus</span></div><b>{focusStats.dueToday + focusStats.inProgress}</b></header>
             <div>
               <article><i className="violet"><FiCheckCircle /></i><span><strong>{focusStats.dueToday}</strong><small>Tasks today</small></span></article>
@@ -3309,9 +3333,9 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <BreakCard variant="dashboard" initialData={breakStatus} />
+          {widgetVisible('break') && <BreakCard variant="dashboard" initialData={breakStatus} />}
 
-          <section className="MobileDashV2-stats">
+          <section className="MobileDashV2-stats" hidden={!widgetVisible('stats')}>
             {[
               ['Present', monthlyStats.presentDays, 'green'],
               ['Late', monthlyStats.lateDays, 'amber'],
@@ -3327,7 +3351,7 @@ const UserDashboard = () => {
             ))}
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-calendar">
+          <section className="MobileDashV2-card MobileDashV2-calendar" hidden={!widgetVisible('calendar')}>
             <header>
               <div><i><FiCalendar /></i><span><strong>Attendance</strong><small>{monthNames[calendarMonth]} {calendarYear}</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/attendance')}>View all</button>
@@ -3358,13 +3382,13 @@ const UserDashboard = () => {
             </footer>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-recent">
+          <section className="MobileDashV2-card MobileDashV2-recent" hidden={!widgetVisible('activity')}>
             <header>
               <div><i><FiActivity /></i><span><strong>Recent activity</strong><small>Your latest updates</small></span></div>
               <button type="button" onClick={() => setShowAllActivities(true)}>View all</button>
             </header>
             <div className="MobileDashV2-recentList">
-              {recentActivity.slice(0, 5).map((item, index) => {
+              {activityWithBreaks.slice(0, 5).map((item, index) => {
                 const statusClass = getActivityStatusClass(item);
                 const statusLabel = formatActivityStatusLabel(item.status || item.type);
                 const title = item.title || (item.type === 'attendance' ? `${statusLabel} recorded` : 'Activity');
@@ -3388,11 +3412,11 @@ const UserDashboard = () => {
                   </article>
                 );
               })}
-              {!recentActivity.length && <p className="MobileDashV2-empty">No recent activity yet.</p>}
+              {!activityWithBreaks.length && <p className="MobileDashV2-empty">No recent activity yet.</p>}
             </div>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-tasks">
+          <section className="MobileDashV2-card MobileDashV2-tasks" hidden={!widgetVisible('tasks')}>
             <header>
               <div><i><FiCheckCircle /></i><span><strong>Task overview</strong><small>All time</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/task-management?period=all')}>Open tasks</button>
@@ -3412,7 +3436,7 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-projects">
+          <section className="MobileDashV2-card MobileDashV2-projects" hidden={!widgetVisible('projects')}>
             <header>
               <div><i><FiBriefcase /></i><span><strong>Top projects</strong><small>Progress overview</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/project')}>View all</button>
@@ -3440,7 +3464,7 @@ const UserDashboard = () => {
       <div className={`dashboard-reference-grid ${isMobile ? 'MobileDashV2-legacyHidden' : ''}`}>
         <main className="dashboard-main-column">
 
-          <div className="dashboard-header">
+          <div className="dashboard-header" hidden={!widgetVisible('header')}>
             <div className="dashboard-header-content">
               <div className="dashboard-user-details">
                 <p className="dashboard-greeting">
@@ -3478,7 +3502,7 @@ const UserDashboard = () => {
                 </div>
               )}
 
-              <div className="dashboard-focus-card">
+              <div className="dashboard-focus-card" hidden={!widgetVisible('focus')}>
                 <strong>Today's Focus</strong>
                 <span><FiCheckCircle /> {focusStats.loading ? 'Loading tasks…' : `${focusStats.dueToday} Tasks Today`}</span>
                 <span><FiCheckCircle /> {loading.attendance ? 'Attendance Loading…' : isClockedOutToday ? 'Attendance Completed' : isWorkingToday ? 'In Progress' : isWeekendOrHolidayToday ? 'Weekly Off / Holiday' : 'Clock In Pending'}</span>
@@ -3498,7 +3522,7 @@ const UserDashboard = () => {
                 </div>
               </div>
 
-              <div className="dashboard-clock-section dashboard-clock-inline">
+              <div className="dashboard-clock-section dashboard-clock-inline" hidden={!widgetVisible('clock-in')}>
                 <div className="dashboard-timer-display">
                   <div className="dashboard-timer-value"><LiveTime seconds={displayTimer} running={isRunning} /></div>
                   <div className={`dashboard-timer-status ${isWorkingToday ? 'status-active-text' : 'status-inactive-text'}`}>
@@ -3527,7 +3551,7 @@ const UserDashboard = () => {
           </div>
 
 
-          <div className="dashboard-stats-grid">
+          <div className="dashboard-stats-grid" hidden={!widgetVisible('stats')}>
             <div className="dashboard-stat-card stat-card-present" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-present"><span className="stat-image-icon stat-image-present" aria-hidden="true" /></div>
@@ -3613,7 +3637,7 @@ const UserDashboard = () => {
 
           <div className="dashboard-content-grid">
 
-            <div className="dashboard-calendar-card">
+            <div className="dashboard-calendar-card" hidden={!widgetVisible('calendar')}>
               <div className="calendar-header">
                 <div className="calendar-title-section">
                   <div className="calendar-icon-container"><FiCalendar className="calendar-icon" /></div>
@@ -3708,7 +3732,7 @@ const UserDashboard = () => {
             </div>
 
 
-            <div className="dashboard-activity-card">
+            <div className="dashboard-activity-card" hidden={!widgetVisible('activity')}>
               <div className="activity-header">
                 <div className="activity-title-section">
                   <div className="activity-icon-container"><span className="activity-header-image-icon" aria-hidden="true" /></div>
@@ -3724,8 +3748,8 @@ const UserDashboard = () => {
                 {loading.attendance && recentActivity.length > 0 && <RefreshOverlay />}
 
 
-                {recentActivity.slice(0, 5).map((item, index) => {
-                  if (['clock-in', 'clock-out', 'lunch'].includes(item.type)) {
+                {activityWithBreaks.slice(0, 5).map((item, index) => {
+                  if (['clock-in', 'clock-out', 'lunch', 'break'].includes(item.type)) {
                     const date = new Date(item.date);
                     return (
                       <div key={`${item.type}-${index}`} className={`activity-item timeline-activity activity-type-${item.type}`}>
@@ -3816,7 +3840,7 @@ const UserDashboard = () => {
                 })}
 
 
-                {!recentActivity.length && (
+                {!activityWithBreaks.length && (
                   <div className="activity-empty-state">
                     <div className="empty-icon-container"><FiClock className="empty-icon" /></div>
                     <p className="empty-title">No activity found</p>
@@ -3849,7 +3873,7 @@ const UserDashboard = () => {
             </div>
           </div>
           <section className="dashboard-insights-row">
-            <article className="dashboard-insight-card dashboard-task-overview">
+            <article className="dashboard-insight-card dashboard-task-overview" hidden={!widgetVisible('tasks')}>
               <div className="dashboard-section-heading"><strong>Task Overview</strong><button onClick={() => navigate('/ciisUser/task-management?period=all')}>View all</button></div>
               {dashboardTaskStats.loading ? <div className="dashboard-empty-schedule">Loading task overview...</div> : <div className="task-overview-body">
                 <div className="task-donut" style={{ background: taskDonutGradient }}><span><b>{taskSummary.total}</b>Total Tasks</span></div>
@@ -3863,7 +3887,7 @@ const UserDashboard = () => {
                 </div>
               </div>}
             </article>
-            <article className={`dashboard-insight-card dashboard-productivity-card ${productivityPeriod === 'custom' ? 'has-custom-range' : ''}`}>
+            <article className={`dashboard-insight-card dashboard-productivity-card ${productivityPeriod === 'custom' ? 'has-custom-range' : ''}`} hidden={!widgetVisible('productivity')}>
               <div className="dashboard-section-heading productivity-heading">
                 <strong>Productivity Score</strong>
                 <div className="productivity-heading-actions">
@@ -3920,7 +3944,7 @@ const UserDashboard = () => {
               ) : <div className="dashboard-empty-schedule">No productivity data for this period</div>}
               {productivityData.refreshing && <div className="productivity-refreshing" aria-label="Refreshing productivity" />}
             </article>
-            <article className="dashboard-insight-card dashboard-projects-card">
+            <article className="dashboard-insight-card dashboard-projects-card" hidden={!widgetVisible('projects')}>
               <div className="dashboard-section-heading"><strong>Top Projects</strong><button onClick={() => navigate('/ciisUser/project')}>View All</button></div>
               <div className="project-progress-list">
                 {topProjects.map((project, index) => {
@@ -3937,7 +3961,7 @@ const UserDashboard = () => {
         </main>
 
         <aside className="dashboard-right-rail">
-          <section className="dashboard-clock-section dashboard-clock-rail">
+          <section className="dashboard-clock-section dashboard-clock-rail" hidden={!widgetVisible('clock-in')}>
             <div className={`dashboard-live-label ${isWorkingToday ? 'is-live' : isClockedOutToday ? 'is-done' : 'is-idle'}`}><i /> {isWorkingToday ? 'Live' : isClockedOutToday ? 'Completed' : isWeekendOrHolidayToday ? 'Weekly Off' : 'Not Clocked In'}</div>
             <div className="dashboard-timer-display">
               <div className="dashboard-timer-value"><LiveTime seconds={displayTimer} running={isRunning} /> <small>hrs</small></div>
@@ -3955,9 +3979,9 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <BreakCard variant="dashboard" initialData={breakStatus} />
+          {widgetVisible('break') && <BreakCard variant="dashboard" initialData={breakStatus} />}
 
-          <section className="dashboard-side-panel dashboard-schedule-panel">
+          <section className="dashboard-side-panel dashboard-schedule-panel" hidden={!widgetVisible('schedule')}>
             <div className="dashboard-section-heading"><strong>Upcoming Schedule</strong><button onClick={() => navigate('/ciisUser/employee-meeting')}>View All</button></div>
             {upcomingMeetings.slice(0, 3).map((meeting, index) => (
               <button className="schedule-row" key={meeting._id || meeting.id || index} onClick={() => navigate('/ciisUser/employee-meeting')}>
@@ -3983,7 +4007,7 @@ const UserDashboard = () => {
             )}
           </section>
 
-          <section className="dashboard-side-panel dashboard-quick-actions-panel">
+          <section className="dashboard-side-panel dashboard-quick-actions-panel" hidden={!widgetVisible('quick-actions')}>
             <div className="dashboard-section-heading"><strong>Quick Actions</strong></div>
             <div className="dashboard-quick-grid">
               {visibleQuickActions.map(action => <button key={action.label} onClick={() => openQuickAction(action)} className={!action.fields ? 'quick-action-static' : ''} title={!action.fields ? 'Coming soon' : action.label}><i className={action.tone}>{action.icon}</i><span>{action.label}</span></button>)}

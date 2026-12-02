@@ -26,8 +26,6 @@ import {
   FiClock
 } from "react-icons/fi";
 import axios from "../../utils/axiosConfig";
-import usePageActionAccess from "../../hooks/usePageActionAccess";
-import { getStoredUser } from "../../utils/pageAccess";
 import "../Css/EmployeeProject.css";
 import "../Css/EmployeeProjectV2.css";
 import {
@@ -181,19 +179,8 @@ const Icons = {
   AttachFile: () => <FiPaperclip className="EmployeeProject-icon" />,
 };
 
-// Roles that can always open Manage Projects (same list as PageAccessGate).
-const PROJECT_ADMIN_ROLES = new Set(["owner", "company_owner", "companyowner", "admin", "super_admin", "superadmin"]);
-const normalizeRoleName = (role) => String(role?.name || role || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-
 const EmployeeProject = () => {
   const navigate = useNavigate();
-  // "New project" opens Manage Projects, so show it only to people who may open that page.
-  const manageProjectsAccess = usePageActionAccess("/ciisUser/adminproject");
-  const canCreateProject = useMemo(() => {
-    const user = getStoredUser() || {};
-    const privileged = [user.companyRole, user.jobRole, user.role].some((role) => PROJECT_ADMIN_ROLES.has(normalizeRoleName(role)));
-    return privileged || manageProjectsAccess.canView;
-  }, [manageProjectsAccess.canView]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [projectSearchTerm, setProjectSearchTerm] = useState("");
@@ -730,11 +717,6 @@ const EmployeeProject = () => {
               </>
             )}
           </div>
-          {canCreateProject && (
-            <button type="button" className="epv-btn epv-btn-primary" onClick={() => navigate("/ciisUser/adminproject")}>
-              <FiPlus /> New project
-            </button>
-          )}
         </div>
       </header>
 

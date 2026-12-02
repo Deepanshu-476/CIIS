@@ -3269,7 +3269,7 @@
 
 .user-create-task-header {
     margin-bottom: 12px;
-    padding: 18px !important;
+    padding: 14px 18px !important;
     border: 1px solid #e5e7ef;
     border-radius: 12px;
     color: var(--text-on-primary) !important;
@@ -3290,22 +3290,22 @@
 }
 
 .user-create-task-header-row {
-    min-height: 50px;
-    gap: 12px;
+    min-height: 40px;
+    gap: 10px;
 }
 
 .user-create-task-title {
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     color: var(--text-on-primary) !important;
-    font-size: 25px !important;
+    font-size: 22px !important;
     line-height: 1.2;
     letter-spacing: 0;
 }
 
 .user-create-task-subtitle {
     margin-bottom: 0;
-    color: rgba(255, 255, 255, 0.82) !important;
-    font-size: 11px !important;
+    color: rgba(255, 255, 255, 0.84) !important;
+    font-size: 12px !important;
 }
 
 .user-create-task-header-actions {
@@ -3316,37 +3316,37 @@
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
     gap: 10px;
-    margin-top: 16px;
+    margin-top: 12px;
 }
 
 .task-reference-summary-card {
     min-width: 0;
-    min-height: 94px;
+    min-height: 0;
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
     grid-template-rows: auto auto;
     align-items: center;
-    column-gap: 10px;
-    padding: 12px;
+    column-gap: 9px;
+    padding: 9px 11px;
     border: 1px solid #e5e7ef;
     border-radius: 9px;
     background: #fff;
-    box-shadow: 0 5px 14px rgba(31, 38, 66, 0.065);
+    box-shadow: 0 4px 12px rgba(31, 38, 66, 0.06);
 }
 
 .task-reference-summary-card > span {
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
     display: grid;
     place-items: center;
     border-radius: 50%;
 }
 
 .task-reference-summary-card > span svg {
-    width: 19px;
-    height: 19px;
+    width: 15px;
+    height: 15px;
 }
 
 .task-reference-summary-card div {
@@ -3357,24 +3357,24 @@
 .task-reference-summary-card small {
     overflow: hidden;
     color: #4d586c;
-    font-size: 9px;
+    font-size: 10.5px;
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .task-reference-summary-card strong {
-    margin-top: 2px;
-    font-size: 23px;
-    line-height: 1;
+    margin-top: 1px;
+    font-size: 19px;
+    line-height: 1.05;
 }
 
 .task-reference-summary-card p {
     grid-column: 1 / -1;
-    margin: 8px 0 0;
+    margin: 4px 0 0;
     overflow: hidden;
     color: #7b8496;
-    font-size: 8px;
+    font-size: 9.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -4523,8 +4523,8 @@
 /* 1. DESKTOP & LARGE SCREENS (> 1024px) */
 @media (min-width: 1025px) {
     .task-reference-summary {
-        grid-template-columns: repeat(5, 1fr);
-        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+        gap: 10px;
     }
 
     .task-reference-charts {
@@ -4545,18 +4545,18 @@
     }
 
     .user-create-task-header {
-        padding: 22px 24px !important;
-        margin-bottom: 20px;
+        padding: 14px 16px !important;
+        margin-bottom: 14px;
     }
 
     .user-create-task-title {
-        font-size: 26px !important;
+        font-size: 22px !important;
     }
 
     .task-reference-summary {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 10px;
     }
 
     .task-reference-summary-card:nth-child(4),

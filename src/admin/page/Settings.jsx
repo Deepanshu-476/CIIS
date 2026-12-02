@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Typography,
-  Switch,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -42,7 +41,14 @@ const DEFAULT_DASHBOARD_CONFIG = [
   { componentId: 'clock-in', componentName: 'Attendance Timer & Clock In', isEnabled: true, sortOrder: 2, settings: { attendanceMode: 'normal' } },
   { componentId: 'stats', componentName: 'Monthly Stats Grid', isEnabled: true, sortOrder: 3 },
   { componentId: 'calendar', componentName: 'Attendance Calendar Grid', isEnabled: true, sortOrder: 4 },
-  { componentId: 'activity', componentName: 'Recent Activity Timeline', isEnabled: true, sortOrder: 5 }
+  { componentId: 'activity', componentName: 'Recent Activity Timeline', isEnabled: true, sortOrder: 5 },
+  { componentId: 'break', componentName: 'Break', isEnabled: true, sortOrder: 6 },
+  { componentId: 'focus', componentName: "Today's Focus", isEnabled: true, sortOrder: 7 },
+  { componentId: 'tasks', componentName: 'Task Overview', isEnabled: true, sortOrder: 8 },
+  { componentId: 'productivity', componentName: 'Productivity', isEnabled: true, sortOrder: 9 },
+  { componentId: 'projects', componentName: 'Top Projects', isEnabled: true, sortOrder: 10 },
+  { componentId: 'schedule', componentName: 'Upcoming Schedule', isEnabled: true, sortOrder: 11 },
+  { componentId: 'quick-actions', componentName: 'Quick Actions', isEnabled: true, sortOrder: 12 }
 ];
 
 const getDefaultDashboardConfig = () => DEFAULT_DASHBOARD_CONFIG.map(item => ({
@@ -134,7 +140,7 @@ function Settings() {
       const branch = response.data?.branch;
 
       if (Array.isArray(branch?.dashboardConfig) && branch.dashboardConfig.length > 0) {
-        setDashboardConfig(branch.dashboardConfig);
+        setDashboardConfig(DEFAULT_DASHBOARD_CONFIG.map(item => ({ ...item, ...(branch.dashboardConfig.find(saved => saved.componentId === item.componentId) || {}) })));
       } else {
         setDashboardConfig(getDefaultDashboardConfig());
       }
@@ -223,9 +229,9 @@ function Settings() {
     }
   }, [selectedBranchId]);
 
-  const handleToggleComponent = (index) => {
+  const handleToggleComponent = (index, checked) => {
     setDashboardConfig(prev => prev.map((item, itemIndex) => (
-      itemIndex === index ? { ...item, isEnabled: !item.isEnabled } : item
+      itemIndex === index ? { ...item, isEnabled: checked } : item
     )));
   };
 
@@ -548,10 +554,17 @@ function Settings() {
                     >
                       <Box display="flex" alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" gap={2} flexDirection={{ xs: 'column', sm: 'row' }}>
                         <Box display="flex" alignItems="center" gap={1.5}>
-                          <Switch
-                            checked={Boolean(comp.isEnabled)}
-                            onChange={() => handleToggleComponent(idx)}
-                          />
+                          <Box
+                            component="button"
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(comp.isEnabled)}
+                            aria-label={`Show ${comp.componentName} on employee dashboard`}
+                            onClick={() => handleToggleComponent(idx, !comp.isEnabled)}
+                            sx={{ position: 'relative', flex: '0 0 46px', width: 46, height: 26, p: 0, border: 0, borderRadius: 13, cursor: 'pointer', bgcolor: comp.isEnabled ? '#1976d2' : '#94a3b8', transition: 'background-color .2s', '&:focus-visible': { outline: '3px solid #93c5fd', outlineOffset: 2 } }}
+                          >
+                            <Box component="span" sx={{ position: 'absolute', top: 3, left: comp.isEnabled ? 23 : 3, width: 20, height: 20, borderRadius: '50%', bgcolor: '#fff', boxShadow: '0 1px 3px #0004', transition: 'left .2s', pointerEvents: 'none' }} />
+                          </Box>
                           <Box>
                             <Typography fontWeight={900} color={comp.isEnabled ? 'text.primary' : 'text.secondary'}>
                               {comp.componentName}
@@ -586,6 +599,11 @@ function Settings() {
                             <MenuItem value="both">Both GPS Location & Camera Selfie</MenuItem>
                           </Select>
                         </FormControl>
+                      )}
+                      {comp.componentId === 'break' && comp.isEnabled && (
+                        <Typography variant="body2" color="text.secondary">
+                          Set break types, duration and limits from Attendance → Break settings.
+                        </Typography>
                       )}
                     </Box>
                   ))}

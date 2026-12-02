@@ -1018,7 +1018,10 @@ const AnimatedStatValue = ({ value }) => {
 
 const UserCreateTask = () => {
   const storedTaskUser = useMemo(() => getStoredTaskUser(), []);
-  const initialTaskPeriod = 'today';
+  // Links such as the dashboard's "View all" pass ?period=all so the page shows the same tasks the
+  // dashboard counted instead of opening on "Today" with 0 tasks (QA B05).
+  const requestedTaskPeriod = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('period') : '';
+  const initialTaskPeriod = ['all', ...Object.keys(API_PERIOD_BY_FILTER)].includes(requestedTaskPeriod) ? requestedTaskPeriod : 'today';
   const cachedTaskData = useMemo(() => {
     const availableCache = [
       taskManagementMemoryCache,
@@ -2168,12 +2171,12 @@ const UserCreateTask = () => {
         total++;
         const myStatus = getUserStatusForTask(task, userId);
 
-        if (statusCounts[myStatus] !== undefined) {
-          statusCounts[myStatus]++;
-        }
-
-        if (isOverdue(task.dueDateTime || task.dueDate, myStatus, task) && myStatus !== 'overdue') {
+        // Each task is counted in exactly one bucket, so the cards add up to the total (QA B04).
+        // A late open task counts as overdue only, not also as pending.
+        if (myStatus !== 'overdue' && isOverdue(task.dueDateTime || task.dueDate, myStatus, task)) {
           statusCounts.overdue++;
+        } else if (statusCounts[myStatus] !== undefined) {
+          statusCounts[myStatus]++;
         }
       });
     });

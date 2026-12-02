@@ -179,7 +179,7 @@
 .pdv-desc { margin: 10px 0 0; color: var(--pdv-muted); font-size: 13.5px; max-width: 80ch; }
 .pdv-header-actions { display: flex; gap: 10px; flex-shrink: 0; }
 
-.pdv-menu-wrap { position: relative; }
+.pdv-menu-wrap { position: relative; z-index: 45; }
 .pdv-menu-backdrop { position: fixed; inset: 0; z-index: 40; }
 .pdv-menu {
   position: absolute;

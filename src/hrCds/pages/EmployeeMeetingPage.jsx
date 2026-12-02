@@ -5,6 +5,43 @@ import API_URL from "../../config";
 import { toast } from "react-toastify";
 import '../Css/EmployeeMeetingPage.css';
 
+// QA B06: the API sends `date` as a full ISO timestamp ("2026-05-25T00:00:00.000Z"), so the old
+// `new Date(`${date}T${time}`)` was an Invalid Date. That made every past meeting show "Upcoming"
+// while the Upcoming counter stayed 0. Build the date from the local calendar day + meeting time.
+const getMeetingStart = (meeting = {}) => {
+  const raw = meeting.date;
+  if (!raw) return null;
+  let year; let month; let day;
+  const plain = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  if (plain) {
+    [year, month, day] = raw.split("-").map(Number);
+    month -= 1;
+  } else {
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    year = parsed.getFullYear(); month = parsed.getMonth(); day = parsed.getDate();
+  }
+  const [hours = 0, minutes = 0] = String(meeting.time || "00:00").split(":").map(value => Number(value) || 0);
+  return new Date(year, month, day, hours, minutes, 0, 0);
+};
+
+// Recurring meetings are shown at their next occurrence instead of the original (past) date.
+const getMeetingDateTime = (meeting = {}, now = new Date()) => {
+  const start = getMeetingStart(meeting);
+  if (!start) return null;
+  const recurring = String(meeting.recurring || "No");
+  if (start >= now || !["Daily", "Weekly"].includes(recurring)) return start;
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), start.getHours(), start.getMinutes());
+  if (recurring === "Daily") {
+    if (next < now) next.setDate(next.getDate() + 1);
+    return next;
+  }
+  const dayDiff = (start.getDay() - next.getDay() + 7) % 7;
+  next.setDate(next.getDate() + dayDiff);
+  if (next < now) next.setDate(next.getDate() + 7);
+  return next;
+};
+
 export default function EmployeeMeetingPage() {
   const [userId, setUserId] = useState(null);
   const [userName, setUserName] = useState("");
@@ -78,7 +115,8 @@ export default function EmployeeMeetingPage() {
   
   const filteredMeetings = meetings.filter(meeting => {
     const now = new Date();
-    const meetingDate = new Date(`${meeting.date}T${meeting.time}`);
+    const meetingDate = getMeetingDateTime(meeting, now);
+    if (!meetingDate) return filter === "all" || (filter === "unseen" && !meeting.viewed);
     
     switch (filter) {
       case "upcoming":
@@ -95,9 +133,9 @@ export default function EmployeeMeetingPage() {
   
   const getMeetingStatus = (meeting) => {
     const now = new Date();
-    const meetingDate = new Date(`${meeting.date}T${meeting.time}`);
-    
-    if (meetingDate < now) {
+    const meetingDate = getMeetingDateTime(meeting, now);
+
+    if (!meetingDate || meetingDate < now) {
       return { type: "past", text: "Completed", color: "#6b7280" };
     } else if (meetingDate.toDateString() === now.toDateString()) {
       return { type: "today", text: "Today", color: "#10b981" };
@@ -116,8 +154,11 @@ export default function EmployeeMeetingPage() {
   };
 
   
-  const formatDate = (dateString) => {
-    const date = new Date(dateString);
+  const formatDate = (meetingOrDate) => {
+    const date = typeof meetingOrDate === "object" && meetingOrDate !== null && !(meetingOrDate instanceof Date)
+      ? (getMeetingDateTime(meetingOrDate) || new Date(meetingOrDate.date))
+      : new Date(meetingOrDate);
+    if (Number.isNaN(date.getTime())) return "—";
     const now = new Date();
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -130,7 +171,8 @@ export default function EmployeeMeetingPage() {
       return date.toLocaleDateString('en-US', {
         weekday: 'short',
         month: 'short',
-        day: 'numeric'
+        day: 'numeric',
+        year: 'numeric'
       });
     }
   };
@@ -139,13 +181,13 @@ export default function EmployeeMeetingPage() {
   const totalMeetings = meetings.length;
   const unseenCount = meetings.filter(m => !m.viewed).length;
   const upcomingCount = meetings.filter(m => {
-    const meetingDate = new Date(`${m.date}T${m.time}`);
-    return meetingDate >= new Date();
+    const meetingDate = getMeetingDateTime(m);
+    return Boolean(meetingDate) && meetingDate >= new Date();
   }).length;
   const todayCount = meetings.filter(m => {
-    const meetingDate = new Date(`${m.date}T${m.time}`);
+    const meetingDate = getMeetingDateTime(m);
     const today = new Date();
-    return meetingDate.toDateString() === today.toDateString();
+    return Boolean(meetingDate) && meetingDate.toDateString() === today.toDateString();
   }).length;
 
   
@@ -351,7 +393,7 @@ export default function EmployeeMeetingPage() {
                           <div>
                             <div className="emp-meeting-detail-label">Date</div>
                             <div className="emp-meeting-detail-value">
-                              {formatDate(meeting.date)}
+                              {formatDate(meeting)}
                             </div>
                           </div>
                         </div>

@@ -528,10 +528,20 @@ const MessengerDropdown = ({ isOpen, onClose, onUnreadChange }) => {
   };
 
   useEffect(() => {
-    if (isWidgetOpen || !initialDataRequested.current) {
+    if (isWidgetOpen) {
       initialDataRequested.current = true;
-      loadChatData({ withContacts: isWidgetOpen || contactsRequested.current });
+      loadChatData({ withContacts: true });
+      return undefined;
     }
+    if (initialDataRequested.current) return undefined;
+    // QA B14: /chat/conversations (2.5 s) ran on page load next to the dashboard's own requests.
+    // The closed widget only needs it for the unread badge, so load it once the page has settled.
+    const timer = window.setTimeout(() => {
+      if (initialDataRequested.current) return;
+      initialDataRequested.current = true;
+      loadChatData({ withContacts: contactsRequested.current });
+    }, 4000);
+    return () => window.clearTimeout(timer);
   }, [isWidgetOpen]);
 
   // Socket setup for real-time presence & messages

@@ -13,23 +13,23 @@ export const normalizeProjectTaskStatus = (status) =>
     .replace(/^re open$/, "reopen");
 
 export const TASK_STATUS_META = {
-  pending: { label: "To do", hint: "Not started", tone: "todo", color: "#64748b" },
-  "in progress": { label: "Doing", hint: "Someone is working on it", tone: "doing", color: "#2563eb" },
-  "on hold": { label: "Paused", hint: "Stopped for now – becomes Late after 24 h", tone: "paused", color: "#b45309" },
-  completed: { label: "Done", hint: "Finished", tone: "done", color: "#15803d" },
-  overdue: { label: "Late", hint: "Due time passed – manager decides", tone: "late", color: "#b91c1c" },
-  reopen: { label: "Reopened", hint: "Done before, opened again", tone: "reopened", color: "#7c3aed" },
+  pending: { label: "Pending", hint: "Not started", tone: "todo", color: "#64748b" },
+  "in progress": { label: "In Progress", hint: "Someone is working on it", tone: "doing", color: "#2563eb" },
+  "on hold": { label: "On Hold", hint: "Stopped for now – may become overdue after 24 h", tone: "paused", color: "#b45309" },
+  completed: { label: "Completed", hint: "Finished", tone: "done", color: "#15803d" },
+  overdue: { label: "Overdue", hint: "Due time passed – manager decides", tone: "late", color: "#b91c1c" },
+  reopen: { label: "Reopen", hint: "Completed before, opened again", tone: "reopened", color: "#7c3aed" },
   cancelled: { label: "Cancelled", hint: "Will not be done", tone: "cancelled", color: "#6b7280" },
 };
 
 // Filter values used by the API (stored status words) with the screen words.
 export const TASK_FILTER_OPTIONS = [
   { value: "all", label: "All tasks" },
-  { value: "pending", label: "To do" },
-  { value: "in progress", label: "Doing" },
-  { value: "on hold", label: "Paused" },
-  { value: "overdue", label: "Late" },
-  { value: "completed", label: "Done" },
+  { value: "pending", label: "Pending" },
+  { value: "in progress", label: "In Progress" },
+  { value: "on hold", label: "On Hold" },
+  { value: "overdue", label: "Overdue" },
+  { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
   { value: "high priority", label: "High priority" },
 ];
@@ -120,7 +120,7 @@ export const getPendingExtensionRequest = (task) =>
  * What the viewer can do with a task right now, and why anything is locked.
  * Mirrors updateTaskStatus in projectController.js:
  *  - a clock-in (attendance) is needed for every status change
- *  - Late tasks can only be changed by a manager (Company All Task edit permission)
+ *  - Late tasks can only be changed by this project's manager or Company All Task edit permission
  *  - On hold -> only Doing or Done; Done -> only Reopen
  *  - Doing needs at least one assignee
  *
@@ -135,13 +135,17 @@ export const getTaskNextSteps = (task, viewer = {}) => {
 
   if (late) {
     if (viewer.canManageLateTasks) {
+      // A project manager (no Company All Task permission) changes status on the project route,
+      // where the clock-in rule applies, so "Mark done" waits for clock-in. Extend / delegate
+      // do not change status and stay available. Company All Task holders are not affected.
+      const needsClockIn = viewer.lateTaskStatusNeedsClockIn === true && viewer.hasAttendanceToday === false;
       return {
         managerLate: true,
-        lock: null,
+        lock: needsClockIn ? { kind: "clock", message: "Clock in to mark this task done" } : null,
         actions: [
           { key: "extend", label: "Extend date" },
           { key: "delegate", label: "Delegate" },
-          { key: "manager-done", label: "Mark done" },
+          { key: "manager-done", label: "Mark done", disabled: needsClockIn },
         ],
       };
     }

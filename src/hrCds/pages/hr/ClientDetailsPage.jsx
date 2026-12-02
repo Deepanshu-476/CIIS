@@ -19,6 +19,8 @@ import CIISLoader from '../../../Loader/CIISLoader';
 import { ServiceProgressCard } from './Client.jsx';
 import './client-management.css';
 import './ClientPlansPage.css';
+import { getClientStatus, getRenewalInfo, getPlanLabel, getCallLink, getWhatsAppLink } from '../../utils/clientHealth';
+import { FiMessageCircle, FiRefreshCw } from 'react-icons/fi';
 
 const getAuthToken = () => accountStorage.getItem('token') || accountStorage.getItem('authToken');
 
@@ -45,12 +47,15 @@ const usersApi = axios.create({
   });
 });
 
+// Safety cap: a client with thousands of tasks must not keep the page waiting forever.
+const MAX_TASK_PAGES = 30;
+
 const fetchAllClientTasks = async clientId => {
   const allTasks = [];
   let page = 1;
   let hasNext = true;
 
-  while (hasNext) {
+  while (hasNext && page <= MAX_TASK_PAGES) {
     const response = await tasksApi.get(`/client/${clientId}`, {
       params: { page, limit: 100 },
     });
@@ -76,29 +81,36 @@ const ClientDetailsPage = () => {
   const [selectedSubIndex, setSelectedSubIndex] = useState('all');
   const [loading, setLoading] = useState(!location.state?.client);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
+  // Clients audit bug 01: the page waited for the client AND every page of its tasks before
+  // showing anything, so a large or slow client sat on the loader. The client now renders as soon
+  // as it arrives; tasks load in the background and errors show a Retry button.
   useEffect(() => {
+    let cancelled = false;
     const loadClientDetails = async () => {
+      setError('');
+      if (!location.state?.client || reloadKey > 0) setLoading(true);
       try {
-        setLoading(true);
-        const [clientRes, tasksRes] = await Promise.all([
-          clientApi.get(`/${clientId}`),
-          fetchAllClientTasks(clientId).catch(() => []),
-        ]);
-
+        const clientRes = await clientApi.get(`/${clientId}`);
+        if (cancelled) return;
         if (clientRes.data?.success) {
           setClient(clientRes.data.data);
         } else {
           setError(clientRes.data?.message || 'Client details not found');
         }
-
-        setClientTasks(Array.isArray(tasksRes) ? tasksRes : []);
       } catch (err) {
+        if (cancelled) return;
         console.error('Error loading client details:', err);
-        setError(err.response?.data?.message || 'Failed to load client details');
+        setError(err.code === 'ECONNABORTED'
+          ? 'The server took too long to answer. Please try again.'
+          : err.response?.data?.message || 'Failed to load client details');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
+      fetchAllClientTasks(clientId)
+        .then(tasksRes => { if (!cancelled) setClientTasks(Array.isArray(tasksRes) ? tasksRes : []); })
+        .catch(() => { if (!cancelled) setClientTasks([]); });
     };
 
     if (clientId) loadClientDetails();
@@ -111,8 +123,11 @@ const ClientDetailsPage = () => {
       }
     };
     window.addEventListener('clientTask:created', handleTaskCreated);
-    return () => window.removeEventListener('clientTask:created', handleTaskCreated);
-  }, [clientId]);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('clientTask:created', handleTaskCreated);
+    };
+  }, [clientId, reloadKey]);
 
   useEffect(() => {
     const fetchProjectManagers = async () => {
@@ -194,6 +209,14 @@ const ClientDetailsPage = () => {
         <div className="ClientPlansPage-alert ClientPlansPage-alert--error">
           <FiAlertCircle size={16} />
           <span>{error || 'Client details not found'}</span>
+          <button
+            type="button"
+            className="ClientManagement-btn ClientManagement-btn--outlined"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setReloadKey(key => key + 1)}
+          >
+            <FiRefreshCw /> Retry
+          </button>
         </div>
       </div>
     );
@@ -248,18 +271,33 @@ const ClientDetailsPage = () => {
           </div>
           <div className="ClientDetailsPage-title-block">
             <div className="ClientDetailsPage-kicker">Client Details</div>
-            <h1>{client.client || 'Client'}</h1>
+            {/* Company first, contact person second (audit: clients were hard to tell apart). */}
+            <h1>{client.company || client.client || 'Client'}</h1>
             <div className="ClientDetailsPage-meta-row">
-              {client.company && <span><FiBriefcase />{client.company}</span>}
+              {client.company && client.client && <span><FiUsers />{client.client}</span>}
               {client.city && <span><FiMapPin />{client.city}</span>}
+              <span><FiBriefcase />{getPlanLabel(client)}</span>
+              <span><FiClock />{getRenewalInfo(client).label}</span>
             </div>
           </div>
         </div>
         <div className="ClientDetailsPage-hero-actions">
-          <span className={`ClientManagement-status-chip ClientManagement-status-chip--${client.status === 'Active' ? 'active' : client.status === 'On Hold' ? 'on-hold' : 'default'}`}>
-            <span className="ClientManagement-status-dot"></span>
-            {client.status || 'Unknown'}
-          </span>
+          {(() => {
+            const status = getClientStatus(client);
+            const chip = status.key === 'active' ? 'active' : status.key === 'on-hold' ? 'on-hold' : 'default';
+            return (
+              <span className={`ClientManagement-status-chip ClientManagement-status-chip--${chip}`}>
+                <span className="ClientManagement-status-dot"></span>
+                {status.label}
+              </span>
+            );
+          })()}
+          {getCallLink(client.phone) && (
+            <a className="ClientManagement-btn ClientManagement-btn--outlined" href={getCallLink(client.phone)}><FiPhone /> Call</a>
+          )}
+          {getWhatsAppLink(client.phone) && (
+            <a className="ClientManagement-btn ClientManagement-btn--outlined" style={{ color: '#16a34a' }} href={getWhatsAppLink(client.phone, `Hello ${client.client || ''},`)} target="_blank" rel="noopener noreferrer"><FiMessageCircle /> WhatsApp</a>
+          )}
           {client.companyCode && <span className="ClientManagement-company-code-badge">Code: {client.companyCode}</span>}
         </div>
       </section>
@@ -275,14 +313,14 @@ const ClientDetailsPage = () => {
         <div className="ClientDetailsPage-stat">
           <FiClock />
           <div>
-            <strong>{pendingTasks}</strong>
+            <strong>{clientTasks === null ? '…' : pendingTasks}</strong>
             <span>Pending Tasks</span>
           </div>
         </div>
         <div className="ClientDetailsPage-stat">
           <FiCheckCircle />
           <div>
-            <strong>{completedTasks}</strong>
+            <strong>{clientTasks === null ? '…' : completedTasks}</strong>
             <span>Completed Tasks</span>
           </div>
         </div>

@@ -39,7 +39,9 @@ import {
   FiChevronUp,
   FiCreditCard,
   FiUpload,
-  FiDownload
+  FiDownload,
+  FiPhone,
+  FiMessageCircle
 } from 'react-icons/fi';
 import { downloadBackendReport } from '../../../utils/exportUtils';
 
@@ -47,6 +49,19 @@ import { downloadBackendReport } from '../../../utils/exportUtils';
 import { FaTasks, FaProjectDiagram, FaCity, FaRupeeSign } from 'react-icons/fa';
 import { Repeat } from 'lucide-react';
 import usePageActionAccess from '../../../hooks/usePageActionAccess';
+import { hasCompanyPlanAccess } from '../../components/PageAccessGate';
+import {
+  getClientStatus,
+  getRenewalInfo,
+  getPlanLabel,
+  getLastPayment as getClientLastPayment,
+  getReceivedAmount,
+  getOutstandingAmount,
+  formatClientDate,
+  getCallLink,
+  getWhatsAppLink,
+  pluralize,
+} from '../../utils/clientHealth';
 
 
 
@@ -1972,9 +1987,10 @@ const ServicesModal = ({ open, onClose, services, onAddService, onDeleteService,
     }
   };
 
-  const filteredServices = companyCode 
+  const filteredServices = (companyCode
     ? services.filter(service => service.companyCode === companyCode)
-    : services;
+    : services
+  ).slice().sort((a, b) => String(a.servicename || '').localeCompare(String(b.servicename || ''), undefined, { sensitivity: 'base' }));
 
   if (!open) return null;
 
@@ -3457,6 +3473,7 @@ const ClientManagement = () => {
   const [openFilterDropdown, setOpenFilterDropdown] = useState('');
 
   const [tasksStats, setTasksStats] = useState({
+    loaded: false,
     pendingTasks: 0,
     overdueTasks: 0
   });
@@ -3506,15 +3523,20 @@ const ClientManagement = () => {
     }
   };
 
-  const handleApproveServiceRequest = async (requestId) => {
+  const handleApproveServiceRequest = async (requestId, nextStatus = 'Approved') => {
     if (!requestId) return;
     try {
       setApprovingRequestId(requestId);
-      const response = await api.patch(`/service-enquiries/${requestId}/status`, { status: 'Approved' });
+      const response = await api.patch(`/service-enquiries/${requestId}/status`, { status: nextStatus });
       if (response.data?.success) {
         setServiceRequests(prev => prev.map(request => (
           request._id === requestId ? response.data.data : request
         )));
+        if (nextStatus !== 'Approved') {
+          setSuccess(nextStatus === 'Closed' ? 'Service request declined.' : 'Service request marked as contacted.');
+          setError('');
+          return;
+        }
         const approvalEmail = response.data?.approvalEmail;
         setSuccess(
           approvalEmail?.sent
@@ -3571,14 +3593,19 @@ const ClientManagement = () => {
       return { label: 'Inactive', className: 'ClientManagement-badge--error' };
     }
 
+    if (statusKey === 'plan expired') {
+      return { label: 'Plan expired', className: 'ClientManagement-badge--error' };
+    }
+
     return { label: normalizedStatus || 'N/A', className: 'ClientManagement-badge--info' };
   };
 
   const getCompanyStatusSummary = (statusCounts) => {
-    const preferredLabels = ['Active', 'On Hold', 'Inactive'];
+    const preferredLabels = ['Active', 'Plan expired', 'On hold', 'Inactive'];
     const preferredEntries = [
       ['Active', statusCounts.Active || 0],
-      ['On Hold', statusCounts['On Hold'] || 0],
+      ['Plan expired', statusCounts['Plan expired'] || 0],
+      ['On hold', statusCounts['On hold'] || 0],
       ['Inactive', statusCounts.Inactive || 0]
     ].filter(([, count]) => count > 0);
     const extraEntries = Object.entries(statusCounts || {})
@@ -3641,8 +3668,8 @@ const ClientManagement = () => {
         (rawClientName || rawCompanyName).toLowerCase().replace(/\s+/g, ' ') ||
         companyClient._id
       );
-      const subscriptionInfo = getLatestSubscriptionInfo(companyClient);
-      const isExpired = subscriptionInfo.isExpired || companyClient.status !== 'Active';
+      const effectiveStatus = getClientStatus(companyClient);
+      const isExpired = effectiveStatus.key === 'expired';
       const derivedClientCode =
         companyClient.clientCode ||
         companyClient.code ||
@@ -3681,11 +3708,19 @@ const ClientManagement = () => {
       if (rawCompanyName && (!group.businessName || group.businessName === group.client)) {
         group.businessName = rawCompanyName;
       }
-      const companyStatus = getCompanyStatusMeta(companyClient.status).label;
+      const companyStatus = effectiveStatus.label;
       group.totalCompanies += 1;
-      group.activeCompanies += companyClient.status === 'Active' && !isExpired ? 1 : 0;
+      group.activeCompanies += effectiveStatus.key === 'active' ? 1 : 0;
       group.expiredCompanies += isExpired ? 1 : 0;
       group.totalRevenue += getClientRevenue(companyClient);
+      group.receivedAmount = (group.receivedAmount || 0) + getReceivedAmount(companyClient);
+      group.outstandingAmount = (group.outstandingAmount || 0) + getOutstandingAmount(companyClient);
+      if (!group.phone && companyClient.phone) group.phone = companyClient.phone;
+      // Nearest renewal of the group (first plan to end), for the Renewal column.
+      const renewal = getRenewalInfo(companyClient);
+      if (renewal.daysLeft !== null && (group.nextRenewal?.daysLeft == null || renewal.daysLeft < group.nextRenewal.daysLeft)) {
+        group.nextRenewal = renewal;
+      }
       group.statusCounts[companyStatus] = (group.statusCounts[companyStatus] || 0) + 1;
       group.companies.push(companyClient);
     });
@@ -3969,7 +4004,7 @@ const ClientManagement = () => {
       if (!clients.length) {
         setTaskCounts({});
         setOverdueClients([]);
-        setTasksStats({ pendingTasks: 0, overdueTasks: 0 });
+        setTasksStats({ loaded: !loading, pendingTasks: 0, overdueTasks: 0 });
         return;
       }
       try {
@@ -4009,7 +4044,7 @@ const ClientManagement = () => {
         });
         setTaskCounts(counts);
         setOverdueClients(overdueClientsData);
-        setTasksStats({ pendingTasks, overdueTasks });
+        setTasksStats({ loaded: true, pendingTasks, overdueTasks });
       } catch (error) {
         if (!cancelled) console.error('Error loading task summaries:', error);
       }
@@ -4474,7 +4509,7 @@ const ClientManagement = () => {
               >
                 <FiBriefcase /> Services ({services.length})
               </button>
-              {canManageClientPlans && (
+              {canManageClientPlans && hasCompanyPlanAccess('client-plans') && (
                 <button
                   className="ClientManagement-btn ClientManagement-btn--outlined"
                   onClick={() => navigate('/ciisUser/client-plans')}
@@ -4502,12 +4537,6 @@ const ClientManagement = () => {
               >
                 <FiPlus /> Add Client
               </button>
-              <button
-                className="ClientManagement-btn ClientManagement-btn--outlined"
-                onClick={() => fetchData()}
-              >
-                <FiRefreshCw /> Refresh
-              </button>
             </div>
           </div>
         </div>
@@ -4515,23 +4544,25 @@ const ClientManagement = () => {
 
       <div className="ClientManagement-stats-griddd">
         {[
-          { label: 'Total Clients', value: totalClientsCount, color: 'primary', icon: <FiUsers /> },
-          { label: 'Active Clients', value: activeClientsCount, color: 'success', icon: <FiCheckCircle /> },
-          { label: 'Pending Tasks', value: tasksStats.pendingTasks, color: 'warning', icon: <FiClock /> },
-          { label: 'Overdue Tasks', value: tasksStats.overdueTasks, color: 'error', icon: <FiAlertCircle /> },
-          { label: 'Services', value: services.length, color: 'info', icon: <FiBriefcase /> },
-          { label: 'Service Requests', value: pendingServiceRequestsCount, color: 'purple', icon: <FiBell />, notify: pendingServiceRequestsCount > 0 }
+          { label: 'Total Clients', value: loading ? '…' : totalClientsCount, color: 'primary', icon: <FiUsers /> },
+          { label: 'Active Clients', value: loading ? '…' : activeClientsCount, hint: loading ? '' : 'plan running', color: 'success', icon: <FiCheckCircle /> },
+          // Overdue is part of the open work: "Open Tasks" counts every unfinished task and
+          // "Overdue" is the late part of it, so Overdue can never exceed it (audit 2).
+          { label: 'Open Tasks', value: tasksStats.loaded ? tasksStats.pendingTasks + tasksStats.overdueTasks : '…', hint: tasksStats.loaded ? `incl. ${tasksStats.overdueTasks} overdue` : '', color: 'warning', icon: <FiClock /> },
+          { label: 'Overdue Tasks', value: tasksStats.loaded ? tasksStats.overdueTasks : '…', color: 'error', icon: <FiAlertCircle /> },
+          { label: 'Services', value: loading ? '…' : services.length, color: 'info', icon: <FiBriefcase /> },
+          { label: 'Pending Requests', value: loading ? '…' : pendingServiceRequestsCount, color: 'purple', icon: <FiBell />, notify: !loading && pendingServiceRequestsCount > 0 }
         ].map((stat, index) => (
           <div
             key={index}
-            className={`ClientManagement-stat-card ClientManagement-stat-card--${stat.color} ${['Overdue Tasks', 'Service Requests'].includes(stat.label) ? 'ClientManagement-stat-card--clickable' : ''} ${stat.notify ? 'ClientManagement-stat-card--notify' : ''}`}
-            onClick={stat.label === 'Overdue Tasks' ? () => setOverdueClientsModal(true) : stat.label === 'Service Requests' ? () => setServiceRequestsModal(true) : undefined}
-            role={['Overdue Tasks', 'Service Requests'].includes(stat.label) ? 'button' : undefined}
-            tabIndex={['Overdue Tasks', 'Service Requests'].includes(stat.label) ? 0 : undefined}
-            onKeyDown={['Overdue Tasks', 'Service Requests'].includes(stat.label) ? (e) => {
+            className={`ClientManagement-stat-card ClientManagement-stat-card--${stat.color} ${['Overdue Tasks', 'Pending Requests'].includes(stat.label) ? 'ClientManagement-stat-card--clickable' : ''} ${stat.notify ? 'ClientManagement-stat-card--notify' : ''}`}
+            onClick={stat.label === 'Overdue Tasks' ? () => setOverdueClientsModal(true) : stat.label === 'Pending Requests' ? () => setServiceRequestsModal(true) : undefined}
+            role={['Overdue Tasks', 'Pending Requests'].includes(stat.label) ? 'button' : undefined}
+            tabIndex={['Overdue Tasks', 'Pending Requests'].includes(stat.label) ? 0 : undefined}
+            onKeyDown={['Overdue Tasks', 'Pending Requests'].includes(stat.label) ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 if (stat.label === 'Overdue Tasks') setOverdueClientsModal(true);
-                if (stat.label === 'Service Requests') setServiceRequestsModal(true);
+                if (stat.label === 'Pending Requests') setServiceRequestsModal(true);
               }
             } : undefined}
           >
@@ -4548,6 +4579,7 @@ const ClientManagement = () => {
                 <div>
                   <small className="ClientManagement-text-muted">{stat.label}</small>
                   <p className="ClientManagement-stat-card-value">{stat.value}</p>
+                  {stat.hint && <small className="ClientManagement-text-muted ClientManagement-stat-card-hint">{stat.hint}</small>}
                 </div>
               </div>
             </div>
@@ -4642,17 +4674,7 @@ const ClientManagement = () => {
               {renderFilterDropdown('service', 'All Services', filters.service, serviceFilterOptions)}
             </div>
             
-            <div>
-              <button
-                className="ClientManagement-btn ClientManagement-btn--primary ClientManagement-w-100"
-                onClick={() => {
-                  navigate('/ciisUser/emp-client/add-new');
-                }}
-                disabled={services.length === 0 || (!companyCode && !companyIdentifier)}
-              >
-                <FiPlus /> New Client
-              </button>
-            </div>
+
           </div>
         </div>
         
@@ -4681,16 +4703,15 @@ const ClientManagement = () => {
           ) : clientPortfolioGroups.length > 0 ? (
             <>
               <div className="ClientManagement-table-container">
-                <table className="ClientManagement-data-table">
+                <table className="ClientManagement-data-table ClientManagement-clients-table">
                   <thead>
                     <tr>
-                      <th>Client Name</th>
-                      <th>Total Companies</th>
-                      <th>Company Status</th>
-                      <th>Active Companies</th>
-                      <th>Expired Companies</th>
-                      <th>Total Revenue</th>
-                      <th className="ClientManagement-text-center">Actions</th>
+                      <th>Client</th>
+                      <th>Status</th>
+                      <th>Plan renewal</th>
+                      <th>Received</th>
+                      <th>Outstanding</th>
+                      <th className="ClientManagement-text-center">Quick actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -4699,60 +4720,84 @@ const ClientManagement = () => {
                       const secondaryContact = clientGroup.contactPerson || (
                         clientGroup.client && clientGroup.client !== primaryDisplayName ? clientGroup.client : ''
                       );
+                      const statusItems = getCompanyStatusSummary(clientGroup.statusCounts);
+                      const singleCompany = clientGroup.totalCompanies === 1;
+                      const renewal = clientGroup.nextRenewal;
+                      const callLink = getCallLink(clientGroup.phone);
+                      const whatsAppLink = getWhatsAppLink(clientGroup.phone, `Hello ${secondaryContact || primaryDisplayName},`);
+                      const openGroup = () => setCompaniesDrawer({ open: true, clientGroup });
                       return (
-                        <tr key={clientGroup._id}>
+                        // The whole row opens the client (audit 9); the buttons stop the click.
+                        <tr
+                          key={clientGroup._id}
+                          className="ClientManagement-clickable-row"
+                          onClick={openGroup}
+                          onKeyDown={(event) => { if (event.key === 'Enter') openGroup(); }}
+                          tabIndex={0}
+                        >
                           <td>
                             <div className="ClientManagement-client-cell">
                               <div>
                                 <p className="ClientManagement-font-bold">{primaryDisplayName}</p>
                                 <small className="ClientManagement-text-muted ClientManagement-client-cell-secondary">
                                   {secondaryContact ? `${secondaryContact} • ` : ''}
-                                  Code: {clientGroup.clientCode || `CL-${String(clientGroup._id || '').slice(-4).toUpperCase()}`}
-                                </small>
-                                <small className="ClientManagement-text-muted ClientManagement-client-cell-mobile">
-                                  {clientGroup.totalCompanies} companies
+                                  {singleCompany ? `Code: ${clientGroup.clientCode || `CL-${String(clientGroup._id || '').slice(-4).toUpperCase()}`}` : pluralize(clientGroup.totalCompanies, 'company', 'companies')}
                                 </small>
                               </div>
                             </div>
                           </td>
                           <td>
-                            <div className="ClientManagement-badge ClientManagement-badge--info">
-                              {clientGroup.totalCompanies} Companies
-                            </div>
-                          </td>
-                          <td>
                             <div className="ClientManagement-status-summary">
-                              {getCompanyStatusSummary(clientGroup.statusCounts).map((statusItem) => (
+                              {statusItems.map((statusItem) => (
                                 <span
                                   key={statusItem.label}
                                   className={`ClientManagement-badge ${statusItem.className}`}
                                 >
-                                  {statusItem.label}
+                                  {singleCompany ? statusItem.label.replace(/^1 /, '') : statusItem.label}
                                 </span>
                               ))}
                             </div>
                           </td>
                           <td>
-                            <div className="ClientManagement-badge ClientManagement-badge--success">
-                              {clientGroup.activeCompanies} Active
-                            </div>
+                            {renewal ? (
+                              <div className={`ClientManagement-renewal ClientManagement-renewal--${renewal.tone}`}>
+                                <strong>{renewal.label}</strong>
+                                <small>{renewal.detail}</small>
+                              </div>
+                            ) : <span className="ClientManagement-text-muted">No plan</span>}
                           </td>
                           <td>
-                            <div className={`ClientManagement-badge ${clientGroup.expiredCompanies > 0 ? 'ClientManagement-badge--warning' : 'ClientManagement-badge--success'}`}>
-                              {clientGroup.expiredCompanies} Expired
-                            </div>
+                            <p className="ClientManagement-font-bold">{formatCurrency(clientGroup.receivedAmount)}</p>
                           </td>
                           <td>
-                            <p className="ClientManagement-font-bold">{formatCurrency(clientGroup.totalRevenue)}</p>
+                            <p className={`ClientManagement-font-bold ${clientGroup.outstandingAmount > 0 ? 'ClientManagement-text-danger' : ''}`}>{formatCurrency(clientGroup.outstandingAmount)}</p>
                           </td>
                           <td className="ClientManagement-text-center">
-                            <div className="ClientManagement-actions-cell">
-                              <button
-                                className="ClientManagement-action-button ClientManagement-action-button--primary"
-                                onClick={() => setCompaniesDrawer({ open: true, clientGroup })}
-                                title="View Companies"
+                            <div className="ClientManagement-actions-cell" onClick={(event) => event.stopPropagation()}>
+                              <a
+                                className={`ClientManagement-action-button ClientManagement-contact-button ${callLink ? '' : 'is-disabled'}`}
+                                href={callLink || undefined}
+                                title={callLink ? `Call ${clientGroup.phone}` : 'No phone number saved'}
+                                aria-label={`Call ${primaryDisplayName}`}
                               >
-                                <FiEye />
+                                <FiPhone />
+                              </a>
+                              <a
+                                className={`ClientManagement-action-button ClientManagement-contact-button ClientManagement-contact-button--whatsapp ${whatsAppLink ? '' : 'is-disabled'}`}
+                                href={whatsAppLink || undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={whatsAppLink ? 'WhatsApp' : 'No phone number saved'}
+                                aria-label={`WhatsApp ${primaryDisplayName}`}
+                              >
+                                <FiMessageCircle />
+                              </a>
+                              <button
+                                type="button"
+                                className="ClientManagement-btn ClientManagement-btn--outlined ClientManagement-open-button"
+                                onClick={openGroup}
+                              >
+                                Open
                               </button>
                             </div>
                           </td>
@@ -4850,7 +4895,7 @@ const ClientManagement = () => {
               <div>
                 <h3>{companiesDrawer.clientGroup.businessName || companiesDrawer.clientGroup.client}</h3>
                 <p className="ClientManagement-text-muted">
-                  {companiesDrawer.clientGroup.totalCompanies} companies • {companiesDrawer.clientGroup.totalRevenue > 0 ? `${formatCurrency(companiesDrawer.clientGroup.totalRevenue)} revenue` : 'No billed revenue yet'}
+                  {pluralize(companiesDrawer.clientGroup.totalCompanies, 'company', 'companies')} • {companiesDrawer.clientGroup.receivedAmount > 0 ? `${formatCurrency(companiesDrawer.clientGroup.receivedAmount)} received` : 'No payment received yet'}{companiesDrawer.clientGroup.outstandingAmount > 0 ? ` • ${formatCurrency(companiesDrawer.clientGroup.outstandingAmount)} outstanding` : ''}
                 </p>
               </div>
               <button
@@ -4882,8 +4927,10 @@ const ClientManagement = () => {
                   const latestSubscription = Array.isArray(companyClient.subscription) && companyClient.subscription.length > 0
                     ? companyClient.subscription[companyClient.subscription.length - 1]
                     : null;
-                  const lastPayment = getLastPayment(companyClient);
-                  const companyStatus = getCompanyStatusMeta(companyClient.status);
+                  const lastPayment = getClientLastPayment(companyClient);
+                  const effectiveStatus = getClientStatus(companyClient);
+                  const companyStatus = getCompanyStatusMeta(effectiveStatus.label);
+                  const renewalInfo = getRenewalInfo(companyClient);
 
                   return (
                     <div key={companyClient._id} className="ClientManagement-company-card">
@@ -4913,18 +4960,18 @@ const ClientManagement = () => {
                         <span>
                           Status: <span className={`ClientManagement-badge ${companyStatus.className}`}>{companyStatus.label}</span>
                         </span>
-                        <span>Active Plan: {latestSubscription?.planName || 'N/A'}</span>
+                        <span>Plan: {getPlanLabel(companyClient)}</span>
                         <span>Total Services: {Array.isArray(companyClient.services) ? companyClient.services.length : 0}</span>
                         <span>Total Tasks: {stats.total || 0}</span>
                         <span>
-                          Last Payment: {lastPayment ? `${formatCurrency(lastPayment.amount)} on ${new Date(lastPayment.verifiedAt || lastPayment.uploadDate).toLocaleDateString()}` : 'N/A'}
+                          Last payment: {lastPayment ? `${formatCurrency(lastPayment.amount)} on ${formatClientDate(lastPayment.date)}` : 'No payment recorded'}
                         </span>
                       </div>
 
                       {subscriptionInfo.endDate && (
-                        <div className={`ClientManagement-subscription-badge ${subscriptionInfo.isExpired ? 'ClientManagement-subscription-expired' : 'ClientManagement-subscription-active'}`}>
-                          <small>Expires</small>
-                          <strong>{subscriptionInfo.formattedEndDate}</strong>
+                        <div className={`ClientManagement-subscription-badge ${renewalInfo.daysLeft !== null && renewalInfo.daysLeft < 0 ? 'ClientManagement-subscription-expired' : 'ClientManagement-subscription-active'}`}>
+                          <small>{renewalInfo.daysLeft !== null && renewalInfo.daysLeft < 0 ? 'Plan ended' : 'Plan ends'}</small>
+                          <strong>{formatClientDate(subscriptionInfo.endDate)} · {renewalInfo.label}</strong>
                         </div>
                       )}
 
@@ -5535,7 +5582,7 @@ const ClientManagement = () => {
         <div className="ClientManagement-modal-overlay" onClick={() => setServiceRequestsModal(false)}>
           <div className="ClientManagement-modal" onClick={(e) => e.stopPropagation()}>
             <div className="ClientManagement-modal__header">
-              <h3>New Service Requests</h3>
+              <h3>Service Requests · {pendingServiceRequestsCount} pending</h3>
               <button className="ClientManagement-close-btn" onClick={() => setServiceRequestsModal(false)}>
                 <FiX />
               </button>
@@ -5543,7 +5590,12 @@ const ClientManagement = () => {
             <div className="ClientManagement-modal__content">
               {serviceRequests.length > 0 ? (
                 <div className="ClientManagement-service-request-list">
-                  {serviceRequests.map((request) => (
+                  {[...serviceRequests].sort((a, b) => {
+                    // Pending first (the card counts pending only), newest first inside each group.
+                    const aPending = (a.status || 'Pending') === 'Pending' ? 0 : 1;
+                    const bPending = (b.status || 'Pending') === 'Pending' ? 0 : 1;
+                    return aPending - bPending || new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+                  }).map((request) => (
                     <div key={request._id} className="ClientManagement-service-request-item">
                       <div>
                         <p className="ClientManagement-service-request-name">{request.serviceName}</p>
@@ -5551,7 +5603,7 @@ const ClientManagement = () => {
                           Requested by {request.clientName || 'Client'}{request.companyName ? ` • ${request.companyName}` : ''}
                         </small>
                         <small className="ClientManagement-text-muted ClientManagement-block ClientManagement-mt-1">
-                          {request.createdAt ? new Date(request.createdAt).toLocaleString() : 'Date not available'}
+                          {request.createdAt ? formatClientDate(request.createdAt) : 'Date not available'}
                         </small>
                         {request.requirement && (
                           <small className="ClientManagement-text-muted ClientManagement-block ClientManagement-mt-1">
@@ -5568,15 +5620,36 @@ const ClientManagement = () => {
                         <span className={`ClientManagement-service-request-status ClientManagement-service-request-status--${String(request.status || 'Pending').toLowerCase().replace(/\s+/g, '-')}`}>
                           {request.status || 'Pending'}
                         </span>
-                        {(request.status || 'Pending') !== 'Approved' && (
-                          <button
-                            type="button"
-                            className="ClientManagement-btn ClientManagement-btn--success ClientManagement-service-request-approve"
-                            onClick={() => handleApproveServiceRequest(request._id)}
-                            disabled={approvingRequestId === request._id}
-                          >
-                            <FiCheckCircle /> {approvingRequestId === request._id ? 'Approving...' : 'Approve'}
-                          </button>
+                        {!['Approved', 'Closed'].includes(request.status || 'Pending') && (
+                          <>
+                            <button
+                              type="button"
+                              className="ClientManagement-btn ClientManagement-btn--success ClientManagement-service-request-approve"
+                              onClick={() => handleApproveServiceRequest(request._id)}
+                              disabled={approvingRequestId === request._id}
+                              title="Approve: adds the service to the client and emails them"
+                            >
+                              <FiCheckCircle /> {approvingRequestId === request._id ? 'Saving...' : 'Approve'}
+                            </button>
+                            {(request.status || 'Pending') === 'Pending' && (
+                              <button
+                                type="button"
+                                className="ClientManagement-btn ClientManagement-btn--outlined"
+                                onClick={() => handleApproveServiceRequest(request._id, 'Contacted')}
+                                disabled={approvingRequestId === request._id}
+                              >
+                                <FiPhone /> Mark contacted
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ClientManagement-btn ClientManagement-btn--outlined"
+                              onClick={() => handleApproveServiceRequest(request._id, 'Closed')}
+                              disabled={approvingRequestId === request._id}
+                            >
+                              <FiXCircle /> Decline
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

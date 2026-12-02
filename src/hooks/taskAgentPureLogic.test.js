@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AI_ENDPOINTS } from '../constants/aiEndpoints.js';
+import { DEVANAGARI_RE, transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish.js';
 import {
     isConfirmationIntent,
     isRefusalOrEditIntent,
@@ -3369,6 +3370,30 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
             active = res.activeVoiceFrames;
         }
         assert.equal(silStart, null);
+    });
+
+    test('67. Devanagari-to-Hinglish converts Hindi & CRM words cleanly while preserving English', () => {
+        const spoken = 'मेरा टास्क बना दो प्रायोरिटी हाई स्टेटस पेंडिंग है';
+        const out = transliterateDevanagariToHinglish(spoken);
+        assert.equal(DEVANAGARI_RE.test(out), false, `Expected no Devanagari in "${out}"`);
+        assert.equal(out, 'mera task bana do priority high status pending hai');
+
+        // Pure English and already-Hinglish text passes through untouched
+        const ascii = 'Create task "Audit GST" Priority: High at 6:00 PM';
+        assert.equal(transliterateDevanagariToHinglish(ascii), ascii);
+    });
+
+    test('68. Devanagari-to-Hinglish handles digits, danda punctuation, conjuncts, and mixed bubbles', () => {
+        const mixed = '• **Priority**: हाई\nकल सुबह ९:३० बजे क्लाइंट मीटिंग रखो।';
+        const out = transliterateDevanagariToHinglish(mixed);
+        assert.equal(DEVANAGARI_RE.test(out), false, `Expected no Devanagari in "${out}"`);
+        assert.match(out, /\*\*Priority\*\*: high/);
+        assert.match(out, /kal subah 9:30 baje client meeting rakho\./);
+
+        // Phonetic fallback on non-dictionary Hindi words still removes Devanagari completely
+        const unknown = transliterateDevanagariToHinglish('अक्षय का परीक्षा परिणाम');
+        assert.equal(DEVANAGARI_RE.test(unknown), false);
+        assert.ok(unknown.length > 5);
     });
 
 });

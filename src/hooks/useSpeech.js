@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axiosInstance from '../utils/axiosConfig';
+import { transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish';
 import {
     isSilenceHallucination,
     isSelfEcho,
@@ -237,7 +238,9 @@ export default function useSpeech({
             return;
         }
 
-        const clean = collapseRepeatedUtterance(String(text || '').trim());
+        const clean = transliterateDevanagariToHinglish(
+            collapseRepeatedUtterance(String(text || '').trim())
+        );
         if (!clean) {
             updateTranscriptDiag({ text: '', dropped: true, reason: 'too short', durationMs: speechDur });
             autoRearm();
@@ -778,20 +781,23 @@ export default function useSpeech({
                 for (let i = e.resultIndex; i < e.results.length; i += 1) {
                     const r = e.results[i];
                     if (r.isFinal) {
-                        const chunk = r[0].transcript.trim();
+                        const chunk = transliterateDevanagariToHinglish(r[0].transcript.trim());
                         if (chunk) {
                             accumulatedTextRef.current = (
                                 accumulatedTextRef.current ? accumulatedTextRef.current + ' ' + chunk : chunk
                             ).trim();
                         }
                     } else {
+                        const interimChunk = transliterateDevanagariToHinglish(r[0].transcript.trim());
                         currentInterim = (
-                            currentInterim ? currentInterim + ' ' + r[0].transcript.trim() : r[0].transcript.trim()
+                            currentInterim ? currentInterim + ' ' + interimChunk : interimChunk
                         ).trim();
                     }
                 }
                 uncommittedInterimRef.current = currentInterim;
-                const display = (accumulatedTextRef.current + (currentInterim ? ' ' + currentInterim : '')).trim();
+                const display = transliterateDevanagariToHinglish(
+                    (accumulatedTextRef.current + (currentInterim ? ' ' + currentInterim : '')).trim()
+                );
                 setInterim(display);
 
                 // Detect immediate finish/control keywords in interim text

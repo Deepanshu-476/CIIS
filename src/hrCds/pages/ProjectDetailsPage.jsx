@@ -306,9 +306,9 @@ const ProjectDetailsPage = () => {
   const [teamSummary, setTeamSummary] = useState([]);
   const [taskView, setTaskView] = useState("list");
   const taskViewRef = useRef("list");
-  const [boardVisibleCounts, setBoardVisibleCounts] = useState({});
+  const [boardPages, setBoardPages] = useState({});
   useEffect(() => {
-    setBoardVisibleCounts({});
+    setBoardPages({});
   }, [projectId, taskFilter, taskAssigneeFilter, taskSearchTerm]);
   const [showDoneGroup, setShowDoneGroup] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -2407,14 +2407,15 @@ const ProjectDetailsPage = () => {
     <div className="pdv-board">
       {BOARD_COLUMNS.map((column) => {
         const items = displayedTasks.filter((task) => column.match(getEffectiveTaskStatus(task)));
-        const visibleCount = boardVisibleCounts[column.key] || 20;
+        const pageCount = Math.max(1, Math.ceil(items.length / 10));
+        const page = Math.min(boardPages[column.key] || 1, pageCount);
         return (
           <div className={`pdv-board-col pdv-board-${column.key.replace(" ", "-")}`} key={column.key}>
             <div className="pdv-board-head">
               <span>{column.label}</span>
               <span className="pdv-count">{items.length}</span>
             </div>
-            {items.slice(0, visibleCount).map((task) => (
+            {items.slice((page - 1) * 10, page * 10).map((task) => (
               <button type="button" className="pdv-board-card" key={task._id} onClick={() => setDetailTaskId(task._id)}>
                 <span className="pdv-board-title">{task.title}</span>
                 <span className="pdv-board-meta">
@@ -2424,10 +2425,12 @@ const ProjectDetailsPage = () => {
               </button>
             ))}
             {items.length === 0 && <p className="pdv-board-empty">Nothing here</p>}
-            {items.length > visibleCount && (
-              <button type="button" className="pdv-link-btn" onClick={() => setBoardVisibleCounts((previous) => ({ ...previous, [column.key]: visibleCount + 20 }))}>
-                Show more ({items.length - visibleCount} remaining)
-              </button>
+            {pageCount > 1 && (
+              <nav className="pdv-board-pager" aria-label={`${column.label} pages`}>
+                <button type="button" onClick={() => setBoardPages(previous => ({ ...previous, [column.key]: page - 1 }))} disabled={page === 1} aria-label={`Previous ${column.label} page`}>Previous</button>
+                <span>{page} / {pageCount}</span>
+                <button type="button" onClick={() => setBoardPages(previous => ({ ...previous, [column.key]: page + 1 }))} disabled={page === pageCount} aria-label={`Next ${column.label} page`}>Next</button>
+              </nav>
             )}
           </div>
         );

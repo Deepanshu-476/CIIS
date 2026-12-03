@@ -290,6 +290,7 @@ const TaskDetailsModal = ({
   onClose,
   onStatusChange,
   onRemarkAdded,
+  onQualityReviewSaved,
   employeeInfo,
   canEdit = true,
   mentionUsers = []
@@ -301,9 +302,56 @@ const TaskDetailsModal = ({
   const [remarkText, setRemarkText] = useState('');
   const [selectedMentionIds, setSelectedMentionIds] = useState([]);
   const [isSubmittingRemark, setIsSubmittingRemark] = useState(false);
+  const [reviewOutcomeLoading, setReviewOutcomeLoading] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [localReviews, setLocalReviews] = useState(() => (Array.isArray(task.qualityReviews) ? task.qualityReviews : []));
   const [openStatusMenu, setOpenStatusMenu] = useState(null); // 'header' | 'footer' | null
   const [liveSessionSeconds, setLiveSessionSeconds] = useState(0);
   const [zoomImage, setZoomImage] = useState(null);
+
+  useEffect(() => {
+    setLocalReviews(Array.isArray(task.qualityReviews) ? task.qualityReviews : []);
+    setReviewError('');
+    setReviewNote('');
+  }, [task._id, task.qualityReviews]);
+
+  const currentUserSession = accountStorage.getUser() || {};
+  const canReviewQuality = useMemo(() => {
+    if (currentUserSession?.isSuperAdmin === true || currentUserSession?.superAdmin === true) return true;
+    const roles = [
+      currentUserSession?.companyRole,
+      currentUserSession?.role,
+      currentUserSession?.jobRole,
+      currentUserSession?.jobRoleName,
+    ].filter(Boolean).map(v => String(v).toLowerCase().replace(/[\s_-]/g, ''));
+    return roles.some(r => ['owner', 'admin', 'companyadmin', 'hr', 'manager', 'director', 'superadmin'].includes(r));
+  }, [currentUserSession]);
+
+  const handleSubmitQualityReview = async (outcome) => {
+    if (!task?._id || reviewOutcomeLoading) return;
+    setReviewOutcomeLoading(outcome);
+    setReviewError('');
+    try {
+      const source = isProject ? 'project' : (isClient ? 'client' : '');
+      const { data } = await axios.patch(`/tasks/${task._id}/performance-review`, {
+        outcome,
+        note: reviewNote.trim(),
+        ...(source ? { source } : {}),
+        ...(isProject && safeTask.projectId ? { projectId: safeTask.projectId } : {}),
+      });
+      if (!data?.success || !data?.review) {
+        throw new Error(data?.message || 'Could not save review.');
+      }
+      setLocalReviews(prev => [...prev, data.review]);
+      setReviewNote('');
+      onQualityReviewSaved?.(task._id, data.review);
+    } catch (err) {
+      setReviewError(err?.response?.data?.message || err?.message || 'Could not save review.');
+    } finally {
+      setReviewOutcomeLoading('');
+    }
+  };
 
   const remarkInputRef = useRef(null);
   const statusMenuRef = useRef(null);
@@ -1876,6 +1924,78 @@ const TaskDetailsModal = ({
                   </form>
                 </div>
               </div>
+
+              {/* MANAGER QUALITY REVIEW CARD (Pass / Needs Rework) */}
+              {(localReviews.length > 0 || (canReviewQuality && ['completed', 'approved'].includes(currentStatus))) && (
+                <div className="card-box" style={{ marginBottom: 14, padding: 14, borderRadius: 12, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                  <div className="card-box-header" style={{ marginBottom: 10 }}>
+                    <div className="card-header-title">
+                      <FiCheck size={14} className="card-header-icon" />
+                      <h4 style={{ margin: 0 }}>Manager Quality Review (15% Pillar)</h4>
+                    </div>
+                    {localReviews.length > 0 && (
+                      <span
+                        className="events-count-badge"
+                        style={{
+                          background: localReviews[localReviews.length - 1]?.outcome === 'pass' ? '#dcfce7' : '#fee2e2',
+                          color: localReviews[localReviews.length - 1]?.outcome === 'pass' ? '#166534' : '#991b1b',
+                        }}
+                      >
+                        {localReviews[localReviews.length - 1]?.outcome === 'pass' ? 'Latest: Pass' : 'Latest: Needs Rework'}
+                      </span>
+                    )}
+                  </div>
+                  {localReviews.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+                      {localReviews.slice(-3).reverse().map((rev, idx) => (
+                        <div key={rev._id || idx} style={{ fontSize: 12.5, padding: '6px 10px', borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0' }}>
+                          <strong style={{ color: rev.outcome === 'pass' ? '#15803d' : '#b91c1c' }}>
+                            {rev.outcome === 'pass' ? '✓ Pass' : '↻ Needs Rework'}
+                          </strong>
+                          {rev.reviewedAt ? <span style={{ color: '#64748b', marginLeft: 8 }}>{formatFullDateTime(rev.reviewedAt)}</span> : null}
+                          {rev.note ? <div style={{ color: '#334155', marginTop: 3 }}>{rev.note}</div> : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {canReviewQuality && ['completed', 'approved'].includes(currentStatus) && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <input
+                        type="text"
+                        value={reviewNote}
+                        onChange={e => setReviewNote(e.target.value.slice(0, 500))}
+                        placeholder="Optional review note (e.g. Verified acceptance criteria or missing edge case)..."
+                        style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12.5 }}
+                      />
+                      {reviewError && <div style={{ fontSize: 12, color: '#b91c1c' }}>{reviewError}</div>}
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          disabled={Boolean(reviewOutcomeLoading)}
+                          onClick={() => handleSubmitQualityReview('pass')}
+                          style={{
+                            flex: 1, padding: '7px 12px', borderRadius: 8, border: '1px solid #16a34a',
+                            background: '#dcfce7', color: '#166534', fontWeight: 700, cursor: 'pointer', fontSize: 12.5,
+                          }}
+                        >
+                          {reviewOutcomeLoading === 'pass' ? 'Saving...' : '✓ Mark Pass'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(reviewOutcomeLoading)}
+                          onClick={() => handleSubmitQualityReview('needs-rework')}
+                          style={{
+                            flex: 1, padding: '7px 12px', borderRadius: 8, border: '1px solid #dc2626',
+                            background: '#fee2e2', color: '#991b1b', fontWeight: 700, cursor: 'pointer', fontSize: 12.5,
+                          }}
+                        >
+                          {reviewOutcomeLoading === 'needs-rework' ? 'Saving...' : '↻ Needs Rework'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* TASK & SYSTEM INFO SUB-CARDS (100% Dynamic) */}
               <div className="info-subcards-grid">

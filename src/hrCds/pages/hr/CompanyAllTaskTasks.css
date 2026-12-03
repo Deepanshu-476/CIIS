@@ -7690,3 +7690,70 @@
   color: #ffffff;
   cursor: pointer;
 }
+.btn-ai-perf-report {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 9px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-ai-perf-report:disabled { opacity: .6; cursor: wait; }
+.ai-perf-error { margin: 10px 0; padding: 12px 14px; border: 1px solid #fecaca; border-radius: 9px; background: #fef2f2; color: #991b1b; }
+.ai-perf-report-card { margin: 12px 0 20px; padding: 20px; border: 1px solid #c7d2fe; border-radius: 14px; background: linear-gradient(135deg, #fff 0%, #f8faff 100%); box-shadow: 0 6px 22px rgba(30, 64, 175, .08); }
+.ai-perf-report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ai-perf-report-kicker { color: #4f46e5; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.ai-perf-report-heading h3 { margin: 4px 0 0; color: #172554; font-size: 19px; }
+.ai-perf-timezone { color: #64748b; font-size: 12px; }
+.ai-perf-narrative { margin: 14px 0; color: #334155; line-height: 1.6; }
+.ai-perf-comparison-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.ai-perf-comparison-grid > div { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.ai-perf-comparison-grid span { color: #64748b; font-size: 12px; }
+.ai-perf-comparison-grid strong { color: #172554; font-size: 18px; }
+.ai-perf-points-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 14px 0; }
+.ai-perf-points-grid > div { padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.ai-perf-points-grid h4 { margin: 0 0 9px; color: #1e293b; }
+.ai-perf-points-grid ul { margin: 0; padding-left: 19px; color: #475569; line-height: 1.55; }
+.ai-perf-points-grid li + li { margin-top: 6px; }
+.ai-perf-points-grid p, .ai-perf-report-card small { color: #64748b; line-height: 1.5; }
+.ai-perf-coverage-warning { padding: 9px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; }
+.ai-perf-badges-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ai-perf-pill { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; }
+.ai-perf-pill.measured { background: #dcfce7; border-color: #86efac; color: #166534; }
+.ai-perf-pill.provisional { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+.ai-perf-pill.momentum-improving { background: #e0f2fe; border-color: #7dd3fc; color: #075985; }
+.ai-perf-pill.momentum-declining { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.ai-perf-pattern-box { margin: 10px 0 12px; padding: 11px 14px; border-left: 3px solid #4f46e5; border-radius: 8px; background: #eef2ff; color: #1e1b4b; font-size: 13.5px; line-height: 1.55; }
+.ai-perf-size-mix { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; font-size: 12.5px; color: #475569; }
+.ai-perf-size-mix strong { color: #0f172a; font-weight: 600; background: #f1f5f9; padding: 3px 9px; border-radius: 6px; }
+.ai-perf-size-mix strong.unestimated { background: #fff7ed; color: #9a3412; }
+.ai-perf-action-plan { margin: 12px 0; padding: 14px; border: 1px solid #c7d2fe; border-radius: 10px; background: #fff; }
+.ai-perf-action-plan h4 { margin: 0 0 8px; color: #312e81; font-size: 14px; }
+.ai-perf-action-plan ul { margin: 0; padding-left: 19px; color: #334155; line-height: 1.55; }
+.ai-perf-task-insights { margin: 14px 0; }
+.ai-perf-task-insights h4 { margin: 0 0 10px; color: #1e293b; font-size: 14px; }
+.ai-task-insight-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ai-task-insight-card { padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.ai-task-insight-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ai-task-insight-top strong { color: #0f172a; font-size: 13.5px; line-height: 1.35; }
+.ai-pacing-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid #cbd5e1; }
+.ai-pacing-badge.pacing-fast { background: #dcfce7; border-color: #86efac; color: #166534; }
+.ai-pacing-badge.pacing-on-track { background: #e0f2fe; border-color: #7dd3fc; color: #075985; }
+.ai-pacing-badge.pacing-taking-longer { background: #fef3c7; border-color: #fde68a; color: #92400e; }
+.ai-pacing-badge.pacing-overdue-stuck { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.ai-task-insight-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #64748b; margin-bottom: 6px; }
+.ai-task-insight-tip { margin: 0; font-size: 12.5px; color: #334155; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .ai-task-insight-list { grid-template-columns: 1fr; }
+  .ai-perf-comparison-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ai-perf-points-grid { grid-template-columns: 1fr; }
+  .ai-perf-report-heading { flex-direction: column; }
+}

@@ -3,6 +3,7 @@ import axiosInstance, { clearAllCaches } from '../utils/axiosConfig';
 import socketService from '../services/socket';
 import { getSidebarConfigParams } from '../utils/sidebarConfigStore';
 import { accountStorage } from '../utils/authSession';
+import { transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish';
 import useSpeech from './useSpeech';
 import { markTaskIdAsCreated, broadcastTaskCreated, broadcastTaskUpdated, invalidateTaskManagementCache } from './useTaskRealtime';
 import { AI_ENDPOINTS } from '../constants/aiEndpoints';
@@ -359,7 +360,7 @@ export default function useTaskAgentSession({
         setSpeakDiag,
     } = useSpeech({
         defaultEngine: 'whisper',
-        defaultLang: 'hi-IN', // CIIS task voice defaults to Hindi/Hinglish; users can still switch to Auto or English.
+        defaultLang: 'auto', // Default to Auto so both English and Hinglish work automatically; users can still toggle HI or EN.
         enableChunking: false,
         maxSttUploads: 12,
         onFinalTranscript: (text) => handleFinalTranscriptRef.current?.(text),
@@ -794,8 +795,10 @@ export default function useTaskAgentSession({
             const turnSource = source || inputSourceRef.current || 'typed';
             inputSourceRef.current = 'typed';
 
-            const shown = display !== undefined ? display : text;
-            if (!text.trim() && !action && !pick) return;
+            const normalizedText = transliterateDevanagariToHinglish(String(text || ''));
+            const shownRaw = display !== undefined ? transliterateDevanagariToHinglish(String(display)) : normalizedText;
+            const shown = shownRaw;
+            if (!normalizedText.trim() && !action && !pick) return;
             if (shown) {
                 pushMsg('user', shown);
                 setLiveTranscriptText(shown);
@@ -1440,7 +1443,7 @@ export default function useTaskAgentSession({
                 let assistantMsgId = null;
                 if (data.reply) {
                     const extra = (data.status === 'ready' && data.preview) ? { preview: data.preview, payload: data.payload } : {};
-                    assistantMsgId = pushMsg('assistant', data.reply, extra);
+                    assistantMsgId = pushMsg('assistant', transliterateDevanagariToHinglish(data.reply), extra);
                 }
 
                 if (data.language) {
@@ -1606,7 +1609,7 @@ export default function useTaskAgentSession({
             // Check if user spoke Hindi/Hinglish while mic mode was set to English
             if (lang && lang.toLowerCase().startsWith('en')) {
                 if (/\b(?:karo|karna|kar\s*do|bana\s*do|hai|hoon|baje|kal|subah|aaj|shaam|mera|meri|naam|baaki|baki|theek|nahi|chahiye|aur|kisko|kiska)\b/i.test(clean)) {
-                    setEnHindiHint('Hindi bol rahe hain? हि mode chunein');
+                    setEnHindiHint('Hindi bol rahe hain? HI ya Auto mode chunein');
                 } else {
                     setEnHindiHint(null);
                 }

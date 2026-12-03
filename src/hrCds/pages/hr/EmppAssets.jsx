@@ -28,6 +28,7 @@ const EmpAssets = () => {
   const [selectedStat, setSelectedStat] = useState('all');
   const [notification, setNotification] = useState(null);
   const [editingCommentReq, setEditingCommentReq] = useState(null);
+  const [commentModalMode, setCommentModalMode] = useState('edit');
   const [commentText, setCommentText] = useState('');
   const [commentImages, setCommentImages] = useState([]);
   const [isDraggingCommentFiles, setIsDraggingCommentFiles] = useState(false);
@@ -169,6 +170,19 @@ const EmpAssets = () => {
         type: 'image',
       });
     }
+  };
+
+  const getSortedCommentsNewestFirst = (comments) => {
+    if (!Array.isArray(comments) || comments.length === 0) return [];
+    return [...comments]
+      .map((comment, originalIndex) => ({ comment, originalIndex }))
+      .sort((a, b) => {
+        const timeA = a.comment?.addedAt ? new Date(a.comment.addedAt).getTime() : 0;
+        const timeB = b.comment?.addedAt ? new Date(b.comment.addedAt).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return b.originalIndex - a.originalIndex;
+      })
+      .map((entry) => entry.comment);
   };
 
   const openStoredImage = openStoredAttachment;
@@ -685,46 +699,126 @@ const EmpAssets = () => {
     };
   };
 
-  const exportVisibleRequests = () => {
-    const rows = filteredRequests.map((req) => {
-      const requestDate = formatDateParts(req.createdAt || req.requestedAt);
-      return {
-        Employee: req.user?.name || 'Unknown User',
-        EmployeeCode: getEmployeeCode(req) || '',
-        Department: getDepartmentName(req.department),
-        Asset: req.assetName || req.asset?.name || req.asset?.assetName || 'Unknown Asset',
-        Status: getStatusLabel(req.status),
-        RequestDate: requestDate.date,
-        RequestTime: requestDate.time,
-        CommentCount: req.adminComments?.length || 0
-      };
-    });
+  const exportVisibleRequests = async () => {
+    if (!filteredRequests.length) return;
 
-    const header = Object.keys(rows[0] || {
-      Employee: '',
-      EmployeeCode: '',
-      Department: '',
-      Asset: '',
-      Status: '',
-      RequestDate: '',
-      RequestTime: '',
-      CommentCount: ''
-    });
+    try {
+      const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const autoTable = autoTableModule.default || autoTableModule;
 
-    const csv = [
-      header.join(','),
-      ...rows.map(row => header.map(key => `"${String(row[key] ?? '').replace(/"/g, '""')}"`).join(','))
-    ].join('\n');
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const generatedAt = new Date().toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `asset-requests-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+      // Header Banner
+      doc.setFillColor(37, 99, 235);
+      doc.rect(0, 0, pageWidth, 68, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(17);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Employee Asset Requests Report', 32, 30);
+
+      doc.setFontSize(9.5);
+      doc.setFont('helvetica', 'normal');
+      const filterParts = [];
+      if (statusFilter) filterParts.push(`Status: ${getStatusLabel(statusFilter)}`);
+      if (departmentFilter) filterParts.push(`Department: ${getDepartmentName(departmentFilter)}`);
+      if (searchQuery.trim()) filterParts.push(`Search: "${searchQuery.trim()}"`);
+      const filterSummary = filterParts.length ? ` | ${filterParts.join(' | ')}` : '';
+      doc.text(
+        `Generated: ${generatedAt} | Records: ${filteredRequests.length}${filterSummary}`,
+        32,
+        50
+      );
+
+      const tableBody = filteredRequests.map((req, index) => {
+        const requestDate = formatDateParts(req.createdAt || req.requestedAt);
+        const empName = req.user?.name || 'Unknown User';
+        const empCode = getEmployeeCode(req);
+        const assetName = req.assetName || req.asset?.name || req.asset?.assetName || 'Unknown Asset';
+        const orderedComments = getSortedCommentsNewestFirst(req.adminComments);
+        const latestComment = orderedComments[0];
+        const latestText = latestComment?.text?.trim()
+          || (latestComment?.image ? 'Attachment added' : '-');
+        const commentSummary = orderedComments.length > 1
+          ? `${latestText} (${orderedComments.length} total)`
+          : latestText;
+
+        return [
+          index + 1,
+          empCode ? `${empName}\n(${empCode})` : empName,
+          getDepartmentName(req.department) || '—',
+          assetName,
+          getStatusLabel(req.status),
+          `${requestDate.date}\n${requestDate.time}`,
+          commentSummary,
+        ];
+      });
+
+      const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable.bind(doc);
+      runAutoTable(doc, {
+        startY: 84,
+        head: [['#', 'Employee', 'Department', 'Asset', 'Status', 'Request Date', 'Latest Comment']],
+        body: tableBody,
+        theme: 'grid',
+        styles: {
+          font: 'helvetica',
+          fontSize: 8.5,
+          cellPadding: 6,
+          textColor: [30, 41, 59],
+          valign: 'middle',
+          overflow: 'linebreak',
+        },
+        headStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 23, 42],
+          fontStyle: 'bold',
+          lineColor: [203, 213, 225],
+          lineWidth: 0.5,
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252],
+        },
+        columnStyles: {
+          0: { cellWidth: 30, halign: 'center' },
+          1: { cellWidth: 135 },
+          2: { cellWidth: 95 },
+          3: { cellWidth: 135 },
+          4: { cellWidth: 85, halign: 'center' },
+          5: { cellWidth: 90 },
+          6: { cellWidth: 'auto' },
+        },
+        margin: { left: 32, right: 32, bottom: 36 },
+        didDrawPage: () => {
+          const pageCount = doc.internal.getNumberOfPages();
+          const currentPage = doc.internal.getCurrentPageInfo().pageNumber;
+          doc.setFontSize(8.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text(
+            `Page ${currentPage} of ${pageCount}`,
+            pageWidth - 32,
+            pageHeight - 16,
+            { align: 'right' }
+          );
+        },
+      });
+
+      doc.save(`asset-requests-${new Date().toISOString().slice(0, 10)}.pdf`);
+      setNotification({ message: 'PDF exported successfully', severity: 'success' });
+    } catch (err) {
+      console.error('PDF export error:', err);
+      setNotification({ message: 'Failed to export PDF', severity: 'error' });
+    }
   };
 
   const buildStatusPayload = (request, newStatus) => {
@@ -901,6 +995,19 @@ const EmpAssets = () => {
       return;
     }
     
+    setCommentModalMode('edit');
+    setEditingCommentReq(req);
+    setCommentText(accountStorage.getItem(`asset-comment-draft-${req._id}`) || '');
+    setCommentImages([]);
+  };
+
+  const handleCommentCellOpen = (req) => {
+    const hasComments = Array.isArray(req?.adminComments) && req.adminComments.length > 0;
+    if (!hasComments) {
+      handleCommentEditOpen(req);
+      return;
+    }
+    setCommentModalMode('view');
     setEditingCommentReq(req);
     setCommentText(accountStorage.getItem(`asset-comment-draft-${req._id}`) || '');
     setCommentImages([]);
@@ -958,6 +1065,7 @@ const EmpAssets = () => {
   const closeCommentDialog = () => {
     clearCommentImages();
     setEditingCommentReq(null);
+    setCommentModalMode('edit');
     setIsDraggingCommentFiles(false);
     setCommentLightbox(null);
   };
@@ -1157,6 +1265,89 @@ const EmpAssets = () => {
     return <CIISLoader />;
   }
 
+  const modalOrderedComments = editingCommentReq
+    ? getSortedCommentsNewestFirst(editingCommentReq.adminComments)
+    : [];
+  const modalLatestComment = modalOrderedComments[0] || null;
+  const modalRemainingComments = modalOrderedComments.slice(1);
+
+  const renderModalCommentItem = (c, index, { isLatest = false } = {}) => {
+    const attachmentName = c.originalName || (c.image ? String(c.image).replace(/\\/g, '/').split('/').pop() : '') || `Attachment ${index + 1}`;
+    const isDoc = Boolean(c.image) && (
+      (c.mimeType && !c.mimeType.startsWith('image/')) ||
+      isDocumentFile(c.image, attachmentName, c.mimeType)
+    );
+    const authorName = c.addedBy?.name || currentUserName || 'Admin';
+
+    return (
+      <div
+        key={c._id || `comment-${index}`}
+        className={`EmpAssets-comment-feed-card ${isLatest ? 'is-latest' : ''}`}
+      >
+        <div className="EmpAssets-comment-feed-head">
+          <div className="EmpAssets-comment-feed-author">
+            <span className="EmpAssets-comment-feed-avatar">{getInitials(authorName)}</span>
+            <div>
+              <strong>
+                {authorName}
+                {isLatest && <em className="EmpAssets-latest-badge">Latest</em>}
+              </strong>
+              <small>{c.addedAt ? new Date(c.addedAt).toLocaleString() : 'Previously'}</small>
+            </div>
+          </div>
+          {c.image && canEditComment() && (
+            <button
+              type="button"
+              className="EmpAssets-comment-feed-delete"
+              onClick={() => {
+                setAttachmentDeleteError('');
+                setAttachmentToDelete({ id: c._id, name: attachmentName });
+              }}
+              disabled={actionLoading}
+              title={`Delete ${attachmentName}`}
+              aria-label={`Delete ${attachmentName}`}
+            >
+              <FiDelete size={13} />
+            </button>
+          )}
+        </div>
+
+        {c.text?.trim() && <p className="EmpAssets-comment-feed-text">{c.text}</p>}
+
+        {c.image && (
+          isDoc ? (
+            <button
+              type="button"
+              className="EmpAssets-comment-feed-doc"
+              onClick={() => openStoredAttachment(c, attachmentName)}
+            >
+              <span className="EmpAssets-comment-feed-doc-icon"><FiFileText size={16} /></span>
+              <span className="EmpAssets-comment-feed-doc-meta">
+                <strong>{attachmentName}</strong>
+                <small>{c.size ? `${Math.round(c.size / 1024)} KB` : 'Click to preview'}</small>
+              </span>
+              <span className="EmpAssets-comment-feed-doc-view"><FiEye size={13} /> View</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="EmpAssets-comment-feed-img-btn"
+              onClick={() => openStoredAttachment(c, attachmentName)}
+              title="Click to preview image"
+            >
+              <img
+                src={getUploadUrl(c.image)}
+                alt="Comment attachment"
+                data-url-index="0"
+                onError={(event) => handleStoredImageError(event, c.image)}
+              />
+            </button>
+          )
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="EmpAssets-container">
       
@@ -1280,9 +1471,9 @@ const EmpAssets = () => {
         </div>
 
         <div className="EmpAssets-filter-actions">
-          <button type="button" className="EmpAssets-export-btn" onClick={exportVisibleRequests} disabled={!filteredRequests.length}>
+          <button type="button" className="EmpAssets-export-btn" onClick={exportVisibleRequests} disabled={!filteredRequests.length} title="Download PDF Report">
             <FiDownload size={16} />
-            Export
+            Export PDF
           </button>
           <button
             type="button"
@@ -1381,7 +1572,19 @@ const EmpAssets = () => {
               filteredRequests.map((req) => {
                 const requestDate = new Date(req.createdAt || req.requestedAt || Date.now());
                 const hasValidDate = !Number.isNaN(requestDate.getTime());
-                const commentCount = req.adminComments?.length || 0;
+                const orderedComments = getSortedCommentsNewestFirst(req.adminComments);
+                const commentCount = orderedComments.length;
+                const latestComment = orderedComments[0] || null;
+                const remainingCommentCount = Math.max(0, commentCount - 1);
+                const hasLatestAttachment = Boolean(latestComment?.image);
+                const isLatestDoc = hasLatestAttachment && isDocumentFile(
+                  latestComment.image,
+                  latestComment.originalName,
+                  latestComment.mimeType
+                );
+                const latestCommentText = (latestComment?.text || '').trim();
+                const latestDocLabel = isLatestDoc ? (latestComment?.originalName || 'Attachment') : '';
+                const latestDisplayText = latestCommentText || latestDocLabel;
                 const assetName = req.assetName || req.asset?.name || req.asset?.assetName || 'Unknown Asset';
 
                 return (
@@ -1421,15 +1624,58 @@ const EmpAssets = () => {
                       </div>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className={`EmpAssets-comment-badge ${commentCount > 0 ? 'EmpAssets-has-comment' : 'EmpAssets-no-comment'}`}
-                        title={commentCount > 0 ? 'View comments' : 'Click to add comment'}
-                        onClick={() => handleCommentEditOpen(req)}
-                      >
-                        <FiMessageCircle size={12} />
-                        <span>{commentCount > 0 ? String(commentCount) : 'Add Comment'}</span>
-                      </button>
+                      {commentCount > 0 ? (
+                        <button
+                          type="button"
+                          className="EmpAssets-comment-preview-btn"
+                          title={latestCommentText ? `${latestCommentText} — Click to view all comments` : 'Click to view comments'}
+                          onClick={() => handleCommentCellOpen(req)}
+                        >
+                          {hasLatestAttachment && (
+                            isLatestDoc ? (
+                              <span className="EmpAssets-comment-preview-doc" aria-hidden="true">
+                                <FiFileText size={14} />
+                              </span>
+                            ) : (
+                              <img
+                                className="EmpAssets-comment-preview-thumb"
+                                src={getUploadUrl(latestComment.image)}
+                                alt={latestComment.originalName || 'Latest comment attachment'}
+                                data-url-index="0"
+                                onError={(event) => handleStoredImageError(event, latestComment.image)}
+                              />
+                            )
+                          )}
+                          <span className="EmpAssets-comment-preview-copy">
+                            {latestDisplayText && (
+                              <span className="EmpAssets-comment-preview-text">
+                                {latestDisplayText}
+                              </span>
+                            )}
+                            <span className="EmpAssets-comment-preview-meta">
+                              <span className="EmpAssets-comment-count-inline">
+                                <FiMessageCircle size={11} />
+                                {commentCount}
+                              </span>
+                              {remainingCommentCount > 0 ? (
+                                <em className="EmpAssets-comment-more-pill">+{remainingCommentCount} more</em>
+                              ) : (
+                                <em className="EmpAssets-comment-more-pill is-single">Latest</em>
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="EmpAssets-comment-badge EmpAssets-no-comment"
+                          title="Click to add comment"
+                          onClick={() => handleCommentEditOpen(req)}
+                        >
+                          <FiMessageCircle size={12} />
+                          <span>Add Comment</span>
+                        </button>
+                      )}
                     </td>
                     <td className="EmpAssets-actions-cell">
                       <div className="EmpAssets-actions-container">
@@ -1537,7 +1783,11 @@ const EmpAssets = () => {
         }}>
           <div className="EmpAssets-dialog" role="dialog" aria-modal="true" aria-labelledby="asset-comment-title">
             <div className="EmpAssets-dialog-header">
-              <h2 id="asset-comment-title">Edit Admin Comment</h2>
+              <div className="EmpAssets-dialog-title-group">
+                <h2 id="asset-comment-title">
+                  {commentModalMode === 'view' ? `Comments (${modalOrderedComments.length})` : 'Edit Admin Comment'}
+                </h2>
+              </div>
               <button type="button" className="EmpAssets-dialog-close" onClick={closeCommentDialog} disabled={actionLoading} aria-label="Close"><FiX /></button>
             </div>
             <div className="EmpAssets-dialog-body">
@@ -1556,7 +1806,35 @@ const EmpAssets = () => {
                 </div>
               </section>
 
-              <label className="EmpAssets-comment-label" htmlFor="asset-admin-comment">Admin Comment <b>*</b></label>
+              {commentModalMode === 'view' ? (
+                <div className="EmpAssets-comments-view-stack">
+                  <section className="EmpAssets-comments-section">
+                    <div className="EmpAssets-comments-section-head">
+                      <strong>Latest Comment</strong>
+                    </div>
+                    {modalLatestComment ? (
+                      renderModalCommentItem(modalLatestComment, 0, { isLatest: true })
+                    ) : (
+                      <p className="EmpAssets-no-activity">No comments added yet.</p>
+                    )}
+                  </section>
+
+                  <section className="EmpAssets-comments-section">
+                    <div className="EmpAssets-comments-section-head">
+                      <strong>Previous Comments ({modalRemainingComments.length})</strong>
+                    </div>
+                    {modalRemainingComments.length > 0 ? (
+                      <div className="EmpAssets-comment-feed-list">
+                        {modalRemainingComments.map((c, idx) => renderModalCommentItem(c, idx + 1))}
+                      </div>
+                    ) : (
+                      <p className="EmpAssets-no-activity">No previous comments under this request.</p>
+                    )}
+                  </section>
+                </div>
+              ) : (
+                <>
+                  <label className="EmpAssets-comment-label" htmlFor="asset-admin-comment">Admin Comment <b>*</b></label>
               <div className="EmpAssets-comment-editor">
                 <textarea
                   id="asset-admin-comment"
@@ -1662,32 +1940,40 @@ const EmpAssets = () => {
               )}
 
               <section className="EmpAssets-activity">
-                <strong>Previous Activity</strong>
-                <div className="EmpAssets-activity-list">
-                  {editingCommentReq?.adminComments?.length > 0 ? (
-                  editingCommentReq.adminComments.map((c, i) => (
-                    <div key={i} className="EmpAssets-activity-item">
-                      <span>{getInitials(c.addedBy?.name || currentUserName)}</span>
-                      <div>
-                        <strong>
-                          {c.addedBy?.name || currentUserName || 'Admin'}{' '}
-                          {c.image ? (isDocumentFile(c.image, c.originalName) ? 'uploaded an attachment' : 'uploaded an image') : 'added a comment'}
-                        </strong>
-                        {c.text && <p>{c.text}</p>}
-                        <small>{c.addedAt ? new Date(c.addedAt).toLocaleString() : 'Previously'}</small>
-                      </div>
-                      {c.image && <button type="button" className="EmpAssets-activity-view" onClick={() => openStoredAttachment(c, c.originalName || 'Comment attachment')}><FiEye /> View</button>}
-                    </div>
-                  ))
+                <strong>All Comments ({modalOrderedComments.length})</strong>
+                <div className="EmpAssets-comment-feed-list">
+                  {modalOrderedComments.length > 0 ? (
+                    modalOrderedComments.map((c, i) => renderModalCommentItem(c, i, { isLatest: i === 0 }))
                   ) : <p className="EmpAssets-no-activity">No previous activity yet.</p>}
                 </div>
               </section>
-            </div>  
+                </>
+              )}
+            </div>
             <div className="EmpAssets-dialog-footer">
-              <button className="EmpAssets-btn EmpAssets-btn-cancel" onClick={closeCommentDialog} disabled={actionLoading}>Cancel</button>
-              <div>
-                <button className="EmpAssets-btn EmpAssets-btn-save" onClick={handleCommentUpdate} disabled={actionLoading || (!commentText.trim() && !commentImages.length)}>{actionLoading ? 'Uploading...' : commentText.trim() && commentImages.length ? 'Upload Images With Comment' : 'Save Comment & Notify Employee'} <FiSend /></button>
-              </div>
+              {commentModalMode === 'view' ? (
+                <>
+                  <button className="EmpAssets-btn EmpAssets-btn-cancel" onClick={closeCommentDialog} disabled={actionLoading}>Close</button>
+                  {canEditComment() && (
+                    <div>
+                      <button
+                        type="button"
+                        className="EmpAssets-btn EmpAssets-btn-save"
+                        onClick={() => setCommentModalMode('edit')}
+                      >
+                        Add New Comment <FiEdit />
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button className="EmpAssets-btn EmpAssets-btn-cancel" onClick={closeCommentDialog} disabled={actionLoading}>Cancel</button>
+                  <div>
+                    <button className="EmpAssets-btn EmpAssets-btn-save" onClick={handleCommentUpdate} disabled={actionLoading || (!commentText.trim() && !commentImages.length)}>{actionLoading ? 'Uploading...' : commentText.trim() && commentImages.length ? 'Upload Images With Comment' : 'Save Comment & Notify Employee'} <FiSend /></button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FiAlertTriangle, FiClock, FiCoffee, FiPlay, FiSquare } from "react-icons/fi";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { FiAlertTriangle, FiClock, FiCoffee, FiPlay, FiRefreshCw, FiSettings, FiSquare } from "react-icons/fi";
 import axios from "../../utils/axiosConfig";
 import { accountStorage, AUTH_SYNC_EVENT } from "../../utils/authSession";
 import { toast } from "react-toastify";
@@ -45,6 +46,7 @@ const styles = {
 };
 
 export default function BreakCard({ variant = "attendance", initialData = null }) {
+  const navigate = useNavigate();
   const [state, setState] = useState(initialData);
   const [loading, setLoading] = useState(!initialData);
   const [loadError, setLoadError] = useState(false);
@@ -52,6 +54,27 @@ export default function BreakCard({ variant = "attendance", initialData = null }
   const [reason, setReason] = useState("");
   const [, setTick] = useState(0);
   const loadedAtRef = useRef(Date.now());
+
+  const canConfigureBreak = useMemo(() => {
+    try {
+      const raw = accountStorage.getItem("user");
+      const currentUser = raw ? JSON.parse(raw) : null;
+      if (!currentUser) return false;
+      if (currentUser.isSuperAdmin || currentUser.superAdmin) return true;
+      const roles = [
+        currentUser.companyRole,
+        currentUser.role,
+        currentUser.jobRole,
+        currentUser.userRole,
+        currentUser.userType,
+      ]
+        .map(val => String(typeof val === "object" ? val?.name || val?.role || val?.code || "" : val || "").toLowerCase())
+        .filter(Boolean);
+      return roles.some(r => ["owner", "company_owner", "admin", "hr", "hr_manager", "super_admin", "superadmin"].includes(r));
+    } catch {
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     if (initialData) {
@@ -150,7 +173,74 @@ export default function BreakCard({ variant = "attendance", initialData = null }
       </section>
     );
   }
-  if (!state.policy || state.policy.mode === "OFF") return null;
+  if (!state.policy || state.policy.mode === "OFF") {
+    if (variant !== "dashboard") return null;
+    return (
+      <section className="dash-break-card dash-break-emptyCard" aria-label="Break Tracker">
+        <div className="dash-break-head">
+          <div className="dash-break-titleWrap">
+            <span className="dash-break-icon" aria-hidden="true"><FiCoffee size={17} /></span>
+            <div>
+              <strong>Break Tracker</strong>
+              <small>Break policy not set</small>
+            </div>
+          </div>
+          <span className="dash-break-badge is-idle">Not Set</span>
+        </div>
+
+        <div className="dash-break-emptyHero">
+          <div className="dash-break-emptyIcon" aria-hidden="true">
+            <FiClock size={18} />
+          </div>
+          <div className="dash-break-emptyCopy">
+            <strong>Add Break Policy</strong>
+            <p>
+              {canConfigureBreak
+                ? "Configure break timings or flexible limits in Attendance Settings to track breaks here."
+                : "Breaks are not configured for your ID yet. Ask your HR or Admin to add your break policy."}
+            </p>
+          </div>
+          <div className="dash-break-emptyActions">
+            {canConfigureBreak ? (
+              <button
+                type="button"
+                className="dash-break-btn is-start dash-break-emptyBtn"
+                onClick={() => navigate("/ciisUser/emp-attendance")}
+              >
+                <FiSettings size={13} />
+                <span>Add Break Settings</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dash-break-emptyRefresh"
+                onClick={load}
+                disabled={loading}
+              >
+                <FiRefreshCw size={12} />
+                <span>{loading ? "Checking…" : "Refresh Status"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="dash-break-stats">
+          <div className="dash-break-stat">
+            <span>Break Today</span>
+            <strong>0m</strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>Breaks</span>
+            <strong>0</strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>Status</span>
+            <strong>Off</strong>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const { policy } = state;
   const isFixed = policy.mode === "FIXED";

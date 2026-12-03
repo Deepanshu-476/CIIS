@@ -717,6 +717,25 @@ const MyAssets = () => {
     }
   };
 
+  // Switch active dashboard tab (and optional request filter) from KPI cards
+  const getKpiNavProps = (tab, filter) => {
+    const activate = () => {
+      setActiveSectionTab(tab);
+      if (filter !== undefined) setRequestFilter(filter);
+    };
+    return {
+      role: "button",
+      tabIndex: 0,
+      onClick: activate,
+      onKeyDown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate();
+        }
+      },
+    };
+  };
+
   if (pageLoading) {
     return <CIISLoader />;
   }
@@ -791,7 +810,7 @@ const MyAssets = () => {
             ================================================================== */}
         <section className="MyAssets-kpi-grid" aria-label="Asset Statistics">
           {/* Card 1: Total Requests */}
-          <div className="MyAssets-kpi-card">
+          <div className="MyAssets-kpi-card is-clickable" {...getKpiNavProps("requests", "all")}>
             <div className="MyAssets-kpi-icon-wrap MyAssets-kpi-blue">
               <FileText size={22} strokeWidth={2} />
             </div>
@@ -803,7 +822,7 @@ const MyAssets = () => {
           </div>
 
           {/* Card 2: Approved */}
-          <div className="MyAssets-kpi-card">
+          <div className="MyAssets-kpi-card is-clickable" {...getKpiNavProps("requests", "approved")}>
             <div className="MyAssets-kpi-icon-wrap MyAssets-kpi-green">
               <CheckCircle2 size={22} strokeWidth={2} />
             </div>
@@ -817,7 +836,7 @@ const MyAssets = () => {
           </div>
 
           {/* Card 3: Pending */}
-          <div className="MyAssets-kpi-card">
+          <div className="MyAssets-kpi-card is-clickable" {...getKpiNavProps("requests", "pending")}>
             <div className="MyAssets-kpi-icon-wrap MyAssets-kpi-amber">
               <Clock size={22} strokeWidth={2} />
             </div>
@@ -831,7 +850,7 @@ const MyAssets = () => {
           </div>
 
           {/* Card 4: Rejected */}
-          <div className="MyAssets-kpi-card">
+          <div className="MyAssets-kpi-card is-clickable" {...getKpiNavProps("requests", "rejected")}>
             <div className="MyAssets-kpi-icon-wrap MyAssets-kpi-red">
               <XCircle size={22} strokeWidth={2} />
             </div>
@@ -845,7 +864,7 @@ const MyAssets = () => {
           </div>
 
           {/* Card 5: Assigned Assets */}
-          <div className="MyAssets-kpi-card">
+          <div className="MyAssets-kpi-card is-clickable" {...getKpiNavProps("assigned")}>
             <div className="MyAssets-kpi-icon-wrap MyAssets-kpi-purple">
               <Box size={22} strokeWidth={2} />
             </div>
@@ -872,9 +891,12 @@ const MyAssets = () => {
         {/* ==================================================================
             3. SECTION SWITCHER TABS
             ================================================================== */}
-        <section className="MyAssets-section-tabs-bar" aria-label="Section Tabs">
+        <section className="MyAssets-section-tabs-bar" role="tablist" aria-label="Section Tabs">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSectionTab === "assigned"}
+            aria-controls="MyAssets-panel-assigned"
             className={`MyAssets-section-tab-pill ${activeSectionTab === "assigned" ? "is-active" : ""}`}
             onClick={() => setActiveSectionTab("assigned")}
           >
@@ -885,6 +907,9 @@ const MyAssets = () => {
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeSectionTab === "requests"}
+            aria-controls="MyAssets-panel-requests"
             className={`MyAssets-section-tab-pill ${activeSectionTab === "requests" ? "is-active" : ""}`}
             onClick={() => setActiveSectionTab("requests")}
           >
@@ -895,13 +920,18 @@ const MyAssets = () => {
         </section>
 
         {/* ==================================================================
-            4. 2-COLUMN RESPONSIVE DASHBOARD
+            4. TABBED SECTION CONTAINER
             ================================================================== */}
         <div className={`MyAssets-dashboard-grid is-tab-${activeSectionTab}`}>
           {/* --------------------------------------------------------------
               LEFT COLUMN: ASSIGNED ASSETS
               -------------------------------------------------------------- */}
-          <section className="MyAssets-column-card MyAssets-column-assigned" aria-label="Assigned Assets Panel">
+          <section
+            id="MyAssets-panel-assigned"
+            role="tabpanel"
+            className="MyAssets-column-card MyAssets-column-assigned"
+            aria-label="Assigned Assets Panel"
+          >
             <header className="MyAssets-column-header">
               <div className="MyAssets-column-header-left">
                 <div className="MyAssets-col-icon-circle">
@@ -913,17 +943,38 @@ const MyAssets = () => {
                 </div>
               </div>
 
-              {/* Search Bar */}
-              <div className="MyAssets-search-input-wrap">
-                <Search size={14} className="MyAssets-search-icon" />
-                <input
-                  type="text"
-                  className="MyAssets-search-input"
-                  placeholder="Search assets..."
-                  value={searchAssetQuery}
-                  onChange={(e) => setSearchAssetQuery(e.target.value)}
-                  aria-label="Search assigned assets"
-                />
+              {/* Search Bar & New Request */}
+              <div className="MyAssets-column-header-actions">
+                <div className="MyAssets-search-input-wrap">
+                  <Search size={14} className="MyAssets-search-icon" />
+                  <input
+                    type="text"
+                    className="MyAssets-search-input"
+                    placeholder="Search assigned assets..."
+                    value={searchAssetQuery}
+                    onChange={(e) => setSearchAssetQuery(e.target.value)}
+                    aria-label="Search assigned assets"
+                  />
+                  {searchAssetQuery && (
+                    <button
+                      type="button"
+                      className="MyAssets-search-clear-btn"
+                      onClick={() => setSearchAssetQuery("")}
+                      aria-label="Clear asset search"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="MyAssets-btn-new-request"
+                  onClick={() => setIsRequestModalOpen(true)}
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  <span>New Request</span>
+                </button>
               </div>
             </header>
 
@@ -940,10 +991,25 @@ const MyAssets = () => {
                   const assignedDateDisplay = formatDateShort(
                     item.assignedDate || item.decisionDate || item.updatedAt || item.createdAt
                   );
+                  const normalizedItemStatus = normalizeStatus(item.status);
+                  const isReturnFlow =
+                    normalizedItemStatus === "return_requested" ||
+                    normalizedItemStatus === "pending_verification";
+                  const conditionDisplay =
+                    item.condition ||
+                    item.assetStatus ||
+                    item.asset?.status ||
+                    (normalizedItemStatus === "return_requested"
+                      ? "Return Requested"
+                      : normalizedItemStatus === "pending_verification"
+                        ? "Pending Verification"
+                        : normalizedItemStatus === "approved"
+                          ? "Assigned"
+                          : "Active");
 
                   return (
                     <article key={item._id || idx} className="MyAssets-assigned-item-card">
-                      {/* Top Row: Device Icon, Title, Badges, 3-Dots */}
+                      {/* Top Row: Device Icon, Title, Badges, Actions */}
                       <div className="MyAssets-assigned-main-row">
                         <div className="MyAssets-assigned-info-block">
                           <div className={`MyAssets-asset-icon-box ${colorClass}`}>
@@ -960,7 +1026,15 @@ const MyAssets = () => {
                         <div className="MyAssets-assigned-right-actions">
                           {renderStatusBadge(item.status)}
 
-                          {normalizeStatus(item.status) === "approved" && (
+                          <button
+                            type="button"
+                            className="MyAssets-btn-view-req"
+                            onClick={() => setSelectedRequestDetails(item)}
+                          >
+                            View
+                          </button>
+
+                          {normalizedItemStatus === "approved" && (
                             <button
                               type="button"
                               className="MyAssets-btn-quick-return"
@@ -971,7 +1045,7 @@ const MyAssets = () => {
                             </button>
                           )}
 
-                          {normalizeStatus(item.status) === "return_requested" && (
+                          {normalizedItemStatus === "return_requested" && (
                             <button
                               type="button"
                               className="MyAssets-btn-quick-deposit"
@@ -1023,7 +1097,7 @@ const MyAssets = () => {
                                     <MessageSquare size={14} /> Comments ({item.adminComments.length})
                                   </button>
                                 )}
-                                {normalizeStatus(item.status) === "approved" && (
+                                {normalizedItemStatus === "approved" && (
                                   <button
                                     type="button"
                                     className="MyAssets-popover-item text-warning"
@@ -1035,7 +1109,7 @@ const MyAssets = () => {
                                     <RotateCcw size={14} /> Request Return
                                   </button>
                                 )}
-                                {normalizeStatus(item.status) === "return_requested" && (
+                                {normalizedItemStatus === "return_requested" && (
                                   <button
                                     type="button"
                                     className="MyAssets-popover-item text-danger"
@@ -1055,7 +1129,9 @@ const MyAssets = () => {
                       <div className="MyAssets-assigned-meta-grid">
                         <div className="MyAssets-meta-col">
                           <span className="MyAssets-meta-label">Asset ID</span>
-                          <span className="MyAssets-meta-val">{assetIdDisplay}</span>
+                          <span className="MyAssets-meta-val" title={assetIdDisplay}>
+                            {assetIdDisplay}
+                          </span>
                         </div>
                         <div className="MyAssets-meta-col">
                           <span className="MyAssets-meta-label">Assigned On</span>
@@ -1064,8 +1140,8 @@ const MyAssets = () => {
                         <div className="MyAssets-meta-col">
                           <span className="MyAssets-meta-label">Condition / Status</span>
                           <span className="MyAssets-meta-val">
-                            <span className="MyAssets-condition-dot" />
-                            {item.condition || item.assetStatus || item.asset?.status || (normalizeStatus(item.status) === "approved" ? "Assigned" : item.status) || "Active"}
+                            <span className={`MyAssets-condition-dot ${isReturnFlow ? "is-warning" : ""}`} />
+                            {conditionDisplay}
                           </span>
                         </div>
                       </div>
@@ -1089,7 +1165,12 @@ const MyAssets = () => {
           {/* --------------------------------------------------------------
               RIGHT COLUMN: ASSET REQUESTS
               -------------------------------------------------------------- */}
-          <section className="MyAssets-column-card MyAssets-column-requests" aria-label="Asset Requests Panel">
+          <section
+            id="MyAssets-panel-requests"
+            role="tabpanel"
+            className="MyAssets-column-card MyAssets-column-requests"
+            aria-label="Asset Requests Panel"
+          >
             <header className="MyAssets-column-header">
               <div className="MyAssets-column-header-left">
                 <div className="MyAssets-col-icon-circle">

@@ -8,7 +8,7 @@
   max-width: none !important;
   min-width: 0 !important;
   overflow-x: clip !important;
-  padding: 16px 20px 24px !important;
+  padding: 2px 4px 12px !important;
   box-sizing: border-box;
 }
 
@@ -656,7 +656,7 @@
   html .dashboard-container {
     width: 100% !important;
     max-width: 100% !important;
-    padding: 16px 18px 22px !important;
+    padding: 2px 4px 12px !important;
     margin: 0 !important;
     zoom: 1;
     transform: none;
@@ -830,7 +830,7 @@
    desktop panel inside the reduced MacBook content width while it is open. */
 @media (min-width: 951px) and (max-width: 1500px) {
   .ClientDashboard-sidebar-open .dashboard-container {
-    padding: 12px !important;
+    padding: 2px 4px 12px !important;
   }
 
   .ClientDashboard-sidebar-open .dashboard-container .dashboard-reference-grid {
@@ -932,72 +932,133 @@
     padding: 14px calc(36% + 20px) 14px 14px !important;
   }
 
-  .dashboard-container .calendar-header,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-header {
+  .dashboard-container .dashboard-calendar-card .calendar-header,
+  html .dashboard-container .dashboard-calendar-card .calendar-header,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-header {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 6px 6px !important;
+    margin-bottom: 8px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-title-section,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-title-section {
     gap: 6px !important;
-    margin-bottom: 10px !important;
+    flex: 0 0 auto !important;
+    min-width: max-content !important;
   }
 
-  .dashboard-container .calendar-controls,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-controls {
-    gap: 5px !important;
+  html .dashboard-container .dashboard-calendar-card .calendar-icon-container,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-icon-container {
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    border-radius: 7px !important;
   }
 
-  .dashboard-container .calendar-nav-btn,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-nav-btn {
-    width: 28px !important;
-    height: 28px !important;
+  html .dashboard-container .dashboard-calendar-card .calendar-title,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-title {
+    font-size: 12.5px !important;
+    white-space: nowrap !important;
   }
 
-  .dashboard-container .calendar-today-btn,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-today-btn {
-    height: 28px !important;
-    padding: 0 9px !important;
-    font-size: 11px !important;
+  html .dashboard-container .dashboard-calendar-card .calendar-controls,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-controls {
+    gap: 3px !important;
+    flex-shrink: 0 !important;
+    flex-wrap: nowrap !important;
+    margin-left: auto !important;
   }
 
-  .dashboard-container .calendar-current-month,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-current-month {
-    font-size: 11px !important;
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-content-grid {
+    grid-template-columns: minmax(0, 1.75fr) minmax(235px, 0.8fr) !important;
+    gap: 12px !important;
+  }
+
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    padding: 14px calc(33% + 16px) 14px 14px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-nav-btn,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-nav-btn {
+    width: 24px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-today-btn,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-today-btn {
+    height: 24px !important;
+    min-height: 24px !important;
+    min-width: 38px !important;
+    padding: 0 7px !important;
+    font-size: 9.5px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-current-month,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-current-month {
+    font-size: 10.5px !important;
     min-width: 0 !important;
+    white-space: nowrap !important;
   }
 
-  .dashboard-container .calendar-body,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-body {
+  html .dashboard-container .dashboard-calendar-card .calendar-body,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-body {
     justify-content: flex-start !important;
+    margin-bottom: 4px !important;
   }
 
-  .dashboard-container .calendar-week-header,
-  .dashboard-container .calendar-week,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-week-header,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-week {
+  html .dashboard-container .dashboard-calendar-card .calendar-grid,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    row-gap: 6px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-week-header,
+  html .dashboard-container .dashboard-calendar-card .calendar-week,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-week-header,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-week {
+    display: grid !important;
     grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    column-gap: 4px !important;
+    column-gap: 5px !important;
+    width: 100% !important;
   }
 
-  .dashboard-container .calendar-day-wrapper,
-  .dashboard-container .calendar-empty-day,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day-wrapper,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-empty-day {
+  html .dashboard-container .dashboard-calendar-card .calendar-day-wrapper,
+  html .dashboard-container .dashboard-calendar-card .calendar-empty-day,
+  html .dashboard-container .dashboard-calendar-card .calendar-day-container,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-day-wrapper,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-empty-day,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-day-container {
+    width: 100% !important;
     height: 32px !important;
     min-height: 32px !important;
   }
 
-  .dashboard-container .calendar-day,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day {
-    max-width: 36px !important;
+  html .dashboard-container .dashboard-calendar-card .calendar-day,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-day {
+    width: 100% !important;
+    max-width: 34px !important;
     height: 32px !important;
-    font-size: 12px !important;
+    min-height: 32px !important;
+    box-sizing: border-box !important;
+    margin: 0 auto !important;
+    font-size: 11px !important;
   }
 
-  .dashboard-container .calendar-day.day-today,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-day.day-today {
+  html .dashboard-container .dashboard-calendar-card .calendar-day.day-today,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-day.day-today {
     width: 32px !important;
+    max-width: 32px !important;
     height: 32px !important;
+    min-height: 32px !important;
   }
 
-  .dashboard-container .attendance-day-summary,
-  html .ClientDashboard-sidebar-open .dashboard-container .attendance-day-summary {
+  html .dashboard-container .dashboard-calendar-card .attendance-day-summary {
     width: 35% !important;
     top: 14px !important;
     right: 14px !important;
@@ -1005,15 +1066,25 @@
     padding: 12px !important;
   }
 
-  .dashboard-container .calendar-legend,
-  html .ClientDashboard-sidebar-open .dashboard-container .calendar-legend {
-    gap: 8px 12px !important;
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .attendance-day-summary {
+    width: 33% !important;
+    top: 14px !important;
+    right: 12px !important;
+    bottom: 14px !important;
+    padding: 11px !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-legend,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-legend {
+    margin-top: 6px !important;
+    padding-top: 7px !important;
+    gap: 6px 10px !important;
     flex-wrap: wrap !important;
     overflow: visible !important;
   }
 
-  .dashboard-container .legend-item,
-  html .ClientDashboard-sidebar-open .dashboard-container .legend-item {
+  html .dashboard-container .dashboard-calendar-card .legend-item,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .legend-item {
     white-space: nowrap !important;
   }
 
@@ -1111,6 +1182,72 @@
     flex: 0 0 205px !important;
     height: 205px !important;
     min-height: 205px !important;
+  }
+}
+
+/* Keep the day summary in normal flow when the Mac dashboard becomes narrow. */
+@container employee-dashboard (max-width: 1100px) {
+  html .dashboard-container .dashboard-calendar-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    height: auto !important;
+    padding: 14px !important;
+    overflow: visible !important;
+    justify-content: flex-start !important;
+    gap: 12px;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .attendance-day-summary,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .attendance-day-summary {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+    margin: 0 !important;
+  }
+}
+
+/* Always allow the calendar header controls to wrap onto row 2 cleanly
+   whenever expanding the sidebar narrows the calendar card. */
+html .dashboard-container .dashboard-calendar-card .calendar-header,
+html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-header {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px 10px !important;
+}
+
+html .dashboard-container .dashboard-calendar-card .calendar-title-section,
+html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-title-section {
+  flex: 0 0 auto !important;
+  min-width: max-content !important;
+}
+
+html .dashboard-container .dashboard-calendar-card .calendar-controls,
+html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-controls {
+  flex-shrink: 0 !important;
+  margin-left: auto !important;
+}
+
+@media (min-width: 1521px) {
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-title {
+    font-size: 14px !important;
+  }
+
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-nav-btn {
+    width: 28px !important;
+    height: 28px !important;
+    min-height: 28px !important;
+  }
+
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-today-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 9px !important;
+    font-size: 10.5px !important;
+  }
+
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-current-month {
+    font-size: 12px !important;
   }
 }
 
@@ -1287,5 +1424,338 @@
     grid-column: 2 / -1;
     justify-self: start;
     margin-top: 2px;
+  }
+}
+.MobileDashV2-shell [hidden],
+.dashboard-reference-grid [hidden] {
+  display: none !important;
+}
+
+/* Let the action card fit its content when dashboard sections are hidden. */
+html .dashboard-container .dashboard-quick-actions-panel {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+
+html .dashboard-container .dashboard-quick-grid {
+  grid-template-rows: none !important;
+  grid-auto-rows: minmax(78px, auto) !important;
+}
+
+html .dashboard-container .dashboard-quick-grid button {
+  min-height: 78px !important;
+}
+
+html .dashboard-container .dashboard-quick-grid i {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+}
+
+@media (min-width: 951px) {
+  html .dashboard-container .dashboard-content-grid {
+    container-type: inline-size;
+    container-name: attendance-layout;
+  }
+
+  html .dashboard-container .dashboard-calendar-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(148px, 32%);
+    grid-template-rows: auto auto auto;
+    gap: 10px 12px;
+    padding: 14px !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-header,
+  html .dashboard-container .dashboard-calendar-card .calendar-body,
+  html .dashboard-container .dashboard-calendar-card .calendar-legend,
+  html .dashboard-container .dashboard-calendar-card .calendar-before-join-message {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .attendance-day-summary,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .attendance-day-summary {
+    position: static !important;
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    width: 100% !important;
+    max-height: none !important;
+    margin: 0 !important;
+  }
+}
+
+@container attendance-layout (max-width: 670px) {
+  html .dashboard-container .dashboard-calendar-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html .dashboard-container .dashboard-calendar-card .attendance-day-summary,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .attendance-day-summary {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+@media (min-width: 1201px) {
+  html .dashboard-container .dashboard-reference-grid {
+    align-items: start !important;
+  }
+
+  html .dashboard-container .dashboard-content-grid {
+    flex: 0 0 auto !important;
+    align-items: stretch !important;
+  }
+
+  html .dashboard-container .dashboard-right-rail {
+    min-height: 0 !important;
+    align-content: start !important;
+    gap: 12px !important;
+  }
+
+  html .dashboard-container .dashboard-schedule-panel {
+    flex: 0 0 auto !important;
+    min-height: 168px !important;
+  }
+
+  html .dashboard-container .dashboard-schedule-panel .schedule-empty-state {
+    flex: 0 0 auto !important;
+    min-height: 112px !important;
+  }
+}
+
+/* =====================================================================
+   Unified No-Extra-Space & Cross-Device Sidebar-Open Responsive Contract
+   ===================================================================== */
+@media (min-width: 951px) {
+  /* Prevent Attendance Calendar from stretching into blank white air */
+  html .dashboard-container .dashboard-calendar-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card {
+    grid-template-rows: auto auto auto !important;
+    align-content: start !important;
+    min-height: 0 !important;
+    height: auto !important;
+    align-self: stretch !important;
+  }
+
+  html .dashboard-container .dashboard-calendar-card .calendar-body,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-calendar-card .calendar-body {
+    flex: 0 0 auto !important;
+    margin-bottom: 4px !important;
+  }
+
+  /* Cap & scroll Recent Activity internally so tall wrapped items never stretch Calendar */
+  html .dashboard-container .dashboard-activity-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card {
+    container-type: inline-size;
+    container-name: recent-activity;
+    min-height: 0 !important;
+    height: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-list,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+    max-height: 288px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding-right: 4px !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-item,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-item {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 10px 4px !important;
+    align-items: center !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .timeline-activity,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity {
+    grid-template-columns: 42px minmax(0, 1fr) auto !important;
+    column-gap: 8px !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .timeline-activity .activity-item-content,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity .activity-item-content {
+    gap: 8px !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    align-items: flex-start !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-details,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-details {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+    overflow: visible !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-status-icon,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-status-icon {
+    width: 24px !important;
+    height: 24px !important;
+    min-width: 24px !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-title,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-title {
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    line-height: 1.35 !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-time,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-time {
+    font-size: 10px !important;
+    line-height: 1.35 !important;
+    color: #64748b !important;
+    margin-top: 3px !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  html .dashboard-container .dashboard-activity-card .activity-status,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .activity-status {
+    padding: 3px 7px !important;
+    font-size: 8.5px !important;
+    white-space: nowrap !important;
+  }
+
+  /* When Recent Activity card is narrow (e.g. sidebar open on laptops), place timestamp + badge
+     on a slim top meta row so task titles get the full card width instead of 5-line stacks. */
+  @container recent-activity (max-width: 340px) {
+    html .dashboard-container .dashboard-activity-card .timeline-activity,
+    html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity {
+      grid-template-columns: minmax(0, 1fr) auto !important;
+      grid-template-rows: auto auto !important;
+      row-gap: 5px !important;
+      column-gap: 8px !important;
+      padding: 8px 2px !important;
+      align-items: center !important;
+    }
+
+    html .dashboard-container .dashboard-activity-card .timeline-activity .activity-timeline-time,
+    html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity .activity-timeline-time {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      display: inline-flex !important;
+      align-items: baseline !important;
+      gap: 5px !important;
+      font-size: 10.5px !important;
+      font-weight: 700 !important;
+      color: #475569 !important;
+      text-align: left !important;
+    }
+
+    html .dashboard-container .dashboard-activity-card .timeline-activity .activity-timeline-time small,
+    html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity .activity-timeline-time small {
+      display: inline !important;
+      font-size: 9.5px !important;
+      font-weight: 600 !important;
+      color: #8b96aa !important;
+    }
+
+    html .dashboard-container .dashboard-activity-card .timeline-activity .activity-status,
+    html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity .activity-status {
+      grid-column: 2 !important;
+      grid-row: 1 !important;
+      justify-self: end !important;
+    }
+
+    html .dashboard-container .dashboard-activity-card .timeline-activity .activity-item-content,
+    html .ClientDashboard-sidebar-open .dashboard-container .dashboard-activity-card .timeline-activity .activity-item-content {
+      grid-column: 1 / -1 !important;
+      grid-row: 2 !important;
+      width: 100% !important;
+    }
+  }
+
+  /* Keep Productivity Score heading clean without ugly word splits */
+  html .dashboard-container .dashboard-productivity-card .productivity-heading,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-productivity-card .productivity-heading {
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 8px !important;
+  }
+
+  html .dashboard-container .dashboard-productivity-card .productivity-heading strong,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-productivity-card .productivity-heading strong {
+    white-space: nowrap !important;
+  }
+
+  html .dashboard-container .dashboard-productivity-card .productivity-heading-actions,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-productivity-card .productivity-heading-actions {
+    gap: 6px !important;
+    margin-left: auto !important;
+    flex-wrap: nowrap !important;
+  }
+
+  html .dashboard-container .dashboard-productivity-card .productivity-score-value small,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-productivity-card .productivity-score-value small {
+    white-space: nowrap !important;
+  }
+}
+
+/* Remove artificial viewport min-height on desktop so cards never expand into empty dead air */
+@media (min-width: 1201px) {
+  html .dashboard-container {
+    min-height: 0 !important;
+  }
+}
+
+/* Container-aware responsive breakpoints when sidebar narrows available dashboard width */
+@container employee-dashboard (max-width: 920px) {
+  html .dashboard-container .dashboard-content-grid,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-content-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  html .dashboard-container .dashboard-insights-row,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-insights-row {
+    height: auto !important;
+    min-height: 0 !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-rows: minmax(195px, auto) !important;
+  }
+
+  html .dashboard-container .dashboard-insights-row > .dashboard-insight-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-insights-row > .dashboard-insight-card {
+    height: auto !important;
+    min-height: 195px !important;
+    max-height: none !important;
+  }
+
+  html .dashboard-container .dashboard-projects-card,
+  html .ClientDashboard-sidebar-open .dashboard-container .dashboard-projects-card {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* Mobile & Tablet <=1200px: avoid double padding inside UserLayout-page-shell */
+@media (max-width: 1200px) {
+  .MobileDashV2-shell {
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
   }
 }

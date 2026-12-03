@@ -353,23 +353,20 @@ const normalizeStatus = (status) => {
 const getDueDate = (task) => task?.dueDateTime || task?.dueDate;
 
 const isOverdue = (task) => {
+  const status = normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
+  if (status === "overdue") return true;
+  if (["completed", "cancelled", "approved", "rejected", "onhold"].includes(status)) return false;
   const dueDate = getDueDate(task);
   if (!dueDate) return false;
-  const status = normalizeStatus(task.userStatus || task.status || task.overallStatus);
-  if (status === "completed" || status === "cancelled") return false;
-
-  const due = new Date(dueDate);
-  if (Number.isNaN(due.getTime())) return false;
-  due.setHours(0, 0, 0, 0);
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return due < today;
+  const releasedAt = task?.onHoldReleasedAt && new Date(task.onHoldReleasedAt);
+  const due = releasedAt && !Number.isNaN(releasedAt.getTime())
+    ? new Date(releasedAt.getTime() + 24 * 60 * 60 * 1000)
+    : new Date(dueDate);
+  return !Number.isNaN(due.getTime()) && due.getTime() < Date.now();
 };
 
 const getDisplayStatus = (task) => {
-  const status = normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
-  return status;
+  return isOverdue(task) ? "overdue" : normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
 };
 
 const getTaskType = (task) => {
@@ -537,12 +534,24 @@ const getAvatarBg = (name) => {
   return colors[Math.abs(hash) % colors.length];
 };
 
+const formatWorkDuration = (value) => {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return `${hours ? `${hours}h ` : ''}${minutes}m ${seconds}s`;
+};
+
 const countStats = (taskList = []) => {
   let pending = 0;
   let inProgress = 0;
   let completed = 0;
   let overdue = 0;
   let onhold = 0;
+  let approved = 0;
+  let rejected = 0;
+  let reopen = 0;
+  let cancelled = 0;
   let personal = 0;
   let project = 0;
   let client = 0;
@@ -552,8 +561,18 @@ const countStats = (taskList = []) => {
     const s = getDisplayStatus(t);
     if (s === "completed") {
       completed++;
+    } else if (s === "approved") {
+      approved++;
+    } else if (s === "rejected") {
+      rejected++;
+    } else if (s === "cancelled") {
+      cancelled++;
     } else if (s === "onhold") {
       onhold++;
+    } else if (s === "overdue") {
+      overdue++;
+    } else if (s === "reopen" && !isOverdue(t)) {
+      reopen++;
     } else if (s === "in-progress") {
       if (isOverdue(t)) overdue++;
       else inProgress++;
@@ -583,6 +602,10 @@ const countStats = (taskList = []) => {
     completed,
     overdue,
     onhold,
+    approved,
+    rejected,
+    reopen,
+    cancelled,
     personal,
     project,
     client,
@@ -703,6 +726,7 @@ const CompanyAllTaskTasks = () => {
       : null
   );
   const [tasks, setTasks] = useState(initialTaskSnapshot?.tasks || []);
+  const [weeklyStats, setWeeklyStats] = useState(null);
   const [stats, setStats] = useState(initialTaskSnapshot?.stats || initialStats);
   const [workSummary, setWorkSummary] = useState(initialTaskSnapshot?.workSummary || null);
   const [taskDetailsById, setTaskDetailsById] = useState(initialTaskSnapshot?.taskDetailsById || {});
@@ -726,6 +750,17 @@ const CompanyAllTaskTasks = () => {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [activeTab, setActiveTab] = useState("tasks");
+
+  // "Assigned to others" tab: tasks this employee created for other people.
+  const [assignedByTasks, setAssignedByTasks] = useState([]);
+  const [assignedByStats, setAssignedByStats] = useState({ total: 0, pending: 0, inProgress: 0, completed: 0, overdue: 0 });
+  const [assignedByStatus, setAssignedByStatus] = useState("all");
+  const [assignedBySearch, setAssignedBySearch] = useState("");
+  const [assignedByPage, setAssignedByPage] = useState(1);
+  const [assignedByPages, setAssignedByPages] = useState(1);
+  const [assignedByTotal, setAssignedByTotal] = useState(0);
+  const [assignedByLoading, setAssignedByLoading] = useState(false);
+  const [assignedByError, setAssignedByError] = useState("");
 
   // Additional Tabs State: Attendance
   const [attendanceRecords, setAttendanceRecords] = useState([]);
@@ -873,6 +908,9 @@ const CompanyAllTaskTasks = () => {
   const employeeRef = useRef(employee);
   const taskDetailsByIdRef = useRef(taskDetailsById);
   const perfCacheRef = useRef({});
+  const perfAttendanceCacheRef = useRef({});
+  const perfRequestRef = useRef(0);
+  const perfAttendanceRequestRef = useRef(0);
 
   useEffect(() => {
     tasksRef.current = tasks;
@@ -917,7 +955,9 @@ const CompanyAllTaskTasks = () => {
     }
   }
   const employeeEmail = typeof employee?.email === "string" ? employee.email : "";
-  const employeePhone = typeof employee?.phone === "string" ? employee.phone : (typeof employee?.mobile === "string" ? employee.mobile : "");
+  const employeePhoneRaw = [employee?.phone, employee?.mobile, employee?.contactPhone, employee?.phoneNumber]
+    .find((val) => val !== undefined && val !== null && String(val).trim() !== "");
+  const employeePhone = employeePhoneRaw !== undefined ? String(employeePhoneRaw).trim() : "";
 
 
   useEffect(() => {
@@ -1042,7 +1082,7 @@ const CompanyAllTaskTasks = () => {
       taskType: taskTypeFilter,
     });
 
-    if (!silent && !tasksRef.current.length) {
+    if (!silent) {
       setLoading(true);
     }
     setError("");
@@ -1078,6 +1118,10 @@ const CompanyAllTaskTasks = () => {
         completed: Number(apiStats.completed?.count ?? apiStats.completed) || 0,
         overdue: Number(apiStats.overdue?.count ?? apiStats.overdue) || 0,
         onhold: Number(apiStats.onhold?.count ?? apiStats.onhold ?? apiStats.onHold?.count ?? apiStats.onHold) || 0,
+        approved: Number(apiStats.approved?.count ?? apiStats.approved) || 0,
+        rejected: Number(apiStats.rejected?.count ?? apiStats.rejected) || 0,
+        reopen: Number(apiStats.reopen?.count ?? apiStats.reopen) || 0,
+        cancelled: Number(apiStats.cancelled?.count ?? apiStats.cancelled) || 0,
         personal: Number(apiStats.personal?.count ?? apiStats.personal ?? data.typeCounts?.personal ?? -1),
         project: Number(apiStats.project?.count ?? apiStats.project ?? -1),
         client: Number(apiStats.client?.count ?? apiStats.client ?? -1),
@@ -1098,6 +1142,7 @@ const CompanyAllTaskTasks = () => {
       }
 
       setTasks(fetchedTasks);
+      setWeeklyStats(Array.isArray(data.weeklyProductivity) ? data.weeklyProductivity : null);
       setFilterOptions(data.filterOptions || { projects: [], clients: [] });
       setStats(computedStats);
       setWorkSummary(data.workSummary || null);
@@ -1175,14 +1220,20 @@ const CompanyAllTaskTasks = () => {
   // Fetch Performance Dataset for Selected Timeframe (Today, Week, Month, 6 Months, Overall)
   const fetchPerfDataset = useCallback(async (tf, selectedRange = {}) => {
     if (!effectiveUserId) return;
+    const requestId = ++perfRequestRef.current;
     const rangeStart = selectedRange.startDate || "";
     const rangeEnd = selectedRange.endDate || "";
     // A performance cache must be scoped by the actual evaluation window.
     // Otherwise a previously opened monthly view can be shown for a custom URL range.
-    const cacheKey = `${tf}:${rangeStart}:${rangeEnd}`;
+    const cacheKey = `${effectiveUserId}:${tf}:${rangeStart}:${rangeEnd}`;
     // Instant switch from local cache if previously loaded
-    if (perfCacheRef.current[cacheKey]) {
-      setPerfData(perfCacheRef.current[cacheKey]);
+    const cached = perfCacheRef.current[cacheKey];
+    if (cached) {
+      setPerfData(cached.data);
+      if (Date.now() - cached.savedAt < 30000) {
+        setPerfLoading(false);
+        return;
+      }
     }
     setPerfLoading(true);
     try {
@@ -1202,16 +1253,16 @@ const CompanyAllTaskTasks = () => {
         const diff = day === 0 ? 6 : day - 1;
         const monday = new Date(now);
         monday.setDate(now.getDate() - diff);
-        sDate = monday.toISOString().split("T")[0];
+        sDate = getDateInputValue(monday);
         eDate = todayDateStr;
       } else if (tf === "month") {
         const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-        sDate = firstDay.toISOString().split("T")[0];
+        sDate = getDateInputValue(firstDay);
         eDate = todayDateStr;
       } else if (tf === "sixMonths") {
         const sixM = new Date(now);
         sixM.setMonth(now.getMonth() - 6);
-        sDate = sixM.toISOString().split("T")[0];
+        sDate = getDateInputValue(sixM);
         eDate = todayDateStr;
       }
 
@@ -1219,6 +1270,7 @@ const CompanyAllTaskTasks = () => {
         scope: employeeTaskScope,
         all: "true",
         export: "true",
+        performanceOnly: "true",
         limit: 2500,
         period: tf === "today" ? "today" : (sDate || eDate ? "custom" : "all"),
         startDate: sDate,
@@ -1246,12 +1298,12 @@ const CompanyAllTaskTasks = () => {
         performanceMetrics: data.performance || null,
       };
 
-      perfCacheRef.current[cacheKey] = newDataset;
-      setPerfData(newDataset);
+      perfCacheRef.current[cacheKey] = { data: newDataset, savedAt: Date.now() };
+      if (requestId === perfRequestRef.current) setPerfData(newDataset);
     } catch (err) {
       console.error("Failed to fetch performance dataset for timeframe:", tf, err);
     } finally {
-      setPerfLoading(false);
+      if (requestId === perfRequestRef.current) setPerfLoading(false);
     }
   }, [effectiveUserId]);
 
@@ -1286,7 +1338,14 @@ const CompanyAllTaskTasks = () => {
 
   const fetchPerfAttendance = useCallback(async (tf, selectedRange = {}) => {
     if (!effectiveUserId) return;
+    const requestId = ++perfAttendanceRequestRef.current;
     const range = getPerformanceAttendanceRange(tf, selectedRange.startDate, selectedRange.endDate);
+    const cacheKey = `${effectiveUserId}:${range.startDate || ''}:${range.endDate || ''}`;
+    const cached = perfAttendanceCacheRef.current[cacheKey];
+    if (cached && Date.now() - cached.savedAt < 30000) {
+      setPerfAttendance({ records: cached.records, loaded: true });
+      return;
+    }
     setPerfAttendance({ records: [], loaded: false });
     try {
       const response = await axios.get(`/attendance/user/${effectiveUserId}`, {
@@ -1295,10 +1354,12 @@ const CompanyAllTaskTasks = () => {
           ...(range.endDate ? { endDate: range.endDate } : {}),
         },
       });
-      setPerfAttendance({ records: response.data?.data || [], loaded: true });
+      const records = response.data?.data || [];
+      perfAttendanceCacheRef.current[cacheKey] = { records, savedAt: Date.now() };
+      if (requestId === perfAttendanceRequestRef.current) setPerfAttendance({ records, loaded: true });
     } catch (err) {
       console.error("Failed to fetch performance attendance:", err);
-      setPerfAttendance({ records: [], loaded: true });
+      if (requestId === perfAttendanceRequestRef.current) setPerfAttendance({ records: [], loaded: true });
     }
   }, [effectiveUserId]);
 
@@ -1517,7 +1578,48 @@ const CompanyAllTaskTasks = () => {
       );
       generateAiPerformanceReport();
     }
+    return () => {
+      perfRequestRef.current += 1;
+      perfAttendanceRequestRef.current += 1;
+    };
   }, [activeTab, activeTimeframe, startDate, endDate, fetchPerfDataset, fetchPerfAttendance, generateAiPerformanceReport]);
+
+  // Load "Assigned to others" when that tab is open (follows the page's date range).
+  useEffect(() => {
+    if (activeTab !== "assignedByUser" || !effectiveUserId) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setAssignedByLoading(true);
+      setAssignedByError("");
+      try {
+        const res = await axios.get(`/task/user/${effectiveUserId}/assigned-by`, {
+          params: {
+            page: assignedByPage,
+            limit: 20,
+            startDate: startDate || undefined,
+            endDate: endDate || undefined,
+            status: assignedByStatus !== "all" ? assignedByStatus : undefined,
+            search: assignedBySearch.trim() || undefined,
+          },
+        });
+        if (cancelled) return;
+        const data = res.data || {};
+        setAssignedByTasks(Array.isArray(data.tasks) ? data.tasks : []);
+        setAssignedByStats(data.stats || { total: 0, pending: 0, inProgress: 0, completed: 0, overdue: 0 });
+        setAssignedByPages(data.pagination?.pages || 1);
+        setAssignedByTotal(data.pagination?.total ?? data.total ?? 0);
+      } catch (err) {
+        if (cancelled) return;
+        setAssignedByTasks([]);
+        setAssignedByError(err?.response?.status === 403
+          ? "You don't have access to see this employee's assigned tasks."
+          : "Could not load tasks assigned to others.");
+      } finally {
+        if (!cancelled) setAssignedByLoading(false);
+      }
+    }, assignedBySearch ? 300 : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [activeTab, effectiveUserId, startDate, endDate, assignedByStatus, assignedBySearch, assignedByPage]);
 
   const fetchTaskDetails = useCallback(async (task, activityOnly = false) => {
     if (!task?._id) return { remarks: [], activityLogs: [] };
@@ -2282,81 +2384,13 @@ const CompanyAllTaskTasks = () => {
     return Math.round(((stats.completed || 0) / totalCount) * 100);
   }, [stats.completed, stats.total, tasks.length]);
 
-  // Weekly Productivity (Mon - Sat): reset automatically with each new Monday.
-  const weeklyProductivity = useMemo(() => {
-    const now = new Date();
-    const dayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
-    const distanceToMonday = (dayOfWeek + 6) % 7; // 0 = Mon, 1 = Tue, ..., 6 = Sun
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - distanceToMonday);
-    monday.setHours(0, 0, 0, 0);
-
-    // Sunday is a weekly rest day. On Sunday, keep the completed Mon-Sat
-    // chart visible; a fresh week begins next Monday.
-    const dayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-    return dayLabels.map((label, idx) => {
-      // Future days in current week must strictly be 0%
-      if (idx > distanceToMonday) {
-        return { day: label, pct: 0 };
-      }
-
-      const targetDate = new Date(monday);
-      targetDate.setDate(monday.getDate() + idx);
-      targetDate.setHours(0, 0, 0, 0);
-      const dateKey = getDateInputValue(targetDate);
-      const isToday = idx === distanceToMonday;
-
-      // 1. Check if specific tasks exist for this date
-      const dayTasks = tasks.filter((t) => {
-        const taskDate = t.completedAt || t.dueDateTime || t.dueDate || t.createdAt;
-        if (!taskDate) return false;
-        const taskDateKey = getDateInputValue(new Date(taskDate));
-        return taskDateKey === dateKey;
-      });
-
-      if (dayTasks.length > 0) {
-        const completed = dayTasks.filter((t) => {
-          const s = String(t.userStatus || t.status || "").toLowerCase().trim();
-          return s === "completed";
-        }).length;
-        const rate = Math.round((completed / dayTasks.length) * 100);
-        return { day: label, pct: rate };
-      }
-
-      // 2. For today: if workSummary has productivity percentage, use that
-      if (isToday && workSummary?.productivity) {
-        const parsedProd = parseInt(String(workSummary.productivity).replace('%', ''), 10);
-        if (!isNaN(parsedProd)) {
-          return { day: label, pct: parsedProd };
-        }
-      }
-
-      // 3. Check attendance record for this date
-      const attRecord = attendanceRecords.find((r) => {
-        if (!r.date) return false;
-        return getDateInputValue(new Date(r.date)) === dateKey;
-      });
-
-      if (attRecord) {
-        const attStatus = String(attRecord.status || "").toUpperCase();
-        if (attStatus === "PRESENT") {
-          return { day: label, pct: isToday && stats.total > 0 ? completionRate : (attRecord.totalHours ? Math.min(100, Math.round((attRecord.totalHours / 8) * 100)) : 100) };
-        }
-        if (attStatus === "LATE") return { day: label, pct: 75 };
-        if (attStatus === "HALF DAY" || attStatus === "HALFDAY") return { day: label, pct: 50 };
-        if (["LEAVE", "HOLIDAY", "WEEKEND", "ABSENT"].includes(attStatus)) return { day: label, pct: 0 };
-      }
-
-      // 4. If today, use completionRate if tasks exist, otherwise 0
-      if (isToday && completionRate > 0) {
-        return { day: label, pct: completionRate };
-      }
-
-      // Any other past day with no recorded tasks/attendance is 0%
-      return { day: label, pct: 0 };
-    });
-  }, [tasks, attendanceRecords, completionRate, workSummary?.productivity, stats.total]);
+  const weeklyProductivity = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, index) => ({
+    day,
+    pct: weeklyStats?.[index]?.percentage ?? null,
+    total: weeklyStats?.[index]?.total ?? 0,
+    completed: weeklyStats?.[index]?.completed ?? 0,
+    future: weeklyStats?.[index]?.future,
+  }));
 
   const onTimeRate = useMemo(() => {
     return Number.isFinite(performanceMetrics?.onTimeRate) ? performanceMetrics.onTimeRate : null;
@@ -3875,6 +3909,13 @@ const CompanyAllTaskTasks = () => {
           </button>
           <button
             type="button"
+            className={`subnav-item ${activeTab === "assignedByUser" ? "active" : ""}`}
+            onClick={() => setActiveTab("assignedByUser")}
+          >
+            <FiUser size={15} /> Assigned to others
+          </button>
+          <button
+            type="button"
             className={`subnav-item ${activeTab === "timetracking" ? "active" : ""}`}
             onClick={() => setActiveTab("timetracking")}
           >
@@ -3901,6 +3942,104 @@ const CompanyAllTaskTasks = () => {
             <FiAlertTriangle size={18} />
             {error}
           </div>
+        )}
+
+        {activeTab === "assignedByUser" && (
+          <section className="ato-panel" aria-label="Tasks assigned to others">
+            <div className="ato-head">
+              <div>
+                <h3 className="ato-title">Assigned to others</h3>
+                <p className="ato-sub">
+                  Tasks {employee?.name || "this employee"} gave to other people
+                  {startDate || endDate ? ` · ${startDate || "…"} to ${endDate || "…"}` : ""}
+                </p>
+              </div>
+              <div className="ato-search">
+                <FiSearch size={14} />
+                <input
+                  type="search"
+                  placeholder="Search tasks"
+                  value={assignedBySearch}
+                  onChange={(e) => { setAssignedBySearch(e.target.value); setAssignedByPage(1); }}
+                />
+              </div>
+            </div>
+
+            <div className="ato-chips" role="group" aria-label="Filter by status">
+              {[
+                ["all", "All", assignedByStats.total],
+                ["pending", "Pending", assignedByStats.pending],
+                ["in-progress", "In progress", assignedByStats.inProgress],
+                ["completed", "Completed", assignedByStats.completed],
+                ["overdue", "Overdue", assignedByStats.overdue],
+              ].map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`ato-chip ${assignedByStatus === key ? "active" : ""}`}
+                  onClick={() => { setAssignedByStatus(key); setAssignedByPage(1); }}
+                >
+                  {label} <span>{count || 0}</span>
+                </button>
+              ))}
+            </div>
+
+            {assignedByError && <div className="company-task-error"><FiAlertTriangle size={16} /> {assignedByError}</div>}
+
+            <div className="ato-table-wrap">
+              <table className="ato-table">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Assigned to</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Due</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignedByLoading ? (
+                    <tr><td colSpan={6} className="ato-empty">Loading…</td></tr>
+                  ) : assignedByTasks.length === 0 ? (
+                    <tr><td colSpan={6} className="ato-empty">No tasks assigned to others for these dates.</td></tr>
+                  ) : assignedByTasks.map((task) => {
+                    const people = [
+                      ...(task.assignedUsers || []).map((u) => u?.name || u?.email).filter(Boolean),
+                      ...(task.assignedGroups || []).map((g) => g?.name && `${g.name} (group)`).filter(Boolean),
+                    ];
+                    const due = task.dueDateTime || task.dueDate;
+                    const statusKey = task.isOverdue ? "overdue" : task.status;
+                    return (
+                      <tr key={task._id}>
+                        <td className="ato-task">
+                          <strong>{task.title || "Untitled task"}</strong>
+                          {task.description && <small>{String(task.description).slice(0, 90)}</small>}
+                        </td>
+                        <td>{people.length ? people.join(", ") : "—"}</td>
+                        <td><span className={`ato-pill pri-${String(task.priority || "medium").toLowerCase()}`}>{task.priority || "medium"}</span></td>
+                        <td><span className={`ato-pill st-${statusKey}`}>{statusKey === "in-progress" ? "in progress" : statusKey}</span></td>
+                        <td>{due ? new Date(due).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
+                        <td>{task.createdAt ? new Date(task.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {assignedByPages > 1 && (
+              <div className="ato-pager">
+                <button type="button" disabled={assignedByPage <= 1} onClick={() => setAssignedByPage((p) => Math.max(1, p - 1))}>
+                  <FiChevronLeft size={14} /> Prev
+                </button>
+                <span>Page {assignedByPage} of {assignedByPages} · {assignedByTotal} tasks</span>
+                <button type="button" disabled={assignedByPage >= assignedByPages} onClick={() => setAssignedByPage((p) => p + 1)}>
+                  Next <FiChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </section>
         )}
 
         {/* ========================================================
@@ -3986,16 +4125,16 @@ const CompanyAllTaskTasks = () => {
                 </div>
                 <div className="work-hours-strip">
                   <div className="hours-item">
-                    <span>Worked Today</span>
-                    <strong>{workSummary?.workedLabel || workSummary?.trackedTaskLabel || "0m"}</strong>
+                    <span>Total Work Time</span>
+                    <strong>{formatWorkDuration(workSummary?.totalClockedSeconds)}</strong>
                   </div>
                   <div className="hours-item">
                     <span>Task Tracked</span>
-                    <strong>{workSummary?.trackedTaskLabel || "0m"}</strong>
+                    <strong>{formatWorkDuration(workSummary?.trackedTaskSeconds)}</strong>
                   </div>
                   <div className="hours-item">
                     <span>Untracked</span>
-                    <strong>{workSummary?.untrackedLabel || "0m"}</strong>
+                    <strong>{formatWorkDuration(workSummary?.untrackedSeconds)}</strong>
                   </div>
                 </div>
               </div>
@@ -4050,7 +4189,7 @@ const CompanyAllTaskTasks = () => {
                   >
                     <div className="stat-icon-box purple"><FiList size={18} /></div>
                     <div className="stat-text">
-                      <h3>{stats.total || tasks.length}</h3>
+                      <h3>{stats.total ?? tasks.length}</h3>
                       <span>Total Tasks</span>
                     </div>
                   </div>
@@ -4110,6 +4249,21 @@ const CompanyAllTaskTasks = () => {
                     </div>
                   </div>
 
+                  {[
+                    { key: "approved", label: "Approved", color: "green" },
+                    { key: "rejected", label: "Rejected", color: "red" },
+                    { key: "reopen", label: "Reopened", color: "cyan" },
+                    { key: "cancelled", label: "Cancelled", color: "orange" },
+                  ].filter(({ key }) => (stats[key] || 0) > 0).map(({ key, label, color }) => (
+                    <div key={key} className={`modern-stat-card ${status === key ? "active" : ""}`}
+                      role="button" tabIndex={0}
+                      onClick={() => { setStatus(status === key ? "all" : key); setPage(1); }}
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setStatus(status === key ? "all" : key); setPage(1); } }}>
+                      <div className={`stat-icon-box ${color}`}><FiList size={18} /></div>
+                      <div className="stat-text"><h3>{stats[key]}</h3><span>{label}</span></div>
+                    </div>
+                  ))}
+
                   <div className="modern-stat-card">
                     <div className="stat-icon-box purple"><FiPieChart size={18} /></div>
                     <div className="stat-text">
@@ -4126,12 +4280,12 @@ const CompanyAllTaskTasks = () => {
                   </div>
                   <div className="prod-chart-bars-wrap">
                     {weeklyProductivity.map((item, idx) => (
-                      <div className="prod-chart-col" key={item.day || idx}>
-                        <span className="prod-bar-pct">{item.pct}%</span>
+                      <div className="prod-chart-col" key={item.day || idx} title={item.future ? "Upcoming day" : `${item.completed} of ${item.total} tasks completed`}>
+                        <span className="prod-bar-pct">{item.pct == null ? "—" : `${item.pct}%`}</span>
                         <div className="prod-bar-rail">
                           <div
                             className={`prod-bar-fill ${item.pct >= 80 ? "high" : item.pct > 0 ? "mid" : "zero"}`}
-                            style={{ height: `${item.pct}%` }}
+                            style={{ height: `${item.pct ?? 0}%` }}
                           />
                         </div>
                         <span className="prod-bar-day">{item.day}</span>
@@ -4147,8 +4301,8 @@ const CompanyAllTaskTasks = () => {
                   <div className="summary-pill-card">
                     <div className="summary-icon green"><FiClock size={18} /></div>
                     <div className="summary-info">
-                      <span>Worked Today</span>
-                      <strong>{workSummary?.workedLabel || workSummary?.trackedTaskLabel || "0m"}</strong>
+                      <span>Total Work Time</span>
+                      <strong>{formatWorkDuration(workSummary?.totalClockedSeconds)}</strong>
                     </div>
                   </div>
 
@@ -4156,7 +4310,7 @@ const CompanyAllTaskTasks = () => {
                     <div className="summary-icon blue"><FiBarChart2 size={18} /></div>
                     <div className="summary-info">
                       <span>Task Tracked</span>
-                      <strong>{workSummary?.trackedTaskLabel || "0m"}</strong>
+                      <strong>{formatWorkDuration(workSummary?.trackedTaskSeconds)}</strong>
                     </div>
                   </div>
 
@@ -4167,7 +4321,7 @@ const CompanyAllTaskTasks = () => {
                         <span>Untracked</span>
                         <FiAlertTriangle size={13} className="untracked-warning-icon" />
                       </div>
-                      <strong>{workSummary?.untrackedLabel || "0m"}</strong>
+                      <strong>{formatWorkDuration(workSummary?.untrackedSeconds)}</strong>
                     </div>
                   </div>
 
@@ -4278,6 +4432,13 @@ const CompanyAllTaskTasks = () => {
                 </button>
               </div>
             </section>
+
+            {loading && (
+              <div className="company-task-filter-loading" role="status" aria-live="polite">
+                <span className="company-task-loading-dot" aria-hidden="true" />
+                <span>Finding your tasks <span className="company-task-loading-hint">· This may take a moment</span></span>
+              </div>
+            )}
 
             {/* Status Filter Pills Bar */}
             <div className="company-task-pills-bar">
@@ -4397,8 +4558,8 @@ const CompanyAllTaskTasks = () => {
 
             {/* Grouped Task Sections */}
             <section className="company-task-sections">
-              {loading && tasks.length === 0 ? (
-                <div className="company-task-loading">Loading tasks...</div>
+              {loading ? (
+                null
               ) : taskGroups.length === 0 ? (
                 <div className="company-task-empty">
                   <FiList size={34} />
@@ -4761,22 +4922,22 @@ const CompanyAllTaskTasks = () => {
               <div className="time-stat-box green">
                 <FiClock size={20} />
                 <div>
-                  <span className="lbl">Total Worked Today</span>
-                  <h3>{workSummary?.workedLabel || workSummary?.trackedTaskLabel || "0m"}</h3>
+                  <span className="lbl">Total Work Time</span>
+                  <h3>{formatWorkDuration(workSummary?.totalClockedSeconds)}</h3>
                 </div>
               </div>
               <div className="time-stat-box blue">
                 <FiBarChart2 size={20} />
                 <div>
                   <span className="lbl">Task Tracked Hours</span>
-                  <h3>{workSummary?.trackedTaskLabel || "0m"}</h3>
+                  <h3>{formatWorkDuration(workSummary?.trackedTaskSeconds)}</h3>
                 </div>
               </div>
               <div className="time-stat-box orange">
                 <FiAlertTriangle size={20} />
                 <div>
                   <span className="lbl">Untracked Hours</span>
-                  <h3>{workSummary?.untrackedLabel || "0m"}</h3>
+                  <h3>{formatWorkDuration(workSummary?.untrackedSeconds)}</h3>
                 </div>
               </div>
               <div className="time-stat-box purple">
@@ -5468,7 +5629,7 @@ const CompanyAllTaskTasks = () => {
         {activeTab === "performance" && (
           <div className="tab-pane-performance">
             {/* Smooth Top Hairline Progress Bar (No Layout Shift) */}
-            <div className={`perf-smooth-loader ${perfLoading ? "active" : ""}`} />
+            <div className={`perf-smooth-loader ${perfLoading || !perfAttendance.loaded ? "active" : ""}`} />
 
             {/* Top Toolbar: Timeframe Filter Switcher & Download Report Button */}
             <div className="perf-toolbar-bar">
@@ -5476,28 +5637,28 @@ const CompanyAllTaskTasks = () => {
                 <button
                   type="button"
                   className={`perf-tf-btn ${activeTimeframe === "today" ? "active" : ""}`}
-                  onClick={() => setPerfTimeframe("today")}
+                  onClick={() => { if (activeTimeframe !== "today") setPerfLoading(true); setPerfTimeframe("today"); }}
                 >
                   Today
                 </button>
                 <button
                   type="button"
                   className={`perf-tf-btn ${activeTimeframe === "week" ? "active" : ""}`}
-                  onClick={() => setPerfTimeframe("week")}
+                  onClick={() => { if (activeTimeframe !== "week") setPerfLoading(true); setPerfTimeframe("week"); }}
                 >
                   This Week
                 </button>
                 <button
                   type="button"
                   className={`perf-tf-btn ${activeTimeframe === "month" ? "active" : ""}`}
-                  onClick={() => setPerfTimeframe("month")}
+                  onClick={() => { if (activeTimeframe !== "month") setPerfLoading(true); setPerfTimeframe("month"); }}
                 >
                   This Month
                 </button>
                 <button
                   type="button"
                   className={`perf-tf-btn ${activeTimeframe === "sixMonths" ? "active" : ""}`}
-                  onClick={() => setPerfTimeframe("sixMonths")}
+                  onClick={() => { if (activeTimeframe !== "sixMonths") setPerfLoading(true); setPerfTimeframe("sixMonths"); }}
                 >
                   Last 6 Months
                 </button>
@@ -5519,7 +5680,7 @@ const CompanyAllTaskTasks = () => {
                   className="btn-download-perf-report"
                   onClick={handleDownloadPerformanceReport}
                   title="Download Executive Performance PDF Report"
-                  disabled={perfLoading}
+                  disabled={perfLoading || !perfAttendance.loaded}
                 >
                   <FiDownload size={14} />
                   <span>
@@ -5528,6 +5689,13 @@ const CompanyAllTaskTasks = () => {
                 </button>
               </div>
             </div>
+
+            {(perfLoading || !perfAttendance.loaded) && (
+              <div className="perf-loading-status" role="status" aria-live="polite">
+                <span className="perf-loading-spinner" aria-hidden="true" />
+                Loading performance data…
+              </div>
+            )}
 
             {aiPerformanceError && (
               <div className="ai-perf-error" role="alert">{aiPerformanceError}</div>

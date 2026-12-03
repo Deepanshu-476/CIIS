@@ -1276,6 +1276,15 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         socket?.emit("call:remove-participant", { callId: activeCall.callId, userId });
     };
 
+    const muteCallParticipant = (userId) => {
+        const callId = activeCallRef.current?.callId;
+        if (!callId || !userId || !socket?.connected) return;
+        socket.timeout(5000).emit("call:mute-participant", { callId, userId }, (error, result) => {
+            if (activeCallRef.current?.callId !== callId) return;
+            if (error || !result?.success) setError(result?.reason || "Unable to mute participant. Please try again.");
+        });
+    };
+
     // Ring someone again who missed, declined, left or was removed.
     const reinviteCallParticipant = (userId) => {
         const activeCall = activeCallRef.current;
@@ -1882,6 +1891,17 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             setError(data.reason || "You were removed from the call");
         };
 
+        const handleMuteRequested = (data) => {
+            if (!data?.callId || activeCallRef.current?.callId !== data.callId) return;
+            isMutedRef.current = true;
+            localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = false; });
+            setIsMuted(true);
+            publishMuteState();
+            const id = `muted-${Date.now()}`;
+            setCallNotices(prev => [...prev.slice(-2), { id, text: `${data.byName || "Someone"} muted your microphone. You can unmute yourself.`, type: "muted" }]);
+            window.setTimeout(() => setCallNotices(prev => prev.filter(item => item.id !== id)), 5000);
+        };
+
         const handleAnsweredElsewhere = (data) => {
             const activeCall = activeCallRef.current;
             if (activeCall && (!data?.callId || activeCall.callId === data.callId)) {
@@ -1943,6 +1963,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         socket.on("call:screen-share", handleScreenShare);
         socket.on("call:notice", handleNotice);
         socket.on("call:removed", handleRemoved);
+        socket.on("call:mute-requested", handleMuteRequested);
         socket.on("call:task-remark-prompt", handleTaskRemarkPrompt);
 
         return () => {
@@ -1964,6 +1985,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             socket.off("call:screen-share", handleScreenShare);
             socket.off("call:notice", handleNotice);
             socket.off("call:removed", handleRemoved);
+            socket.off("call:mute-requested", handleMuteRequested);
             socket.off("call:task-remark-prompt", handleTaskRemarkPrompt);
         };
     }, [socket, currentUserId, currentUser, onCallEvent]);
@@ -2487,6 +2509,11 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                                 {detail ? ` · ${detail}` : ""}
                                             </small>
                                         </span>
+                                        {person.status === "joined" && (
+                                            <button type="button" className="call-roster-action mute" onClick={() => muteCallParticipant(person.userId)} disabled={person.muted} title={person.muted ? "Microphone muted" : `Mute ${name}`}>
+                                                <MicOff size={15} /> {person.muted ? "Muted" : "Mute"}
+                                            </button>
+                                        )}
                                         {isActive ? (
                                             <button type="button" className="call-roster-action remove" onClick={() => removeCallParticipant(person.userId)} title={person.status === "invited" ? "Stop ringing" : "End this person's call"}>
                                                 <UserMinus size={15} /> {person.status === "invited" ? "Cancel" : "Remove"}

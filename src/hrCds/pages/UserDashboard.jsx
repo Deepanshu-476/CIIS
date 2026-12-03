@@ -659,15 +659,8 @@ const UserDashboard = () => {
   const focusStatsRequestId = useRef(0);
   const [dashboardTaskStats, setDashboardTaskStats] = useState({ loading: false, total: 0, completed: 0, inProgress: 0, pending: 0, overdue: 0, onHold: 0 });
   const [hoveredProductivityDay, setHoveredProductivityDay] = useState(null);
-  const [productivityPeriod, setProductivityPeriod] = useState('weekly');
-  const [productivityDates, setProductivityDates] = useState(() => {
-    const to = new Date();
-    const from = new Date(to);
-    from.setDate(from.getDate() - 6);
-    const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
-    return { from: localDate(from), to: localDate(to) };
-  });
-  const [productivityData, setProductivityData] = useState({ loading: true, refreshing: false, error: '', score: 0, label: 'Poor', tone: 'danger', series: [] });
+  const [productivityPeriod, setProductivityPeriod] = useState('today');
+  const [productivityData, setProductivityData] = useState({ loading: true, refreshing: false, error: '', score: 0, label: 'No tasks', tone: 'muted', counts: { tasks: 0, completed: 0 }, series: [] });
   const productivityRequestRef = useRef(0);
   const summaryProductivityHydratedRef = useRef(false);
   const [jobRoles, setJobRoles] = useState([]);
@@ -742,13 +735,9 @@ const UserDashboard = () => {
     return roleValues.some(role => ['owner', 'company_owner', 'super_admin', 'superadmin', 'super_administrator'].includes(role));
   }, [dashboardUser, user]);
 
-  const fetchProductivity = useCallback(async (period = productivityPeriod, dates = productivityDates) => {
+  const fetchProductivity = useCallback(async (period = productivityPeriod) => {
     if (!token) {
       setProductivityData(current => ({ ...current, loading: false }));
-      return;
-    }
-    if (period === 'custom' && (!dates.from || !dates.to || dates.from > dates.to)) {
-      setProductivityData(current => ({ ...current, error: 'Please select a valid date range.', loading: false }));
       return;
     }
     const requestId = ++productivityRequestRef.current;
@@ -756,7 +745,7 @@ const UserDashboard = () => {
     try {
       const response = await axios.get('/dashboard/productivity', {
         headers: { Authorization: `Bearer ${token}` },
-        params: period === 'custom' ? { period, from: dates.from, to: dates.to } : { period },
+        params: { period },
         timeout: 12000,
         cache: false,
       });
@@ -780,14 +769,13 @@ const UserDashboard = () => {
         }));
       }
     }
-  }, [productivityDates, productivityPeriod, token]);
+  }, [productivityPeriod, token]);
 
   useEffect(() => {
     if (!initialLoadDone) return;
-    if (productivityPeriod === 'custom') return;
-    if (summaryProductivityHydratedRef.current && productivityPeriod === 'weekly') return;
-    fetchProductivity(productivityPeriod, productivityDates);
-  }, [fetchProductivity, initialLoadDone, productivityDates, productivityPeriod]);
+    if (summaryProductivityHydratedRef.current && productivityPeriod === 'today') return;
+    fetchProductivity(productivityPeriod);
+  }, [fetchProductivity, initialLoadDone, productivityPeriod]);
 
   // Failsafe: Productivity loading state must never remain stuck indefinitely
   useEffect(() => {
@@ -1758,7 +1746,7 @@ const UserDashboard = () => {
             fetchHolidays(),
             fetchAttendanceData(true),
             fetchLeaveData(),
-            fetchProductivity('weekly', productivityDates),
+            fetchProductivity('today'),
             fetchDashboardProjects(),
           ]);
         }
@@ -1774,7 +1762,7 @@ const UserDashboard = () => {
     loadData();
 
     return () => cancelPendingRequests();
-  }, [fetchDashboardSummary, fetchDashboardConfig, fetchJobRoles, fetchHolidays, fetchAttendanceData, fetchLeaveData, fetchCurrentStatus, fetchBreakStatus, fetchDashboardTaskStats, fetchProductivity, fetchDashboardProjects, productivityDates, cancelPendingRequests, isUserInCurrentCompany]);
+  }, [fetchDashboardSummary, fetchDashboardConfig, fetchJobRoles, fetchHolidays, fetchAttendanceData, fetchLeaveData, fetchCurrentStatus, fetchBreakStatus, fetchDashboardTaskStats, fetchProductivity, fetchDashboardProjects, cancelPendingRequests, isUserInCurrentCompany]);
 
   useEffect(() => {
     fetchFocusStats();
@@ -2424,8 +2412,8 @@ const UserDashboard = () => {
   }, [taskSummary]);
 
   const productivityScore = productivityData.score || 0;
-  const productivityLabel = productivityData.label || 'Poor';
-  const productivityTone = productivityData.tone || 'danger';
+  const productivityLabel = productivityData.label || 'No tasks';
+  const productivityTone = productivityData.tone || 'muted';
 
   const todayAttendance = useMemo(() => {
     if (loading.attendance) return null;
@@ -3887,15 +3875,38 @@ const UserDashboard = () => {
                 </div>
               </div>}
             </article>
-            <article className={`dashboard-insight-card dashboard-productivity-card ${productivityPeriod === 'custom' ? 'has-custom-range' : ''}`} hidden={!widgetVisible('productivity')}>
+            <article className={`dashboard-insight-card dashboard-productivity-card ${hoveredProductivityDay ? 'has-active-tooltip' : ''}`} hidden={!widgetVisible('productivity')}>
               <div className="dashboard-section-heading productivity-heading">
                 <strong>Productivity Score</strong>
                 <div className="productivity-heading-actions">
-                  <select value={productivityPeriod} onChange={event => { setHoveredProductivityDay(null); setProductivityPeriod(event.target.value); }} aria-label="Productivity period"><option value="today">Today</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="sixMonths">6 Months</option><option value="yearly">Yearly</option><option value="custom">Custom dates</option></select>
-                  <em className={`productivity-score-value productivity-score-${productivityTone}`}>{productivityData.loading ? '—' : <><b>{productivityScore}%</b><small>{productivityLabel}</small></>}</em>
+                  <select
+                    value={productivityPeriod}
+                    onChange={event => {
+                      setHoveredProductivityDay(null);
+                      setProductivityPeriod(event.target.value);
+                    }}
+                    aria-label="Productivity period"
+                  >
+                    <option value="today">Today</option>
+                    <option value="week">This Week</option>
+                    <option value="month">This Month</option>
+                    <option value="sixMonths">Last 6 Months</option>
+                  </select>
+                  <em className={`productivity-score-value productivity-score-${productivityTone}`}>
+                    {productivityData.loading ? '—' : (
+                      <>
+                        <b>{productivityScore}%</b>
+                        <small>
+                          {productivityData.grade ? `Grade ${productivityData.grade} · ` : ''}
+                          {productivityData.counts?.tasks > 0
+                            ? `${productivityData.counts.completed || 0}/${productivityData.counts.tasks} tasks`
+                            : productivityLabel}
+                        </small>
+                      </>
+                    )}
+                  </em>
                 </div>
               </div>
-              {productivityPeriod === 'custom' && <div className="productivity-date-filter"><label><span>From</span><input type="date" value={productivityDates.from} max={productivityDates.to || undefined} onChange={event => setProductivityDates(current => ({ ...current, from: event.target.value }))} /></label><label><span>To</span><input type="date" value={productivityDates.to} min={productivityDates.from || undefined} max={new Date().toISOString().slice(0, 10)} onChange={event => setProductivityDates(current => ({ ...current, to: event.target.value }))} /></label><button type="button" disabled={productivityData.refreshing || !productivityDates.from || !productivityDates.to || productivityDates.from > productivityDates.to} onClick={() => fetchProductivity('custom', productivityDates)}>{productivityData.refreshing ? 'Loading…' : 'Apply'}</button></div>}
               {productivityData.error && <div className="productivity-filter-error">{productivityData.error}</div>}
               {productivityData.loading ? <div className="dashboard-empty-schedule">Loading productivity...</div> : productivityTrend.some(day => day.hasData) ? (
                 <div className={`productivity-chart ${productivityData.refreshing ? 'is-refreshing' : ''}`}>
@@ -3920,20 +3931,29 @@ const UserDashboard = () => {
                   </svg>
                   {hoveredProductivityDay && (
                     <div
-                      className={`productivity-tooltip ${hoveredProductivityDay.x >= 270
-                        ? 'productivity-tooltip--right'
-                        : hoveredProductivityDay.x <= 70
-                          ? 'productivity-tooltip--left'
-                          : ''}`}
+                      className={[
+                        'productivity-tooltip',
+                        hoveredProductivityDay.x >= 235
+                          ? 'productivity-tooltip--right'
+                          : hoveredProductivityDay.x <= 105
+                            ? 'productivity-tooltip--left'
+                            : '',
+                        hoveredProductivityDay.y < 62 ? 'productivity-tooltip--below' : '',
+                      ].filter(Boolean).join(' ')}
                       style={{
-                        left: `${(hoveredProductivityDay.x / 340) * 100}%`,
-                        top: `${Math.max(0, hoveredProductivityDay.y - 8)}px`
+                        left: `${Math.min(96, Math.max(4, (hoveredProductivityDay.x / 340) * 100))}%`,
+                        top: hoveredProductivityDay.y < 62
+                          ? `${Math.min(95, hoveredProductivityDay.y + 10)}px`
+                          : `${Math.max(4, hoveredProductivityDay.y - 10)}px`,
                       }}
                     >
                       <strong>{hoveredProductivityDay.label}</strong>
-                      <span>Productivity <b>{hoveredProductivityDay.score}%</b></span>
-                      <span>Attendance <b>{hoveredProductivityDay.attendanceScore === null || hoveredProductivityDay.attendanceScore === undefined ? 'No record' : `${hoveredProductivityDay.attendanceScore}%`}</b></span>
+                      <span>Performance <b>{hoveredProductivityDay.score}%</b></span>
                       <span>Tasks <b>{hoveredProductivityDay.completed}/{hoveredProductivityDay.total} completed</b></span>
+                      <span>Attendance <b>{hoveredProductivityDay.attendanceScore === null || hoveredProductivityDay.attendanceScore === undefined ? 'No record' : `${hoveredProductivityDay.attendanceScore}%`}</b></span>
+                      {hoveredProductivityDay.breakdown?.onTimeDelivery !== null && hoveredProductivityDay.breakdown?.onTimeDelivery !== undefined && (
+                        <span>On-Time SLA <b>{hoveredProductivityDay.breakdown.onTimeDelivery}%</b></span>
+                      )}
                     </div>
                   )}
                   <div className={`productivity-x-axis ${productivityData.granularity === 'monthly' ? 'is-monthly' : ''}`}>{productivityAxisLabels.map((day, index) => {
@@ -3941,7 +3961,7 @@ const UserDashboard = () => {
                     return <span key={`${day.date.toISOString()}-${index}`} style={{ left: `${(day.x / 340) * 100}%` }}><b>{primary}</b>{secondary && <small>{secondary}</small>}</span>;
                   })}</div>
                 </div>
-              ) : <div className="dashboard-empty-schedule">No productivity data for this period</div>}
+              ) : <div className="dashboard-empty-schedule">No tasks recorded for this period</div>}
               {productivityData.refreshing && <div className="productivity-refreshing" aria-label="Refreshing productivity" />}
             </article>
             <article className="dashboard-insight-card dashboard-projects-card" hidden={!widgetVisible('projects')}>

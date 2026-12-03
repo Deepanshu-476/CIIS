@@ -353,23 +353,20 @@ const normalizeStatus = (status) => {
 const getDueDate = (task) => task?.dueDateTime || task?.dueDate;
 
 const isOverdue = (task) => {
+  const status = normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
+  if (status === "overdue") return true;
+  if (["completed", "cancelled", "approved", "rejected", "onhold"].includes(status)) return false;
   const dueDate = getDueDate(task);
   if (!dueDate) return false;
-  const status = normalizeStatus(task.userStatus || task.status || task.overallStatus);
-  if (status === "completed" || status === "cancelled") return false;
-
-  const due = new Date(dueDate);
-  if (Number.isNaN(due.getTime())) return false;
-  due.setHours(0, 0, 0, 0);
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return due < today;
+  const releasedAt = task?.onHoldReleasedAt && new Date(task.onHoldReleasedAt);
+  const due = releasedAt && !Number.isNaN(releasedAt.getTime())
+    ? new Date(releasedAt.getTime() + 24 * 60 * 60 * 1000)
+    : new Date(dueDate);
+  return !Number.isNaN(due.getTime()) && due.getTime() < Date.now();
 };
 
 const getDisplayStatus = (task) => {
-  const status = normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
-  return status;
+  return isOverdue(task) ? "overdue" : normalizeStatus(task?.userStatus || task?.status || task?.overallStatus);
 };
 
 const getTaskType = (task) => {
@@ -1082,7 +1079,7 @@ const CompanyAllTaskTasks = () => {
       taskType: taskTypeFilter,
     });
 
-    if (!silent && !tasksRef.current.length) {
+    if (!silent) {
       setLoading(true);
     }
     setError("");
@@ -4268,6 +4265,13 @@ const CompanyAllTaskTasks = () => {
               </div>
             </section>
 
+            {loading && (
+              <div className="company-task-filter-loading" role="status" aria-live="polite">
+                <span className="company-task-loading-dot" aria-hidden="true" />
+                <span>Finding your tasks <span className="company-task-loading-hint">· This may take a moment</span></span>
+              </div>
+            )}
+
             {/* Status Filter Pills Bar */}
             <div className="company-task-pills-bar">
               <div className="pills-scroll">
@@ -4386,8 +4390,8 @@ const CompanyAllTaskTasks = () => {
 
             {/* Grouped Task Sections */}
             <section className="company-task-sections">
-              {loading && tasks.length === 0 ? (
-                <div className="company-task-loading">Loading tasks...</div>
+              {loading ? (
+                null
               ) : taskGroups.length === 0 ? (
                 <div className="company-task-empty">
                   <FiList size={34} />

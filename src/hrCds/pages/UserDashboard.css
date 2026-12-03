@@ -3000,26 +3000,30 @@
     margin: 0 0 6px;
   }
   .dashboard-container .dashboard-activity-card .activity-list {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 0;
     max-height: 285px;
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
   .dashboard-container .dashboard-activity-card .activity-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
     min-width: 0;
+    height: auto;
     min-height: 51px;
     margin: 0;
-    padding: 7px 3px;
+    padding: 9px 4px;
     border: 0;
     border-bottom: 1px solid #eef1f6;
     border-radius: 0;
     background: #fff;
     box-shadow: none;
-    overflow: hidden;
+    overflow: visible;
   }
   .dashboard-container .dashboard-activity-card .activity-item-content,
   .dashboard-container .dashboard-activity-card .activity-details { min-width: 0; }
@@ -3503,9 +3507,19 @@
 .productivity-score-value.productivity-score-warning small { color: #dd6b20; }
 .productivity-score-value.productivity-score-danger b,
 .productivity-score-value.productivity-score-danger small { color: #e53e3e; }
-.dashboard-productivity-card { position: relative; transition: box-shadow .25s ease, border-color .25s ease; }
+.productivity-score-value.productivity-score-muted b,
+.productivity-score-value.productivity-score-muted small { color: #64748b; }
+.dashboard-container .dashboard-productivity-card {
+  position: relative;
+  overflow: visible !important;
+  z-index: 4;
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.dashboard-container .dashboard-productivity-card.has-active-tooltip {
+  z-index: 30;
+}
 .productivity-heading-actions { display: flex; align-items: center; gap: 9px; }
-.productivity-heading-actions select { height: 27px; max-width: 105px; padding: 0 22px 0 9px; border: 1px solid #ddd8f5; border-radius: 8px; outline: 0; background: #f8f7ff; color: #51469a; font-size: 9px; font-weight: 700; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease, transform .2s ease; }
+.productivity-heading-actions select { height: 27px; max-width: 122px; padding: 0 22px 0 9px; border: 1px solid #ddd8f5; border-radius: 8px; outline: 0; background: #f8f7ff; color: #51469a; font-size: 9.5px; font-weight: 700; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease, transform .2s ease; }
 .productivity-heading-actions select:hover { border-color: #bdb2ef; background: #fff; }
 .productivity-heading-actions select:focus { border-color: #8068e9; box-shadow: 0 0 0 3px rgba(104,72,232,.1); }
 .productivity-date-filter { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: end; gap: 6px; margin: -3px 0 7px; transform-origin: top center; animation: productivity-filter-in .24s cubic-bezier(.22,1,.36,1) both; }
@@ -3548,23 +3562,27 @@
 .productivity-chart circle:hover, .productivity-chart circle:focus { r: 7px; fill: #6848e8; outline: none; }
 .productivity-tooltip {
   position: absolute;
-  z-index: 8;
+  z-index: 40;
   width: max-content;
-  min-width: 150px;
-  max-width: 210px;
-  padding: 9px 11px;
+  min-width: 162px;
+  max-width: 225px;
+  padding: 9px 12px;
   border: 1px solid #ded8fa;
-  border-radius: 9px;
+  border-radius: 10px;
   background: #17132d;
   color: #fff;
-  box-shadow: 0 8px 22px rgba(29, 22, 67, .2);
+  box-shadow: 0 10px 26px rgba(29, 22, 67, .28);
   pointer-events: none;
   transform: translate(-50%, -100%);
-  font-size: 9px;
-  line-height: 1.35;
+  font-size: 9.5px;
+  line-height: 1.38;
+  white-space: nowrap;
 }
 .productivity-tooltip--right { transform: translate(-100%, -100%); }
 .productivity-tooltip--left { transform: translate(0, -100%); }
+.productivity-tooltip--below { transform: translate(-50%, 6px); }
+.productivity-tooltip--right.productivity-tooltip--below { transform: translate(-100%, 6px); }
+.productivity-tooltip--left.productivity-tooltip--below { transform: translate(0, 6px); }
 .productivity-tooltip strong { display: block; margin-bottom: 5px; color: #cfc6ff; font-size: 10px; }
 .productivity-tooltip span { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
 .productivity-tooltip b { color: #fff; text-align: right; }

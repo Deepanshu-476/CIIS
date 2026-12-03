@@ -5253,6 +5253,39 @@
 }
 
 /* Loading & Empty States */
+.company-task-filter-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 2px;
+  padding: 9px 14px;
+  color: #475569;
+  background: #f8faff;
+  border: 1px solid #e5ebf5;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.company-task-loading-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #3b82f6;
+  animation: company-task-pulse 1.4s ease-in-out infinite;
+}
+
+.company-task-loading-hint { color: #94a3b8; font-weight: 400; }
+
+@keyframes company-task-pulse {
+  50% { opacity: .4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .company-task-loading-dot { animation: none; }
+}
+
 .company-task-loading {
   text-align: center;
   padding: 40px;

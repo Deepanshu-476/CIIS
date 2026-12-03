@@ -1427,7 +1427,8 @@ const MyAssets = () => {
                     {companyAssets.length > 0 ? (
                       companyAssets.map((asset) => {
                         const existingStatus = activeRequestStatusByAssetId.get(String(asset._id || ""));
-                        const outOfStock = asset.quantity !== undefined && Number(asset.quantity) <= 0;
+                        const available = asset.availableQuantity;
+                        const outOfStock = available != null && Number(available) <= 0;
                         const statusNote = existingStatus === "pending"
                           ? " • Pending request"
                           : existingStatus
@@ -1443,7 +1444,7 @@ const MyAssets = () => {
                           >
                             {asset.name}
                             {asset.description ? ` (${asset.description})` : ""}
-                            {asset.quantity !== undefined ? ` • ${asset.quantity} available` : ""}
+                            {available != null ? ` • ${available} available` : ""}
                             {statusNote}
                           </option>
                         );
@@ -1454,6 +1455,11 @@ const MyAssets = () => {
                       </option>
                     )}
                   </select>
+                  {selectedAssetId && (() => {
+                    const asset = companyAssets.find((item) => String(item._id) === selectedAssetId);
+                    const available = asset?.availableQuantity;
+                    return available == null ? null : <small>{available} available</small>;
+                  })()}
                 </div>
 
                 <div className="MyAssets-form-group">

@@ -33,7 +33,25 @@ const loadPageAccessModule = () => {
   return module.exports;
 };
 
-const { getManagedPermissionPath, hasPageAccess, hasConfiguredPageAccess, getCatalogAccessPages } = loadPageAccessModule();
+const { getManagedPermissionPath, hasPageAccess, hasConfiguredPageAccess, getCatalogAccessPages, getUserPageScope } = loadPageAccessModule();
+
+test('asset view and edit branch grants remain separate', () => {
+  const user = '507f1f77bcf86cd799439011';
+  const page = {
+    path: '/ciisUser/company-assets',
+    entitled: true,
+    userAccessScopes: [
+      { user, accessType: 'view', branchIds: ['branch-a', 'branch-b'] },
+      { user, accessType: 'edit', branchIds: ['branch-b'] },
+    ],
+  };
+  assert.equal(hasPageAccess(page, user, 'view'), true);
+  assert.equal(hasPageAccess(page, user, 'edit'), true);
+  assert.equal(hasPageAccess(page, user, 'delete'), false);
+  assert.equal(Array.from(getUserPageScope(page, user, 'view').branchIds).join(','), 'branch-a,branch-b');
+  assert.equal(Array.from(getUserPageScope(page, user, 'edit').branchIds).join(','), 'branch-b');
+  assert.equal(hasPageAccess({ ...page, entitled: false }, user, 'view'), false);
+});
 
 test('getManagedPermissionPath normalizes aliases across Sidebar, Plan, and Page Management', () => {
   assert.equal(getManagedPermissionPath('/ciisUser/asset-management'), '/ciisuser/company-assets');

@@ -793,7 +793,11 @@ const PageManagement = () => {
     return "view";
   };
 
-  const isRoleScopedPage = selectedPageRoleTokenSet.size > 0;
+  // Granting Asset Management must not depend on a role already having the
+  // page in its sidebar; that would prevent granting it to a new role.
+  const isAssetManagementPage = ['company-assets', 'companyassets', 'asset-management']
+    .includes(getRouteLeaf(selectedPage?.pageKey || selectedPage?.path));
+  const isRoleScopedPage = !isAssetManagementPage && selectedPageRoleTokenSet.size > 0;
   const isUserVisibleForSelectedPage = (user) => {
     if (!isCompanyEmployeeUser(user)) return false;
 

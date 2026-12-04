@@ -770,6 +770,20 @@
 }
 
 /* Status Badge New */
+.status-assigned-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .75);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .status-badge-new {
   display: inline-flex;
   align-items: center;

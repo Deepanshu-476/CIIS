@@ -300,7 +300,7 @@ const useAudioActivity = (stream, enabled = true) => {
     return isSpeaking;
 };
 
-const RemoteVideoTile = ({ participant, muted, isPresenter = false }) => {
+const RemoteVideoTile = ({ participant, muted, cameraOff, isPresenter = false }) => {
     const videoRef = useRef(null);
     const audioRef = useRef(null);
     const [trackMuted, setTrackMuted] = useState(true);
@@ -345,9 +345,8 @@ const RemoteVideoTile = ({ participant, muted, isPresenter = false }) => {
     return (
         <div className={`call-remote-tile ${isSpeaking ? "is-speaking" : ""} ${isPresenter ? "is-presenter" : ""}`}>
             <audio ref={audioRef} autoPlay playsInline />
-            {participant.stream ? (
-                <video ref={videoRef} autoPlay playsInline className="call-remote-video" />
-            ) : (
+            {participant.stream && <video ref={videoRef} autoPlay playsInline className="call-remote-video" style={{ display: cameraOff && !isPresenter ? 'none' : undefined }} />}
+            {(!participant.stream || (cameraOff && !isPresenter)) && (
                 <div className={`call-avatar-large ${isSpeaking ? "speaking-pulse" : ""}`}>
                     {avatarSrc ? (
                         <img
@@ -1925,6 +1924,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                 return;
             }
             socket.emit("call:rebind", { callId: activeCall.callId, muted: isMutedRef.current });
+            socket.emit("call:camera-state", { callId: activeCall.callId, cameraOff: !localStreamRef.current?.getVideoTracks().some(track => track.enabled && track.readyState === 'live') });
         };
 
         const handleTaskRemarkPrompt = (data) => {
@@ -2260,6 +2260,11 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     // Hooks must run on every render, so this stays above the early return below
     // (calling it only during a call crashed React with "Rendered more hooks").
     const localIsSpeaking = useAudioActivity(localStream, Boolean(call) && !isMuted);
+    useEffect(() => {
+        if (!call?.callId || call.status !== 'active' || !socket?.connected) return;
+        const cameraOff = isCameraOff || !localStream?.getVideoTracks().some(track => track.enabled && track.readyState === 'live');
+        socket.emit('call:camera-state', { callId: call.callId, cameraOff });
+    }, [call?.callId, call?.status, isCameraOff, localStream, socket]);
 
     if (!call) {
         const offer = rejoinableCalls[0];
@@ -2430,6 +2435,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     }
 
     const mutedByUserId = new Map(callRoster.map(person => [String(person.userId), person.muted]));
+    const cameraOffByUserId = new Map(callRoster.map(person => [String(person.userId), person.cameraOff]));
 
     return (
         <div className={showsVideoStage ? "call-overlay video-call" : "call-overlay voice-call"}>
@@ -2548,6 +2554,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                         key={participant.userId}
                                         participant={participant}
                                         muted={mutedByUserId.get(String(participant.userId))}
+                                        cameraOff={cameraOffByUserId.get(String(participant.userId))}
                                         isPresenter={isPresenterTile(participant, presenter)}
                                     />
                                 ))}

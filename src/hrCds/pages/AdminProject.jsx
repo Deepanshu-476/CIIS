@@ -301,7 +301,8 @@ export const AdminProject = () => {
 
   
   const [loading, setLoading] = useState(false);
-  const [pageLoading, setPageLoading] = useState(true); 
+  const [pageLoading, setPageLoading] = useState(true);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [errors, setErrors] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -354,18 +355,31 @@ export const AdminProject = () => {
   }, [pdfBlobUrl]);
 
   useEffect(() => {
+    let isMounted = true;
+
     const initializeData = async () => {
       setPageLoading(true);
+      setUsersLoading(true);
+
+      // Load team users in parallel without blocking the projects grid/KPIs
+      fetchUsers().finally(() => {
+        if (isMounted) setUsersLoading(false);
+      });
+
       try {
-        await Promise.all([fetchUsers(), fetchProjects()]);
+        await fetchProjects();
       } catch (error) {
         console.error("Error initializing data:", error);
       } finally {
-        setPageLoading(false);
+        if (isMounted) setPageLoading(false);
       }
     };
-    
+
     initializeData();
+
+    return () => {
+      isMounted = false;
+    };
   }, [branchQueryParams.branchId]);
 
   useEffect(() => {
@@ -1049,61 +1063,128 @@ export const AdminProject = () => {
     return rawStatus || "Active";
   }
 
-  const StatCard = ({ value, label, toneClass, subtext }) => (
-    <div className="ap-stat-card">
+  const StatCard = ({ value, label, toneClass, subtext, isLoading = false, subtextLoading = false }) => (
+    <div className={`ap-stat-card ${isLoading ? "is-loading" : ""}`}>
       <span className={`ap-stat-label ${toneClass || ""}`}>{label}</span>
-      <strong className="ap-stat-value">{value}</strong>
-      {subtext && <span className="ap-stat-subtext">{subtext}</span>}
+      {isLoading ? (
+        <span className="ap-skeleton-shimmer ap-stat-skeleton-value" aria-hidden="true" />
+      ) : (
+        <strong className="ap-stat-value">{value}</strong>
+      )}
+      {subtextLoading ? (
+        <span className="ap-skeleton-shimmer ap-stat-skeleton-subtext" aria-hidden="true" />
+      ) : (
+        subtext && <span className="ap-stat-subtext">{subtext}</span>
+      )}
     </div>
   );
 
-  const CircularProgress = ({ size = 50 }) => (
-    <div className="ap-spinner-container" style={{ width: size, height: size }}>
-      <svg className="ap-modern-spinner" viewBox="0 0 50 50">
-        <circle className="ap-spinner-track" cx="25" cy="25" r="20" fill="none" strokeWidth="4" />
-        <circle className="ap-spinner-arc" cx="25" cy="25" r="20" fill="none" strokeWidth="4" />
-      </svg>
-      <div className="ap-spinner-pulse" />
-    </div>
-  );
-
-  const AdminProjectLoader = () => (
-    <div className="ap-loading-wrapper" aria-label="Loading projects" role="status">
-      <div className="ap-loading-card">
-        <CircularProgress size={50} />
-        <div className="ap-loading-text-group">
-          <h3 className="ap-loading-title">Loading Projects</h3>
-          <p className="ap-loading-subtitle">
-            Fetching your workspace and company projects
-            <span className="ap-loading-dots">
-              <span>.</span><span>.</span><span>.</span>
-            </span>
-          </p>
+  const AdminProjectLoader = ({ viewMode = "cards" }) => (
+    <div className="ap-loading-wrapper" aria-label="Loading projects" role="status" aria-live="polite">
+      <div className="ap-sync-banner">
+        <div className="ap-sync-progress-track" aria-hidden="true">
+          <div className="ap-sync-progress-bar" />
+        </div>
+        <div className="ap-sync-banner-content">
+          <span className="ap-sync-spinner" aria-hidden="true" />
+          <span className="ap-sync-text">Syncing workspace projects</span>
+          <span className="ap-sync-hint">Loading latest status &amp; progress</span>
         </div>
       </div>
 
-      <div className="ap-skeleton-grid" aria-hidden="true">
-        {[1, 2, 3, 4, 5, 6].map((idx) => (
-          <div className="ap-skeleton-card" key={idx}>
-            <div className="ap-skeleton-header">
-              <div className="ap-skeleton-pill ap-skeleton-pill-title" />
-              <div className="ap-skeleton-pill ap-skeleton-pill-badge" />
-            </div>
-            <div className="ap-skeleton-chips">
-              <div className="ap-skeleton-pill ap-skeleton-pill-chip" />
-              <div className="ap-skeleton-pill ap-skeleton-pill-chip" />
-            </div>
-            <div className="ap-skeleton-lines">
-              <div className="ap-skeleton-line" style={{ width: "92%" }} />
-              <div className="ap-skeleton-line" style={{ width: "68%" }} />
-            </div>
-            <div className="ap-skeleton-footer">
-              <div className="ap-skeleton-pill ap-skeleton-pill-date" />
-              <div className="ap-skeleton-pill ap-skeleton-pill-btn" />
-            </div>
+      {viewMode === "list" ? (
+        <div className="ap-table ap-skeleton-table" aria-hidden="true">
+          <div className="ap-tr ap-th">
+            <span>Project</span>
+            <span>Progress</span>
+            <span>Deadline</span>
+            <span>Team</span>
+            <span className="ap-right">Status &amp; Actions</span>
           </div>
-        ))}
-      </div>
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <div className="ap-tr ap-skeleton-tr" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <span className="ap-epv-project">
+                <span className="ap-skeleton-shimmer ap-skel-avatar" />
+                <span className="ap-epv-project-text" style={{ gap: 6 }}>
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "62%", height: 15 }} />
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "86%", height: 11 }} />
+                </span>
+              </span>
+              <span className="ap-epv-progress">
+                <span className="ap-epv-progress-head">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 82, height: 12 }} />
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 52, height: 12 }} />
+                </span>
+                <span className="ap-skeleton-shimmer ap-skel-bar" />
+              </span>
+              <span>
+                <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 96, height: 13 }} />
+              </span>
+              <span>
+                <span className="ap-epv-team">
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                </span>
+              </span>
+              <span className="ap-epv-status-cell">
+                <span className="ap-skeleton-shimmer ap-skel-badge" />
+                <span className="ap-skeleton-shimmer ap-skel-badge ap-skel-badge-sm" />
+                <span className="ap-skeleton-shimmer ap-skel-icon" />
+                <span className="ap-skeleton-shimmer ap-skel-icon" />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="ap-project-grid ap-skeleton-project-grid" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div className="ap-project-card ap-skeleton-card" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <div className="ap-project-content">
+                <div className="ap-card-top">
+                  <span className="ap-skeleton-shimmer ap-skel-avatar" />
+                  <div className="ap-epv-project-text" style={{ gap: 7 }}>
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "68%", height: 16 }} />
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "90%", height: 12 }} />
+                  </div>
+                  <span className="ap-skeleton-shimmer ap-skel-badge" />
+                </div>
+
+                <div className="ap-epv-progress">
+                  <div className="ap-epv-progress-head">
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 92, height: 12 }} />
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 54, height: 12 }} />
+                  </div>
+                  <span className="ap-skeleton-shimmer ap-skel-bar" />
+                </div>
+
+                <div className="ap-card-foot">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 98, height: 13 }} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="ap-skeleton-shimmer ap-skel-badge ap-skel-badge-sm" />
+                    <span className="ap-epv-team">
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ap-divider" />
+
+                <div className="ap-project-actions">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 84, height: 13 }} />
+                  <div className="ap-action-buttons">
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -1489,10 +1570,10 @@ export const AdminProject = () => {
         </header>
 
         <div className="ap-stats-grid">
-          <StatCard value={isInitialLoading ? "..." : stats.total} label="Total projects" toneClass="ap-c-brand" subtext="across company" />
-          <StatCard value={isInitialLoading ? "..." : stats.active} label="Active projects" toneClass="ap-c-green" subtext={`${isInitialLoading ? 0 : stats.onHold} on hold`} />
-          <StatCard value={isInitialLoading ? "..." : stats.completed} label="Completed" toneClass="ap-c-blue" subtext="finished projects" />
-          <StatCard value={isInitialLoading ? "..." : stats.highPriority} label="High priority" toneClass="ap-c-red" subtext="urgent focus" />
+          <StatCard value={stats.total} label="Total projects" toneClass="ap-c-brand" subtext="across company" isLoading={isInitialLoading} />
+          <StatCard value={stats.active} label="Active projects" toneClass="ap-c-green" subtext={`${stats.onHold} on hold`} isLoading={isInitialLoading} subtextLoading={isInitialLoading} />
+          <StatCard value={stats.completed} label="Completed" toneClass="ap-c-blue" subtext="finished projects" isLoading={isInitialLoading} />
+          <StatCard value={stats.highPriority} label="High priority" toneClass="ap-c-red" subtext="urgent focus" isLoading={isInitialLoading} />
         </div>
 
         <PageBranchDropdown
@@ -1683,7 +1764,7 @@ export const AdminProject = () => {
                             );
                           })
                         ) : (
-                          <div className="ap-dropdown-empty">No users available</div>
+                          <div className="ap-dropdown-empty">{usersLoading ? "Loading team members..." : "No users available"}</div>
                         )}
                       </div>
                       
@@ -1796,8 +1877,14 @@ export const AdminProject = () => {
                   aria-selected={statusFilter === filter.key}
                   className={`ap-pill ${statusFilter === filter.key ? "is-active" : ""}`}
                   onClick={() => setStatusFilter(filter.key)}
+                  disabled={isInitialLoading}
                 >
-                  {filter.label} {statusCounts[filter.key] || 0}
+                  <span>{filter.label}</span>
+                  {isInitialLoading ? (
+                    <span className="ap-pill-count-skeleton" aria-hidden="true" />
+                  ) : (
+                    <span>{statusCounts[filter.key] || 0}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -1849,7 +1936,7 @@ export const AdminProject = () => {
           </div>
 
           {isInitialLoading ? (
-            <AdminProjectLoader />
+            <AdminProjectLoader viewMode={projectView} />
           ) : filteredProjects.length === 0 ? (
             <div className={`ap-empty-state ${searchTerm || statusFilter !== "all" ? "ap-empty-state-search" : ""}`}>
               <div className="ap-empty-icon" aria-hidden="true"><Icons.Folder /></div>

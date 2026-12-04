@@ -104,7 +104,7 @@ export default function AddLead({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (pending.current || loading || savedSuccess) return;
+    if (pending.current || savedSuccess) return;
     const newErrors = {};
 
     const formattedFullName = toTitleCase(form.fullName);
@@ -409,7 +409,7 @@ export default function AddLead({
 
           {/* Form Action Buttons */}
           <div className="al-form-actions">
-            <button type="submit" disabled={saving || loading || savedSuccess} className="al-btn-save">
+            <button type="submit" disabled={saving || savedSuccess} className="al-btn-save">
               <FiSave size={14} /> {saving ? 'Saving...' : 'Save Lead'}
             </button>
             <button

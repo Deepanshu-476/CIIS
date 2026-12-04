@@ -1,4 +1,5 @@
 import { accountStorage } from '../../utils/authSession';
+import { canonicalAssetPageKey } from '../../utils/assetPageKey';
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -193,7 +194,7 @@ const normalizeAllowedPages = pages => {
   return [...new Set(
     pages
       .map(page => {
-        const cleanPage = normalizeAccessKey(page);
+        const cleanPage = normalizeAccessKey(canonicalAssetPageKey(page));
         return routeByAccessKey.get(cleanPage) || String(page || "").trim();
       })
       .filter(Boolean)

@@ -26,8 +26,6 @@ import {
   FiClock
 } from "react-icons/fi";
 import axios from "../../utils/axiosConfig";
-import usePageActionAccess from "../../hooks/usePageActionAccess";
-import { getStoredUser } from "../../utils/pageAccess";
 import "../Css/EmployeeProject.css";
 import "../Css/EmployeeProjectV2.css";
 import {
@@ -181,19 +179,8 @@ const Icons = {
   AttachFile: () => <FiPaperclip className="EmployeeProject-icon" />,
 };
 
-// Roles that can always open Manage Projects (same list as PageAccessGate).
-const PROJECT_ADMIN_ROLES = new Set(["owner", "company_owner", "companyowner", "admin", "super_admin", "superadmin"]);
-const normalizeRoleName = (role) => String(role?.name || role || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-
 const EmployeeProject = () => {
   const navigate = useNavigate();
-  // "New project" opens Manage Projects, so show it only to people who may open that page.
-  const manageProjectsAccess = usePageActionAccess("/ciisUser/adminproject");
-  const canCreateProject = useMemo(() => {
-    const user = getStoredUser() || {};
-    const privileged = [user.companyRole, user.jobRole, user.role].some((role) => PROJECT_ADMIN_ROLES.has(normalizeRoleName(role)));
-    return privileged || manageProjectsAccess.canView;
-  }, [manageProjectsAccess.canView]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [projectSearchTerm, setProjectSearchTerm] = useState("");
@@ -608,71 +595,123 @@ const EmployeeProject = () => {
     </button>
   );
 
-  const CircularProgress = ({ size = 46 }) => (
-    <div className="EmployeeProject-spinner-container" style={{ width: size, height: size }}>
-      <svg className="EmployeeProject-modern-spinner" viewBox="0 0 50 50">
-        <circle
-          className="EmployeeProject-spinner-track"
-          cx="25"
-          cy="25"
-          r="20"
-          fill="none"
-          strokeWidth="4"
-        />
-        <circle
-          className="EmployeeProject-spinner-arc"
-          cx="25"
-          cy="25"
-          r="20"
-          fill="none"
-          strokeWidth="4"
-        />
-      </svg>
-      <div className="EmployeeProject-spinner-pulse" />
-    </div>
-  );
-
-  const ProjectLoader = () => (
-    <div className="EmployeeProject-loading-wrapper" aria-label="Loading projects" role="status">
-      <div className="EmployeeProject-loading-card">
-        <CircularProgress size={50} />
-        <div className="EmployeeProject-loading-text-group">
-          <h3 className="EmployeeProject-loading-title">Loading Projects</h3>
-          <p className="EmployeeProject-loading-subtitle">
-            Fetching your workspace and assigned projects
-            <span className="EmployeeProject-loading-dots">
-              <span>.</span><span>.</span><span>.</span>
-            </span>
-          </p>
+  const ProjectLoader = ({ viewMode = "cards" }) => (
+    <div className="epv-loading-wrapper" aria-label="Loading projects" role="status" aria-live="polite">
+      <div className="epv-sync-banner">
+        <div className="epv-sync-progress-track" aria-hidden="true">
+          <div className="epv-sync-progress-bar" />
+        </div>
+        <div className="epv-sync-banner-content">
+          <span className="epv-sync-spinner" aria-hidden="true" />
+          <span className="epv-sync-text">Syncing your projects</span>
+          <span className="epv-sync-hint">Calculating progress &amp; deadlines</span>
         </div>
       </div>
 
-      {/* Modern Skeleton Cards Preview */}
-      <div className="EmployeeProject-skeleton-grid" aria-hidden="true">
-        {[1, 2, 3, 4, 5, 6].map((idx) => (
-          <div className="EmployeeProject-skeleton-card" key={idx}>
-            <div className="EmployeeProject-skeleton-header">
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-title" />
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-badge" />
-            </div>
-            <div className="EmployeeProject-skeleton-chips">
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-chip" />
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-chip" />
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-chip" />
-            </div>
-            <div className="EmployeeProject-skeleton-lines">
-              <div className="EmployeeProject-skeleton-line" style={{ width: '92%' }} />
-              <div className="EmployeeProject-skeleton-line" style={{ width: '68%' }} />
-            </div>
-            <div className="EmployeeProject-skeleton-footer">
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-date" />
-              <div className="EmployeeProject-skeleton-pill EmployeeProject-skeleton-pill-btn" />
-            </div>
+      {viewMode === "list" ? (
+        <div className="epv-table epv-skeleton-table" aria-hidden="true">
+          <div className="epv-tr epv-th">
+            <span>Project</span>
+            <span>Progress – what is left</span>
+            <span>Deadline</span>
+            <span>Team</span>
+            <span className="epv-right">Status</span>
           </div>
-        ))}
-      </div>
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <div className="epv-tr epv-skeleton-tr" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <span className="epv-project">
+                <span className="epv-skeleton-shimmer epv-skel-avatar" />
+                <span className="epv-project-text" style={{ gap: 6 }}>
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "62%", height: 15 }} />
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "86%", height: 11 }} />
+                </span>
+              </span>
+              <span className="epv-progress">
+                <span className="epv-progress-head">
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 88, height: 12 }} />
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 58, height: 12 }} />
+                </span>
+                <span className="epv-skeleton-shimmer epv-skel-bar" />
+              </span>
+              <span>
+                <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 108, height: 13 }} />
+              </span>
+              <span>
+                <span className="epv-team">
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                </span>
+              </span>
+              <span className="epv-status-cell">
+                <span className="epv-skeleton-shimmer epv-skel-badge" />
+                <span className="epv-skeleton-shimmer epv-skel-open-btn" />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : viewMode === "timeline" ? (
+        <div className="epv-timeline epv-skeleton-timeline" aria-hidden="true">
+          <div className="epv-timeline-scale">
+            <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 78, height: 12 }} />
+            <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 42, height: 12 }} />
+            <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 78, height: 12 }} />
+          </div>
+          {[
+            { left: "8%", width: "44%" },
+            { left: "16%", width: "52%" },
+            { left: "24%", width: "36%" },
+            { left: "12%", width: "60%" },
+            { left: "30%", width: "42%" },
+          ].map((bar, idx) => (
+            <div className="epv-timeline-row epv-skeleton-timeline-row" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <span className="epv-timeline-name" style={{ gap: 6 }}>
+                <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "74%", height: 14 }} />
+                <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "52%", height: 11 }} />
+              </span>
+              <span className="epv-timeline-track">
+                <span className="epv-skeleton-shimmer epv-skel-timeline-bar" style={{ left: bar.left, width: bar.width }} />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="epv-cards epv-skeleton-cards" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div className="epv-card epv-skeleton-card" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <div className="epv-card-top">
+                <span className="epv-skeleton-shimmer epv-skel-avatar" />
+                <span className="epv-project-text" style={{ gap: 7 }}>
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "68%", height: 16 }} />
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: "90%", height: 12 }} />
+                </span>
+                <span className="epv-skeleton-shimmer epv-skel-badge" />
+              </div>
+
+              <div className="epv-progress">
+                <div className="epv-progress-head">
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 96, height: 12 }} />
+                  <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 58, height: 12 }} />
+                </div>
+                <span className="epv-skeleton-shimmer epv-skel-bar" />
+              </div>
+
+              <div className="epv-card-foot">
+                <span className="epv-skeleton-shimmer epv-skel-line" style={{ width: 112, height: 13 }} />
+                <span className="epv-team">
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                  <span className="epv-skeleton-shimmer epv-skel-face" />
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
+
+  const isInitialLoading = loading && projects.length === 0;
 
   return (
     <div className="EmployeeProject-container epv-page">
@@ -730,11 +769,6 @@ const EmployeeProject = () => {
               </>
             )}
           </div>
-          {canCreateProject && (
-            <button type="button" className="epv-btn epv-btn-primary" onClick={() => navigate("/ciisUser/adminproject")}>
-              <FiPlus /> New project
-            </button>
-          )}
         </div>
       </header>
 
@@ -742,27 +776,55 @@ const EmployeeProject = () => {
       <div className="epv-stats">
         <div className="epv-stat">
           <span className="epv-stat-label epv-c-brand">Active projects</span>
-          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.active}</strong>
-          <span className="epv-stat-sub">{projectStats.finishedThisYear} finished this year</span>
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-value" aria-hidden="true" />
+          ) : (
+            <strong className="epv-stat-value">{projectStats.active}</strong>
+          )}
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-sub" aria-hidden="true" />
+          ) : (
+            <span className="epv-stat-sub">{projectStats.finishedThisYear} finished this year</span>
+          )}
         </div>
         <div className="epv-stat">
           <span className="epv-stat-label epv-c-amber">Tasks left</span>
-          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.tasksLeft}</strong>
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-value" aria-hidden="true" />
+          ) : (
+            <strong className="epv-stat-value">{projectStats.tasksLeft}</strong>
+          )}
           <span className="epv-stat-sub">across all projects</span>
         </div>
         <div className="epv-stat">
           <span className="epv-stat-label epv-c-red">Overdue tasks</span>
-          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.lateTasks}</strong>
-          <span className="epv-stat-sub">
-            {projectStats.mostLate
-              ? `${projectStats.mostLate._late} in ${projectStats.mostLate.projectName}`
-              : "none overdue"}
-          </span>
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-value" aria-hidden="true" />
+          ) : (
+            <strong className="epv-stat-value">{projectStats.lateTasks}</strong>
+          )}
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-sub" aria-hidden="true" />
+          ) : (
+            <span className="epv-stat-sub">
+              {projectStats.mostLate
+                ? `${projectStats.mostLate._late} in ${projectStats.mostLate.projectName}`
+                : "none overdue"}
+            </span>
+          )}
         </div>
         <div className="epv-stat">
           <span className="epv-stat-label epv-c-red">Past end date</span>
-          <strong className="epv-stat-value">{loading && !projects.length ? "…" : projectStats.pastEnd}</strong>
-          <span className="epv-stat-sub">{projectStats.pastEnd ? "decide: extend or close" : "all on schedule"}</span>
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-value" aria-hidden="true" />
+          ) : (
+            <strong className="epv-stat-value">{projectStats.pastEnd}</strong>
+          )}
+          {isInitialLoading ? (
+            <span className="epv-skeleton-shimmer epv-stat-skeleton-sub" aria-hidden="true" />
+          ) : (
+            <span className="epv-stat-sub">{projectStats.pastEnd ? "decide: extend or close" : "all on schedule"}</span>
+          )}
         </div>
       </div>
 
@@ -797,8 +859,14 @@ const EmployeeProject = () => {
               aria-selected={statusFilter === filter.key}
               className={`epv-pill ${statusFilter === filter.key ? "is-active" : ""}`}
               onClick={() => setStatusFilter(filter.key)}
+              disabled={isInitialLoading}
             >
-              {filter.label} {healthCounts[filter.key] || 0}
+              <span>{filter.label}</span>
+              {isInitialLoading ? (
+                <span className="epv-pill-count-skeleton" aria-hidden="true" />
+              ) : (
+                <span>{healthCounts[filter.key] || 0}</span>
+              )}
             </button>
           ))}
         </div>
@@ -823,8 +891,8 @@ const EmployeeProject = () => {
       </div>
 
       {/* Loading / empty / content */}
-      {loading && projects.length === 0 ? (
-        <ProjectLoader />
+      {isInitialLoading ? (
+        <ProjectLoader viewMode={projectView} />
       ) : projects.length === 0 ? (
         <div className="epv-empty">
           <FiInbox />

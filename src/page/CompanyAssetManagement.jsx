@@ -9,8 +9,8 @@ import {
   getCurrentUserId,
   getStoredUser,
   getPageAccessUserIds,
-  hasConfiguredPageAccess,
   hasPageAccess,
+  isCompanyPageOwner,
   getUserPageScope,
   loadPagePermission
 } from '../utils/pageAccess';
@@ -44,10 +44,12 @@ const CompanyAssetManagement = () => {
   const [previewCommentImage, setPreviewCommentImage] = useState(null);
   const [animateIn, setAnimateIn] = useState(false);
   const [pagePermLoading, setPagePermLoading] = useState(true);
-  const [canViewAssets, setCanViewAssets] = useState(true);
-  const [canEditAssets, setCanEditAssets] = useState(true);
-  const [canDeleteAssets, setCanDeleteAssets] = useState(true);
+  const [canViewAssets, setCanViewAssets] = useState(false);
+  const [canEditAssets, setCanEditAssets] = useState(false);
+  const [canDeleteAssets, setCanDeleteAssets] = useState(false);
   const [allowedBranchIds, setAllowedBranchIds] = useState(null);
+  const [editBranchIds, setEditBranchIds] = useState(null);
+  const [deleteBranchIds, setDeleteBranchIds] = useState(null);
   const deleteModalRef = useRef(null);
   const deleteCancelButtonRef = useRef(null);
   const deleteTriggerRef = useRef(null);
@@ -62,14 +64,11 @@ const CompanyAssetManagement = () => {
         if (!active) return;
         const currentUser = getStoredUser();
         const currentUserId = getCurrentUserId();
-        const role = String(currentUser?.jobRole || currentUser?.companyRole || currentUser?.role || "").toLowerCase();
-        const isMaster = ["owner", "company_owner", "companyowner", "super_admin", "superadmin"].includes(role) || Boolean(currentUser?.isSuperAdmin || currentUser?.superAdmin);
-        const isFallbackAdmin = ["admin", "company_admin"].includes(role);
-
-        const hasConfig = hasConfiguredPageAccess(pagePerm);
-        const canView = isMaster || hasPageAccess(pagePerm, currentUserId, 'view') || (!hasConfig && (isMaster || isFallbackAdmin));
-        const canEdit = isMaster || hasPageAccess(pagePerm, currentUserId, 'edit') || (!hasConfig && (isMaster || isFallbackAdmin));
-        const canDelete = isMaster || hasPageAccess(pagePerm, currentUserId, 'delete') || (!hasConfig && (isMaster || isFallbackAdmin));
+        const isMaster = isCompanyPageOwner(currentUser);
+        const entitled = pagePerm?.entitled !== false;
+        const canView = entitled && (isMaster || hasPageAccess(pagePerm, currentUserId, 'view'));
+        const canEdit = entitled && (isMaster || hasPageAccess(pagePerm, currentUserId, 'edit'));
+        const canDelete = entitled && (isMaster || hasPageAccess(pagePerm, currentUserId, 'delete'));
 
         setCanViewAssets(canView);
         setCanEditAssets(canEdit);
@@ -77,12 +76,19 @@ const CompanyAssetManagement = () => {
 
         let branchScope = null;
         if (!isMaster) {
-          const scope = getUserPageScope(pagePerm, currentUserId);
+          const scope = getUserPageScope(pagePerm, currentUserId, 'view');
           if (scope && Array.isArray(scope.branchIds) && scope.branchIds.length > 0 && !scope.branchIds.includes('all')) {
             branchScope = scope.branchIds;
           }
         }
         setAllowedBranchIds(branchScope);
+        const actionBranchScope = (action) => {
+          if (isMaster) return null;
+          const scope = getUserPageScope(pagePerm, currentUserId, action);
+          return scope?.branchIds?.length && !scope.branchIds.includes('all') ? scope.branchIds : null;
+        };
+        setEditBranchIds(actionBranchScope('edit'));
+        setDeleteBranchIds(actionBranchScope('delete'));
 
         if (branchScope && branchScope.length > 0) {
           if (!selectedBranchId || !branchScope.includes(String(selectedBranchId))) {
@@ -91,6 +97,11 @@ const CompanyAssetManagement = () => {
         }
       } catch (err) {
         console.error('Failed to load company-assets page permissions:', err);
+        if (active) {
+          setCanViewAssets(false);
+          setCanEditAssets(false);
+          setCanDeleteAssets(false);
+        }
       } finally {
         if (active) setPagePermLoading(false);
       }
@@ -522,6 +533,10 @@ const CompanyAssetManagement = () => {
       toast.error('Please select a branch');
       return;
     }
+    if (editBranchIds && !editBranchIds.includes(String(selectedBranchId))) {
+      toast.error('You do not have permission to create assets in this branch');
+      return;
+    }
 
     try {
       setLoading(true);
@@ -553,6 +568,12 @@ const CompanyAssetManagement = () => {
   const handleStatusChange = async (id, newStatus) => {
     if (!canEditAssets) {
       toast.error('You do not have permission to update asset status');
+      return;
+    }
+    const targetAsset = assets.find(asset => String(asset._id) === String(id));
+    const targetBranchId = getRecordId(targetAsset?.branch);
+    if (editBranchIds && (!targetBranchId || !editBranchIds.includes(String(targetBranchId)))) {
+      toast.error('You do not have permission to update assets in this branch');
       return;
     }
     try {
@@ -588,6 +609,12 @@ const CompanyAssetManagement = () => {
       toast.error('You do not have permission to delete company assets');
       return;
     }
+    const targetAsset = assets.find(asset => String(asset._id) === String(id));
+    const targetBranchId = getRecordId(targetAsset?.branch);
+    if (deleteBranchIds && (!targetBranchId || !deleteBranchIds.includes(String(targetBranchId)))) {
+      toast.error('You do not have permission to delete assets in this branch');
+      return;
+    }
 
     try {
       setDeletingAsset(true);
@@ -609,7 +636,7 @@ const CompanyAssetManagement = () => {
   };
 
   
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, assignedUsersCount) => {
     
     const safeStatus = (status && typeof status === 'string') ? status : 'Available';
     
@@ -627,6 +654,7 @@ const CompanyAssetManagement = () => {
       <span className={`status-badge-new status-${displayStatus.toLowerCase()}`}>
         <span className="status-icon-new">{config.icon}</span>
         <span className="status-label-new">{config.label}</span>
+        {Number.isFinite(assignedUsersCount) && assignedUsersCount > 0 && <span className="status-assigned-count">{assignedUsersCount}</span>}
       </span>
     );
   };
@@ -1178,7 +1206,7 @@ const CompanyAssetManagement = () => {
                           <span className="quantity-badge">{asset.quantity || 0}</span>
                         </td>
                         <td data-label="Status">
-                          {getStatusBadge(asset.status)}
+                          {getStatusBadge(asset.status, asset.assignedUsersCount)}
                         </td>
                         <td data-label="Created Date">
                           {new Date(asset.createdAt).toLocaleDateString('en-US', {
@@ -1304,7 +1332,7 @@ const CompanyAssetManagement = () => {
               <div className="detail-header">
                 <div className="asset-icon-large">📦</div>
                 <h2>{selectedAsset.name}</h2>
-                {getStatusBadge(selectedAsset.status)}
+                {getStatusBadge(selectedAsset.status, selectedAsset.assignedUsersCount)}
               </div>
               <div className="details-grid">
                 <div className="ca-detail-item-enhanced">

@@ -232,7 +232,15 @@
   align-items: center;
   gap: 14px;
   box-shadow: var(--ma-shadow-sm);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.MyAssets-kpi-card.is-clickable {
+  cursor: pointer;
+}
+
+.MyAssets-kpi-card.is-clickable:hover {
+  border-color: #bfdbfe;
 }
 
 .MyAssets-kpi-card:hover {
@@ -337,9 +345,15 @@
    3. SECTION SWITCHER TABS
    ========================================================================== */
 .MyAssets-section-tabs-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  align-self: flex-start;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--ma-card-border);
+  box-shadow: var(--ma-shadow-sm);
 }
 
 .MyAssets-section-tab-pill {
@@ -347,38 +361,38 @@
   align-items: center;
   gap: 9px;
   height: 40px;
-  padding: 0 16px;
-  border-radius: 12px;
+  padding: 0 18px;
+  border-radius: 10px;
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s ease;
-  background: #ffffff;
+  background: transparent;
   color: #475569;
-  border: 1px solid #e2e8f0;
+  border: 1px solid transparent;
 }
 
 .MyAssets-section-tab-pill:hover {
-  background: #f8fafc;
-  color: #1e293b;
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
 .MyAssets-section-tab-pill.is-active {
   background: #2563eb;
   color: #ffffff;
   border-color: #2563eb;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.26);
 }
 
 .MyAssets-section-tab-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
+  min-width: 22px;
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 800;
   background: #eff6ff;
   color: #2563eb;
@@ -390,13 +404,18 @@
 }
 
 /* ==========================================================================
-   4. 2-COLUMN RESPONSIVE DASHBOARD
+   4. TABBED SECTION CONTAINER
    ========================================================================== */
 .MyAssets-dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+.MyAssets-dashboard-grid.is-tab-assigned .MyAssets-column-requests,
+.MyAssets-dashboard-grid.is-tab-requests .MyAssets-column-assigned {
+  display: none;
 }
 
 /* Common Section Column Card */
@@ -452,12 +471,19 @@
   color: var(--ma-text-muted);
 }
 
+.MyAssets-column-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
 /* Search Bar (Left Column) */
 .MyAssets-search-input-wrap {
   position: relative;
   display: flex;
   align-items: center;
-  width: 220px;
+  width: 260px;
 }
 
 .MyAssets-search-icon {
@@ -470,7 +496,7 @@
 .MyAssets-search-input {
   width: 100%;
   height: 36px;
-  padding: 0 12px 0 32px;
+  padding: 0 32px 0 32px;
   border-radius: 999px;
   border: 1px solid #e2e8f0;
   background: #f8fafc;
@@ -478,6 +504,28 @@
   color: var(--ma-text-main);
   outline: none;
   transition: all 0.2s ease;
+}
+
+.MyAssets-search-clear-btn {
+  position: absolute;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: #e2e8f0;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.MyAssets-search-clear-btn:hover {
+  background: #cbd5e1;
+  color: #0f172a;
 }
 
 .MyAssets-search-input:focus {
@@ -513,31 +561,36 @@
    LEFT COLUMN: ASSIGNED ASSETS LIST
    -------------------------------------------------------------------------- */
 .MyAssets-assigned-cards-list {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
 }
 
 .MyAssets-assigned-item-card {
-  border: 1px solid #edf2f7;
-  border-radius: 14px;
-  padding: 16px 18px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.02);
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 20px;
+  background: linear-gradient(180deg, #ffffff 0%, #fafcff 100%);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .MyAssets-assigned-item-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.05);
+  border-color: #bfdbfe;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.08);
+  transform: translateY(-1px);
 }
 
 .MyAssets-assigned-main-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
 }
 
 .MyAssets-assigned-info-block {
@@ -545,12 +598,13 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
+  flex: 1 1 220px;
 }
 
 .MyAssets-asset-icon-box {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -730,32 +784,40 @@
 
 /* 3-Field Meta Row */
 .MyAssets-assigned-meta-grid {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed #f1f5f9;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .MyAssets-meta-col {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  min-width: 0;
 }
 
 .MyAssets-meta-label {
-  font-size: 0.72rem;
-  color: #94a3b8;
-  font-weight: 600;
+  font-size: 0.7rem;
+  color: #64748b;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .MyAssets-meta-val {
-  font-size: 0.84rem;
-  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #0f172a;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .MyAssets-condition-dot {
@@ -764,7 +826,11 @@
   height: 7px;
   border-radius: 50%;
   background: #10b981;
-  margin-right: 5px;
+  flex-shrink: 0;
+}
+
+.MyAssets-condition-dot.is-warning {
+  background: #f59e0b;
 }
 
 /* --------------------------------------------------------------------------
@@ -886,8 +952,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 16px;
+  padding: 14px 18px;
   border-radius: 12px;
   border: 1px solid #edf2f7;
   background: #ffffff;
@@ -944,6 +1010,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 118px;
   font-size: 0.8rem;
   color: #64748b;
   font-weight: 600;
@@ -979,6 +1046,7 @@
 
 /* Empty State Box */
 .MyAssets-empty-state-box {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1505,18 +1573,11 @@
   }
 }
 
-/* 2-Column Dashboard Stack on Tablet/Mobile or Sidebar Expand */
+/* Stack Assigned Cards on Tablet/Mobile */
 @media (max-width: 1024px) {
-  .MyAssets-dashboard-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .MyAssets-dashboard-grid.is-tab-assigned .MyAssets-column-requests {
-    display: none;
-  }
-
-  .MyAssets-dashboard-grid.is-tab-requests .MyAssets-column-assigned {
-    display: none;
+  .MyAssets-assigned-cards-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
 
   .MyAssets-hero {
@@ -1649,6 +1710,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     width: 100%;
+    padding: 4px;
+    border-radius: 12px;
+    box-sizing: border-box;
   }
 
   .MyAssets-section-tab-pill {
@@ -1686,6 +1750,13 @@
     align-items: stretch;
     gap: 10px;
     padding-bottom: 12px;
+  }
+
+  .MyAssets-column-header-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 8px;
   }
 
   .MyAssets-search-input-wrap {
@@ -1864,9 +1935,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
   background: #fffbeb;
   border: 1px solid #fde68a;
   color: #d97706;
@@ -1886,9 +1957,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
   background: #fff7ed;
   border: 1px solid #fed7aa;
   color: #ea580c;

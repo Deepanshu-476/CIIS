@@ -24,6 +24,13 @@ export const getCompanyUsers = () => chatRead('users', token => axios.get(`${API
     headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
 }));
 
+export const getCallHistory = signal => axios.get(`${API}/calls`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+    params: { limit: 50 },
+    timeout: 20000,
+    signal,
+});
+
 export const getAllCompanyUsers = async () => {
     return axios.get(
         `${API_URL}/users/company-users`,

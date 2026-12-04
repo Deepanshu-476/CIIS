@@ -1,6 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { FiAlertTriangle, FiClock, FiCoffee, FiPlay, FiRefreshCw, FiSettings, FiSquare } from "react-icons/fi";
 import axios from "../../utils/axiosConfig";
+import { accountStorage, AUTH_SYNC_EVENT } from "../../utils/authSession";
 import { toast } from "react-toastify";
+import "./BreakCard.css";
 
 /**
  * The employee's break card on My Attendance.
@@ -41,34 +45,93 @@ const styles = {
   history: { fontSize: 12, color: "#475569", marginTop: 4 },
 };
 
-export default function BreakCard() {
-  const [state, setState] = useState(null);
-  const [loading, setLoading] = useState(true);
+export default function BreakCard({ variant = "attendance", initialData = null }) {
+  const navigate = useNavigate();
+  const [state, setState] = useState(initialData);
+  const [loading, setLoading] = useState(!initialData);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const [, setTick] = useState(0);
   const loadedAtRef = useRef(Date.now());
 
+  const canConfigureBreak = useMemo(() => {
+    try {
+      const raw = accountStorage.getItem("user");
+      const currentUser = raw ? JSON.parse(raw) : null;
+      if (!currentUser) return false;
+      if (currentUser.isSuperAdmin || currentUser.superAdmin) return true;
+      const roles = [
+        currentUser.companyRole,
+        currentUser.role,
+        currentUser.jobRole,
+        currentUser.userRole,
+        currentUser.userType,
+      ]
+        .map(val => String(typeof val === "object" ? val?.name || val?.role || val?.code || "" : val || "").toLowerCase())
+        .filter(Boolean);
+      return roles.some(r => ["owner", "company_owner", "admin", "hr", "hr_manager", "super_admin", "superadmin"].includes(r));
+    } catch {
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialData) {
+      setState(initialData);
+      setLoading(false);
+      loadedAtRef.current = Date.now();
+    }
+  }, [initialData]);
+
   const load = useCallback(async () => {
     try {
-      const res = await axios.get("/breaks/today");
+      const token = accountStorage.getItem("token");
+      const res = await axios.get("/breaks/today", {
+        cache: false,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        timeout: 10000,
+      });
       if (res.data?.success) {
         setState(res.data);
+        setLoadError(false);
         loadedAtRef.current = Date.now();
-      } else setState(null);
+      } else {
+        setLoadError(true);
+        setState(prev => prev || initialData || null);
+      }
     } catch (error) {
       if (![401, 403, 404].includes(error?.response?.status)) {
         console.error("Failed to load break status:", error?.message);
       }
-      setState(null);
+      setLoadError(true);
+      setState(prev => prev || initialData || null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [initialData]);
 
   useEffect(() => { load(); }, [load]);
 
-  const ticking = Boolean(state?.isClockedIn);
+  useEffect(() => {
+    if (!loadError) return undefined;
+    const timer = window.setInterval(load, 10000);
+    return () => window.clearInterval(timer);
+  }, [loadError, load]);
+
+  useEffect(() => {
+    const refresh = () => { load(); };
+    window.addEventListener("ciis-attendance-updated", refresh);
+    window.addEventListener("ciis-break-updated", refresh);
+    window.addEventListener(AUTH_SYNC_EVENT, refresh);
+    return () => {
+      window.removeEventListener("ciis-attendance-updated", refresh);
+      window.removeEventListener("ciis-break-updated", refresh);
+      window.removeEventListener(AUTH_SYNC_EVENT, refresh);
+    };
+  }, [load]);
+
+  const ticking = Boolean(state?.isClockedIn || state?.onBreak);
   useEffect(() => {
     if (!ticking) return undefined;
     const timer = window.setInterval(() => setTick(value => value + 1), 1000);
@@ -100,12 +163,88 @@ export default function BreakCard() {
     }
   };
 
-  if (loading && !state) return null;
-  if (!state || state.policy?.mode === "OFF") return null;
+  if (!state) {
+    if (variant !== "dashboard") return null;
+    return (
+      <section className="dash-break-card" aria-label="Break Tracker" aria-live="polite">
+        <strong>Break Tracker</strong>
+        <span>{loading ? "Loading break status…" : "Unable to load break status."}</span>
+        {!loading && <button type="button" onClick={load}>Retry</button>}
+      </section>
+    );
+  }
+  if (!state.policy || state.policy.mode === "OFF") {
+    if (variant !== "dashboard") return null;
+    return (
+      <section className="dash-break-card dash-break-emptyCard" aria-label="Break Tracker">
+        <div className="dash-break-head">
+          <div className="dash-break-titleWrap">
+            <span className="dash-break-icon" aria-hidden="true"><FiCoffee size={17} /></span>
+            <div>
+              <strong>Break Tracker</strong>
+              <small>Break policy not set</small>
+            </div>
+          </div>
+          <span className="dash-break-badge is-idle">Not Set</span>
+        </div>
+
+        <div className="dash-break-emptyHero">
+          <div className="dash-break-emptyIcon" aria-hidden="true">
+            <FiClock size={18} />
+          </div>
+          <div className="dash-break-emptyCopy">
+            <strong>Add Break Policy</strong>
+            <p>
+              {canConfigureBreak
+                ? "Configure break timings or flexible limits in Attendance Settings to track breaks here."
+                : "Breaks are not configured for your ID yet. Ask your HR or Admin to add your break policy."}
+            </p>
+          </div>
+          <div className="dash-break-emptyActions">
+            {canConfigureBreak ? (
+              <button
+                type="button"
+                className="dash-break-btn is-start dash-break-emptyBtn"
+                onClick={() => navigate("/ciisUser/emp-attendance")}
+              >
+                <FiSettings size={13} />
+                <span>Add Break Settings</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dash-break-emptyRefresh"
+                onClick={load}
+                disabled={loading}
+              >
+                <FiRefreshCw size={12} />
+                <span>{loading ? "Checking…" : "Refresh Status"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="dash-break-stats">
+          <div className="dash-break-stat">
+            <span>Break Today</span>
+            <strong>0m</strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>Breaks</span>
+            <strong>0</strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>Status</span>
+            <strong>Off</strong>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const { policy } = state;
   const isFixed = policy.mode === "FIXED";
-  const onBreak = Boolean(state.onBreak);
+  const onBreak = Boolean(state.onBreak && state.isClockedIn && !state.outTime);
   const limits = policy.limits || {};
   const cap = limits.enabled ? Number(limits.maxSingleBreakMinutes) || 0 : 0;
   const elapsed = Math.floor((Date.now() - loadedAtRef.current) / 1000);
@@ -113,11 +252,153 @@ export default function BreakCard() {
   const workingSeconds = state.isClockedIn && !onBreak
     ? (Number(state.workingSeconds) || 0) + Math.max(0, elapsed)
     : (Number(state.workingSeconds) || 0);
-  const breakSeconds = onBreak ? Math.max(0, elapsed) : 0;
+  const startedAtMs = state.runningBreak?.start ? new Date(state.runningBreak.start).getTime() : NaN;
+  const breakSeconds = onBreak
+    ? (Number.isFinite(startedAtMs) ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)) : Math.max(0, elapsed))
+    : 0;
   const runningMinutes = Math.floor(breakSeconds / 60);
   const overstayWarning = onBreak && cap > 0 && runningMinutes >= cap
     ? `This break is ${runningMinutes - cap} minute${runningMinutes - cap === 1 ? "" : "s"} over the ${cap}-minute limit. Your admin has been told.`
     : "";
+
+  if (variant === "dashboard") {
+    const completedBreaks = (state.breaks || []).filter(entry => entry.end).slice(-2).reverse();
+    const statusText = onBreak ? "On Break" : state.isClockedIn ? "Ready" : "Clock In First";
+    const statusClass = onBreak ? "is-break" : state.isClockedIn ? "is-live" : "is-idle";
+    const policySummary = isFixed
+      ? (state.nextFixedBreak
+        ? `Next: ${state.nextFixedBreak.name} ${state.nextFixedBreak.start}–${state.nextFixedBreak.end}`
+        : "Fixed breaks auto-deducted")
+      : "Flexible break tracking";
+
+    return (
+      <section className={`dash-break-card${onBreak ? " is-on-break" : ""}`} aria-label="Break Tracker">
+        <div className="dash-break-head">
+          <div className="dash-break-titleWrap">
+            <span className="dash-break-icon" aria-hidden="true"><FiCoffee size={17} /></span>
+            <div>
+              <strong>{onBreak ? (state.runningBreak?.label || "On Break") : "Break Tracker"}</strong>
+              <small>{policySummary}</small>
+            </div>
+          </div>
+          <span className={`dash-break-badge ${statusClass}`}>
+            {onBreak && <i className="dash-break-pulse" aria-hidden="true" />}
+            {statusText}
+          </span>
+        </div>
+
+        <div className="dash-break-hero">
+          <div className="dash-break-timerBox">
+            <span className="dash-break-eyebrow">
+              {onBreak ? "Break running" : "Working time"}
+            </span>
+            <strong className="dash-break-timer">
+              {formatClock(onBreak ? breakSeconds : workingSeconds)}
+            </strong>
+            <span className="dash-break-sub">
+              {onBreak
+                ? `Work paused · Net ${formatClock(workingSeconds)}`
+                : `Today's break: ${minutesLabel(state.breakMinutes)}`}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`dash-break-btn ${onBreak ? "is-end" : "is-start"}`}
+            disabled={busy || !state.isClockedIn}
+            onClick={() => act(onBreak ? "stop" : "start")}
+          >
+            {onBreak ? <FiSquare size={12} /> : <FiPlay size={12} />}
+            <span>{busy ? "Wait…" : onBreak ? "End Break" : (isFixed ? "Extra Break" : "Start Break")}</span>
+          </button>
+        </div>
+
+        {!state.isClockedIn && (
+          <div className="dash-break-alert is-info">
+            <FiClock size={13} />
+            <span>Clock in first to start or track a break.</span>
+          </div>
+        )}
+
+        {overstayWarning && (
+          <div className="dash-break-alert is-warn">
+            <FiAlertTriangle size={13} />
+            <span>{overstayWarning}</span>
+          </div>
+        )}
+
+        {!onBreak && state.isClockedIn && (policy.reasons || []).length > 0 && (
+          <div className="dash-break-reasons">
+            <div className="dash-break-reasonHead">
+              <strong>Break reason</strong>
+              <span className={policy.requireReason ? "is-req" : ""}>
+                {policy.requireReason ? "Required" : "Optional"}
+              </span>
+            </div>
+            <div className="dash-break-chips">
+              {policy.reasons.map(item => (
+                <button
+                  key={item}
+                  type="button"
+                  className={`dash-break-chip${reason === item ? " is-active" : ""}`}
+                  onClick={() => setReason(reason === item ? "" : item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="dash-break-stats">
+          <div className="dash-break-stat">
+            <span>Break Today</span>
+            <strong>{minutesLabel(state.breakMinutes)}</strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>Breaks</span>
+            <strong>
+              {state.breakCount}
+              {limits.enabled && limits.maxBreaksPerDay ? ` / ${limits.maxBreaksPerDay}` : ""}
+            </strong>
+          </div>
+          <div className="dash-break-stat">
+            <span>{isFixed ? "Scheduled" : limits.enabled && limits.maxMinutesPerDay ? "Allowed" : "Gross"}</span>
+            <strong>
+              {isFixed
+                ? minutesLabel(state.autoBreakMinutes)
+                : limits.enabled && limits.maxMinutesPerDay
+                  ? minutesLabel(limits.maxMinutesPerDay)
+                  : (state.grossTime || "—")}
+            </strong>
+          </div>
+        </div>
+
+        {completedBreaks.length > 0 && (
+          <div className="dash-break-history">
+            {completedBreaks.map((entry, index) => (
+              <div key={`${entry.start}-${index}`} className="dash-break-historyRow">
+                <span>
+                  <FiClock size={11} />
+                  {entry.label} · {timeLabel(entry.start)}–{timeLabel(entry.end)}
+                </span>
+                <b>{minutesLabel(entry.minutes)}</b>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {limits.enabled && (limits.minGapMinutes > 0 || cap > 0) && (
+          <p className="dash-break-policy">
+            {[
+              limits.minGapMinutes > 0 ? `${limits.minGapMinutes}m gap between breaks` : "",
+              cap > 0 ? `Max ${cap}m per break` : "",
+            ].filter(Boolean).join(" · ")}
+            {limits.enforce === "BLOCK" ? " (enforced)" : ""}
+          </p>
+        )}
+      </section>
+    );
+  }
 
   return (
     <div style={{ ...styles.card, ...(onBreak ? styles.cardOnBreak : {}) }}>

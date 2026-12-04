@@ -247,6 +247,235 @@
   cursor: not-allowed;
 }
 
+/* Clean Standard Clock Out Modal */
+.clockout-overlay {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 1400;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.clockout-modal {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow:
+    0 20px 44px -12px rgba(15, 23, 42, 0.2),
+    0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+  box-sizing: border-box;
+  animation: clockoutFadeIn 0.18s ease-out;
+}
+
+@keyframes clockoutFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.clockout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.clockout-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.clockout-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.clockout-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.clockout-subtitle {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.clockout-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.clockout-close-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.clockout-close-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.clockout-body {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.clockout-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.clockout-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  box-sizing: border-box;
+}
+
+.clockout-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.clockout-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.clockout-live-dot.is-live {
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.clockout-kpi-value {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clockout-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  color: #475569;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.clockout-note-icon {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.clockout-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+}
+
+.clockout-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.clockout-btn-cancel {
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.clockout-btn-cancel:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.clockout-btn-confirm {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #dc2626;
+}
+
+.clockout-btn-confirm:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.clockout-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Clock Section */
 .dashboard-clock-section {
   display: flex;
@@ -3000,26 +3229,30 @@
     margin: 0 0 6px;
   }
   .dashboard-container .dashboard-activity-card .activity-list {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 0;
     max-height: 285px;
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
   .dashboard-container .dashboard-activity-card .activity-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
     min-width: 0;
+    height: auto;
     min-height: 51px;
     margin: 0;
-    padding: 7px 3px;
+    padding: 9px 4px;
     border: 0;
     border-bottom: 1px solid #eef1f6;
     border-radius: 0;
     background: #fff;
     box-shadow: none;
-    overflow: hidden;
+    overflow: visible;
   }
   .dashboard-container .dashboard-activity-card .activity-item-content,
   .dashboard-container .dashboard-activity-card .activity-details { min-width: 0; }
@@ -3503,9 +3736,19 @@
 .productivity-score-value.productivity-score-warning small { color: #dd6b20; }
 .productivity-score-value.productivity-score-danger b,
 .productivity-score-value.productivity-score-danger small { color: #e53e3e; }
-.dashboard-productivity-card { position: relative; transition: box-shadow .25s ease, border-color .25s ease; }
+.productivity-score-value.productivity-score-muted b,
+.productivity-score-value.productivity-score-muted small { color: #64748b; }
+.dashboard-container .dashboard-productivity-card {
+  position: relative;
+  overflow: visible !important;
+  z-index: 4;
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.dashboard-container .dashboard-productivity-card.has-active-tooltip {
+  z-index: 30;
+}
 .productivity-heading-actions { display: flex; align-items: center; gap: 9px; }
-.productivity-heading-actions select { height: 27px; max-width: 105px; padding: 0 22px 0 9px; border: 1px solid #ddd8f5; border-radius: 8px; outline: 0; background: #f8f7ff; color: #51469a; font-size: 9px; font-weight: 700; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease, transform .2s ease; }
+.productivity-heading-actions select { height: 27px; max-width: 122px; padding: 0 22px 0 9px; border: 1px solid #ddd8f5; border-radius: 8px; outline: 0; background: #f8f7ff; color: #51469a; font-size: 9.5px; font-weight: 700; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease, transform .2s ease; }
 .productivity-heading-actions select:hover { border-color: #bdb2ef; background: #fff; }
 .productivity-heading-actions select:focus { border-color: #8068e9; box-shadow: 0 0 0 3px rgba(104,72,232,.1); }
 .productivity-date-filter { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: end; gap: 6px; margin: -3px 0 7px; transform-origin: top center; animation: productivity-filter-in .24s cubic-bezier(.22,1,.36,1) both; }
@@ -3548,23 +3791,27 @@
 .productivity-chart circle:hover, .productivity-chart circle:focus { r: 7px; fill: #6848e8; outline: none; }
 .productivity-tooltip {
   position: absolute;
-  z-index: 8;
+  z-index: 40;
   width: max-content;
-  min-width: 150px;
-  max-width: 210px;
-  padding: 9px 11px;
+  min-width: 162px;
+  max-width: 225px;
+  padding: 9px 12px;
   border: 1px solid #ded8fa;
-  border-radius: 9px;
+  border-radius: 10px;
   background: #17132d;
   color: #fff;
-  box-shadow: 0 8px 22px rgba(29, 22, 67, .2);
+  box-shadow: 0 10px 26px rgba(29, 22, 67, .28);
   pointer-events: none;
   transform: translate(-50%, -100%);
-  font-size: 9px;
-  line-height: 1.35;
+  font-size: 9.5px;
+  line-height: 1.38;
+  white-space: nowrap;
 }
 .productivity-tooltip--right { transform: translate(-100%, -100%); }
 .productivity-tooltip--left { transform: translate(0, -100%); }
+.productivity-tooltip--below { transform: translate(-50%, 6px); }
+.productivity-tooltip--right.productivity-tooltip--below { transform: translate(-100%, 6px); }
+.productivity-tooltip--left.productivity-tooltip--below { transform: translate(0, 6px); }
 .productivity-tooltip strong { display: block; margin-bottom: 5px; color: #cfc6ff; font-size: 10px; }
 .productivity-tooltip span { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
 .productivity-tooltip b { color: #fff; text-align: right; }
@@ -4306,6 +4553,22 @@
 
   .confirmation-buttons {
     flex-direction: column;
+  }
+
+  .clockout-header,
+  .clockout-body,
+  .clockout-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .clockout-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .clockout-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
 }
 

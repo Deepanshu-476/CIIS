@@ -316,7 +316,13 @@ const TaskDetailsModal = ({
     setReviewNote('');
   }, [task._id, task.qualityReviews]);
 
-  const currentUserSession = accountStorage.getUser() || {};
+  const currentUserSession = useMemo(() => {
+    try {
+      return JSON.parse(accountStorage?.getItem('user') || '{}') || {};
+    } catch {
+      return {};
+    }
+  }, []);
   const canReviewQuality = useMemo(() => {
     if (currentUserSession?.isSuperAdmin === true || currentUserSession?.superAdmin === true) return true;
     const roles = [

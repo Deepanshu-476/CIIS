@@ -38,9 +38,9 @@ import axios from "../../utils/axiosConfig";
 import { FALLBACK_API_URL } from "../../config";
 import { downloadBackendReport } from "../../utils/exportUtils";
 import "../Css/AdminProject.css";
-import CIISLoader from "../../Loader/CIISLoader"; 
 import PageBranchDropdown, { usePageBranchScope } from "../components/PageBranchDropdown";
 import ProjectBulkImportModal from "../components/ProjectBulkImportModal";
+import { getInitials, getAvatarColor, formatShortDate } from "../../utils/projectTaskStatus";
 
 const Icons = {
   Add: (props) => <FiPlus {...props} />,
@@ -301,7 +301,8 @@ export const AdminProject = () => {
 
   
   const [loading, setLoading] = useState(false);
-  const [pageLoading, setPageLoading] = useState(true); 
+  const [pageLoading, setPageLoading] = useState(true);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [errors, setErrors] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -331,6 +332,8 @@ export const AdminProject = () => {
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
   const [tabValue, setTabValue] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [projectView, setProjectView] = useState("cards");
   const [sortBy, setSortBy] = useState("newest");
   const [stats, setStats] = useState({ total: 0, active: 0, completed: 0, onHold: 0, highPriority: 0 });
 
@@ -352,18 +355,31 @@ export const AdminProject = () => {
   }, [pdfBlobUrl]);
 
   useEffect(() => {
+    let isMounted = true;
+
     const initializeData = async () => {
       setPageLoading(true);
+      setUsersLoading(true);
+
+      // Load team users in parallel without blocking the projects grid/KPIs
+      fetchUsers().finally(() => {
+        if (isMounted) setUsersLoading(false);
+      });
+
       try {
-        await Promise.all([fetchUsers(), fetchProjects()]);
+        await fetchProjects();
       } catch (error) {
         console.error("Error initializing data:", error);
       } finally {
-        setPageLoading(false);
+        if (isMounted) setPageLoading(false);
       }
     };
-    
+
     initializeData();
+
+    return () => {
+      isMounted = false;
+    };
   }, [branchQueryParams.branchId]);
 
   useEffect(() => {
@@ -519,7 +535,23 @@ export const AdminProject = () => {
     }
   };
 
+  const statusCounts = {
+    all: projects.length,
+    active: projects.filter(p => getEffectiveProjectStatus(p).toLowerCase() === "active").length,
+    completed: projects.filter(p => getEffectiveProjectStatus(p).toLowerCase() === "completed").length,
+    "on hold": projects.filter(p => {
+      const s = getEffectiveProjectStatus(p).toLowerCase();
+      return s === "on hold" || s === "onhold";
+    }).length,
+    high: projects.filter(p => String(p?.priority || "").toLowerCase() === "high").length,
+  };
+
   const filteredProjects = projects.filter(project => {
+    const effective = getEffectiveProjectStatus(project).toLowerCase();
+    if (statusFilter === "active" && effective !== "active") return false;
+    if (statusFilter === "completed" && effective !== "completed") return false;
+    if (statusFilter === "on hold" && effective !== "on hold" && effective !== "onhold") return false;
+    if (statusFilter === "high" && String(project?.priority || "").toLowerCase() !== "high") return false;
     if (!searchTerm) return true;
     const searchLower = searchTerm.toLowerCase();
     return (
@@ -969,30 +1001,47 @@ export const AdminProject = () => {
   };
 
   const getStatusColor = (status) => {
-    if (!status) return "#9E9E9E";
+    if (!status) return "#64748b";
     const statusLower = status.toLowerCase();
     switch (statusLower) {
-      case "active": return "#10b981";
-      case "completed": return "#3b82f6";
-      case "on hold": case "onhold": return "#f59e0b";
-      case "planning": return "#8b5cf6";
-      case "cancelled": return "#ef4444";
-      default: return "#9E9E9E";
+      case "active": return "#1d4ed8";
+      case "completed": return "#15803d";
+      case "on hold": case "onhold": return "#b45309";
+      case "planning": return "#6d28d9";
+      case "cancelled": return "#b91c1c";
+      default: return "#64748b";
     }
+  };
+
+  const getStatusBadgeTone = (status) => {
+    const s = String(status || "").toLowerCase();
+    if (s === "completed") return { bg: "#ecfdf3", color: "#15803d" };
+    if (s === "on hold" || s === "onhold") return { bg: "#fff7ed", color: "#b45309" };
+    if (s === "cancelled") return { bg: "#fff1f2", color: "#b91c1c" };
+    if (s === "planning") return { bg: "#f5f3ff", color: "#6d28d9" };
+    return { bg: "#eff6ff", color: "#1d4ed8" };
+  };
+
+  const getPriorityBadgeTone = (priority) => {
+    const p = String(priority || "").toLowerCase();
+    if (p === "high") return { bg: "#fff1f2", color: "#b91c1c" };
+    if (p === "medium") return { bg: "#fff7ed", color: "#b45309" };
+    if (p === "low") return { bg: "#ecfdf3", color: "#15803d" };
+    return { bg: "#f3f4f6", color: "#4b5563" };
   };
 
   const getPriorityColor = (priority) => {
-    if (!priority) return "#9E9E9E";
+    if (!priority) return "#64748b";
     const priorityLower = priority.toLowerCase();
     switch (priorityLower) {
-      case "high": return "#ef4444";
-      case "medium": return "#f59e0b";
-      case "low": return "#10b981";
-      default: return "#9E9E9E";
+      case "high": return "#dc2626";
+      case "medium": return "#d97706";
+      case "low": return "#16a34a";
+      default: return "#64748b";
     }
   };
 
-  const getTaskProgress = (projectOrTasks) => {
+  function getTaskProgress(projectOrTasks) {
     const project = Array.isArray(projectOrTasks) ? { tasks: projectOrTasks } : (projectOrTasks || {});
     const total = getProjectTaskCount(project);
     if (!total) return 0;
@@ -1002,9 +1051,9 @@ export const AdminProject = () => {
 
     const completed = getCompletedTaskCount(project);
     return Math.max(0, Math.min(100, Math.round((completed / total) * 100)));
-  };
+  }
 
-  const getEffectiveProjectStatus = (project) => {
+  function getEffectiveProjectStatus(project) {
     if (!project) return "Not set";
     const rawStatus = (project.status || "").trim();
     if (rawStatus.toLowerCase() === "completed") return "Completed";
@@ -1012,35 +1061,134 @@ export const AdminProject = () => {
       return "Completed";
     }
     return rawStatus || "Active";
-  };
+  }
 
-  const StatCard = ({ icon, value, label, color, trend, subtext }) => (
-    <div className="ap-stat-card">
-      <div className="ap-stat-content">
-        <div className="ap-stat-content-inner">
-          <div>
-            <div className="ap-stat-value" style={{ color }}>{value}</div>
-            <div className="ap-stat-label">{label}</div>
-            {subtext && <div className="ap-stat-subtext">{subtext}</div>}
-          </div>
-          <div className="ap-stat-icon-container" style={{ background: `linear-gradient(135deg, ${color}20 0%, ${color}10 100%)`, color }}>
-            {icon}
-          </div>
-        </div>
-        {trend && (
-          <div className="ap-stat-trend">
-            {trend > 0 ? <Icons.ArrowUpward /> : <Icons.ArrowDownward />}
-            <span>{trend > 0 ? `+${trend}%` : `${trend}%`}</span>
-          </div>
-        )}
-      </div>
+  const StatCard = ({ value, label, toneClass, subtext, isLoading = false, subtextLoading = false }) => (
+    <div className={`ap-stat-card ${isLoading ? "is-loading" : ""}`}>
+      <span className={`ap-stat-label ${toneClass || ""}`}>{label}</span>
+      {isLoading ? (
+        <span className="ap-skeleton-shimmer ap-stat-skeleton-value" aria-hidden="true" />
+      ) : (
+        <strong className="ap-stat-value">{value}</strong>
+      )}
+      {subtextLoading ? (
+        <span className="ap-skeleton-shimmer ap-stat-skeleton-subtext" aria-hidden="true" />
+      ) : (
+        subtext && <span className="ap-stat-subtext">{subtext}</span>
+      )}
     </div>
   );
 
-  
-  if (pageLoading) {
-    return <CIISLoader />;
-  }
+  const AdminProjectLoader = ({ viewMode = "cards" }) => (
+    <div className="ap-loading-wrapper" aria-label="Loading projects" role="status" aria-live="polite">
+      <div className="ap-sync-banner">
+        <div className="ap-sync-progress-track" aria-hidden="true">
+          <div className="ap-sync-progress-bar" />
+        </div>
+        <div className="ap-sync-banner-content">
+          <span className="ap-sync-spinner" aria-hidden="true" />
+          <span className="ap-sync-text">Syncing workspace projects</span>
+          <span className="ap-sync-hint">Loading latest status &amp; progress</span>
+        </div>
+      </div>
+
+      {viewMode === "list" ? (
+        <div className="ap-table ap-skeleton-table" aria-hidden="true">
+          <div className="ap-tr ap-th">
+            <span>Project</span>
+            <span>Progress</span>
+            <span>Deadline</span>
+            <span>Team</span>
+            <span className="ap-right">Status &amp; Actions</span>
+          </div>
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <div className="ap-tr ap-skeleton-tr" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <span className="ap-epv-project">
+                <span className="ap-skeleton-shimmer ap-skel-avatar" />
+                <span className="ap-epv-project-text" style={{ gap: 6 }}>
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "62%", height: 15 }} />
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "86%", height: 11 }} />
+                </span>
+              </span>
+              <span className="ap-epv-progress">
+                <span className="ap-epv-progress-head">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 82, height: 12 }} />
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 52, height: 12 }} />
+                </span>
+                <span className="ap-skeleton-shimmer ap-skel-bar" />
+              </span>
+              <span>
+                <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 96, height: 13 }} />
+              </span>
+              <span>
+                <span className="ap-epv-team">
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                  <span className="ap-skeleton-shimmer ap-skel-face" />
+                </span>
+              </span>
+              <span className="ap-epv-status-cell">
+                <span className="ap-skeleton-shimmer ap-skel-badge" />
+                <span className="ap-skeleton-shimmer ap-skel-badge ap-skel-badge-sm" />
+                <span className="ap-skeleton-shimmer ap-skel-icon" />
+                <span className="ap-skeleton-shimmer ap-skel-icon" />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="ap-project-grid ap-skeleton-project-grid" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div className="ap-project-card ap-skeleton-card" key={idx} style={{ animationDelay: `${idx * 45}ms` }}>
+              <div className="ap-project-content">
+                <div className="ap-card-top">
+                  <span className="ap-skeleton-shimmer ap-skel-avatar" />
+                  <div className="ap-epv-project-text" style={{ gap: 7 }}>
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "68%", height: 16 }} />
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: "90%", height: 12 }} />
+                  </div>
+                  <span className="ap-skeleton-shimmer ap-skel-badge" />
+                </div>
+
+                <div className="ap-epv-progress">
+                  <div className="ap-epv-progress-head">
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 92, height: 12 }} />
+                    <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 54, height: 12 }} />
+                  </div>
+                  <span className="ap-skeleton-shimmer ap-skel-bar" />
+                </div>
+
+                <div className="ap-card-foot">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 98, height: 13 }} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="ap-skeleton-shimmer ap-skel-badge ap-skel-badge-sm" />
+                    <span className="ap-epv-team">
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                      <span className="ap-skeleton-shimmer ap-skel-face" />
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ap-divider" />
+
+                <div className="ap-project-actions">
+                  <span className="ap-skeleton-shimmer ap-skel-line" style={{ width: 84, height: 13 }} />
+                  <div className="ap-action-buttons">
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                    <span className="ap-skeleton-shimmer ap-skel-icon" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const isInitialLoading = pageLoading;
 
   return (
     <div className="ap">
@@ -1369,26 +1517,17 @@ export const AdminProject = () => {
       
       <div className="ap-container">
         
-        <div className="ap-header">
+        <header className="ap-header">
           <div className="ap-header-content">
             <div>
               <h1 className="ap-header-title">Manage Projects</h1>
               <p className="ap-header-subtitle">Create, edit, delete, and assign company projects</p>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div className="ap-header-actions">
               <div style={{ position: "relative" }}>
                 <button
                   type="button"
                   className="ap-btn ap-btn-outline"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    background: "#ffffff",
-                    borderColor: "#cbd5e1",
-                    color: "#334155",
-                    fontWeight: 600,
-                  }}
                   onClick={() => setExportMenuOpen((prev) => !prev)}
                   disabled={loading || exportingProjects}
                   title="Export all projects overview report"
@@ -1396,81 +1535,14 @@ export const AdminProject = () => {
                   <FiDownload size={16} /> {exportingProjects ? "Exporting..." : "Export Projects"}
                 </button>
                 {exportMenuOpen && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: "calc(100% + 6px)",
-                      right: 0,
-                      backgroundColor: "#ffffff",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "8px",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
-                      zIndex: 50,
-                      minWidth: "195px",
-                      padding: "6px 0",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      style={{
-                        width: "100%",
-                        padding: "8px 16px",
-                        textAlign: "left",
-                        border: "none",
-                        background: "none",
-                        cursor: "pointer",
-                        fontSize: "13px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        color: "#334155",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => handleProjectsExport("xlsx")}
-                    >
+                  <div className="ap-export-menu">
+                    <button type="button" onClick={() => handleProjectsExport("xlsx")}>
                       <FiFileText size={15} color="#16a34a" /> Export as Excel (XLSX)
                     </button>
-                    <button
-                      type="button"
-                      style={{
-                        width: "100%",
-                        padding: "8px 16px",
-                        textAlign: "left",
-                        border: "none",
-                        background: "none",
-                        cursor: "pointer",
-                        fontSize: "13px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        color: "#334155",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => handleProjectsExport("csv")}
-                    >
+                    <button type="button" onClick={() => handleProjectsExport("csv")}>
                       <FiFileText size={15} color="#2563eb" /> Export as CSV
                     </button>
-                    <button
-                      type="button"
-                      style={{
-                        width: "100%",
-                        padding: "8px 16px",
-                        textAlign: "left",
-                        border: "none",
-                        background: "none",
-                        cursor: "pointer",
-                        fontSize: "13px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        color: "#334155",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      onClick={() => handleProjectsExport("pdf")}
-                    >
+                    <button type="button" onClick={() => handleProjectsExport("pdf")}>
                       <FiFileText size={15} color="#dc2626" /> Export as PDF
                     </button>
                   </div>
@@ -1479,20 +1551,11 @@ export const AdminProject = () => {
               <button
                 type="button"
                 className="ap-btn ap-btn-outline ap-header-import-btn"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  background: "#ffffff",
-                  borderColor: "#cbd5e1",
-                  color: "#334155",
-                  fontWeight: 600,
-                }}
                 onClick={() => setIsBulkImportOpen(true)}
                 disabled={loading}
                 title="Bulk import projects from Excel"
               >
-                <Icons.Upload /> Bulk Import Projects (Excel)
+                <Icons.Upload /> Bulk Import
               </button>
               <button
                 type="button"
@@ -1500,18 +1563,17 @@ export const AdminProject = () => {
                 onClick={openCreateProjectForm}
                 disabled={loading}
               >
-                <Icons.Add /> Create New Project
+                <Icons.Add /> New Project
               </button>
             </div>
           </div>
+        </header>
 
-          
-          <div className="ap-stats-grid">
-            <StatCard icon={<Icons.Folder />} value={stats.total} label="Total Projects" color="#667eea" subtext="All projects" />
-            <StatCard icon={<Icons.PlayArrow />} value={stats.active} label="Active" color="#10b981" />
-            <StatCard icon={<Icons.CheckCircle />} value={stats.completed} label="Completed" color="#3b82f6" />
-            <StatCard icon={<Icons.Flag />} value={stats.highPriority} label="High Priority" color="#ef4444" subtext="Urgent" />
-          </div>
+        <div className="ap-stats-grid">
+          <StatCard value={stats.total} label="Total projects" toneClass="ap-c-brand" subtext="across company" isLoading={isInitialLoading} />
+          <StatCard value={stats.active} label="Active projects" toneClass="ap-c-green" subtext={`${stats.onHold} on hold`} isLoading={isInitialLoading} subtextLoading={isInitialLoading} />
+          <StatCard value={stats.completed} label="Completed" toneClass="ap-c-blue" subtext="finished projects" isLoading={isInitialLoading} />
+          <StatCard value={stats.highPriority} label="High priority" toneClass="ap-c-red" subtext="urgent focus" isLoading={isInitialLoading} />
         </div>
 
         <PageBranchDropdown
@@ -1702,7 +1764,7 @@ export const AdminProject = () => {
                             );
                           })
                         ) : (
-                          <div className="ap-dropdown-empty">No users available</div>
+                          <div className="ap-dropdown-empty">{usersLoading ? "Loading team members..." : "No users available"}</div>
                         )}
                       </div>
                       
@@ -1775,7 +1837,8 @@ export const AdminProject = () => {
                 {errors.file && <div className="ap-error-text">{errors.file}</div>}
               </div>
 
-              
+            </div>
+          </div>
               <div className="ap-form-actions">
                 <button 
                   className="ap-btn ap-btn-primary" 
@@ -1791,126 +1854,246 @@ export const AdminProject = () => {
                     projectId ? "Update Project" : "Create Project"
                   )}
                 </button>
-                {!projectId && (
-                  <button 
-                    className="ap-btn ap-btn-outline" 
-                    onClick={resetForm} 
-                    disabled={loading}
-                  >
-                    Clear Form
-                  </button>
-                )}
               </div>
-            </div>
-          </div>
         </div>
         </div>
         )}
 
         
         <div className="ap-list-section">
-          <div className="ap-list-header">
-            <div>
-              <h3 className="ap-list-title">Managed Projects ({filteredProjects.length})</h3>
-              <p className="ap-list-subtitle">Manage and monitor all your projects</p>
+          <div className="ap-toolbar">
+            <div className="ap-pills" role="tablist" aria-label="Filter projects">
+              {[
+                { key: "all", label: "All" },
+                { key: "active", label: "Active" },
+                { key: "completed", label: "Completed" },
+                { key: "on hold", label: "On Hold" },
+                { key: "high", label: "High Priority" },
+              ].map((filter) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={filter.key}
+                  aria-selected={statusFilter === filter.key}
+                  className={`ap-pill ${statusFilter === filter.key ? "is-active" : ""}`}
+                  onClick={() => setStatusFilter(filter.key)}
+                  disabled={isInitialLoading}
+                >
+                  <span>{filter.label}</span>
+                  {isInitialLoading ? (
+                    <span className="ap-pill-count-skeleton" aria-hidden="true" />
+                  ) : (
+                    <span>{statusCounts[filter.key] || 0}</span>
+                  )}
+                </button>
+              ))}
             </div>
-            
-            <div className="ap-list-controls">
-              <div className="ap-search-wrapper">
+
+            <div className="ap-toolbar-right">
+              <div className="ap-search-pill">
+                <FiSearch size={15} />
                 <input
                   type="text"
-                  className="ap-search-input"
                   placeholder="Search projects..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
+                {searchTerm && (
+                  <button type="button" className="ap-search-clear" onClick={() => setSearchTerm("")} aria-label="Clear search">
+                    <FiX size={14} />
+                  </button>
+                )}
               </div>
-              <select 
-                className="ap-sort-select" 
-                value={sortBy} 
+              <select
+                className="ap-sort-pill"
+                value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Sort projects"
               >
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
                 <option value="priority">Priority</option>
                 <option value="name">Name A-Z</option>
               </select>
+              <div className="ap-pills" role="tablist" aria-label="View mode">
+                {[
+                  { key: "cards", label: "Cards" },
+                  { key: "list", label: "List" },
+                ].map((view) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={view.key}
+                    aria-selected={projectView === view.key}
+                    className={`ap-pill ${projectView === view.key ? "is-active" : ""}`}
+                    onClick={() => setProjectView(view.key)}
+                  >
+                    {view.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {filteredProjects.length === 0 ? (
-            <div className={`ap-empty-state ${searchTerm ? "ap-empty-state-search" : ""}`}>
+          {isInitialLoading ? (
+            <AdminProjectLoader viewMode={projectView} />
+          ) : filteredProjects.length === 0 ? (
+            <div className={`ap-empty-state ${searchTerm || statusFilter !== "all" ? "ap-empty-state-search" : ""}`}>
               <div className="ap-empty-icon" aria-hidden="true"><Icons.Folder /></div>
               <div className="ap-empty-copy">
                 <span className="ap-empty-eyebrow">Project workspace</span>
                 <h4 className="ap-empty-title">
-                  {searchTerm ? "No matching projects" : "Your project workspace is ready"}
+                  {searchTerm || statusFilter !== "all" ? "No matching projects" : "Your project workspace is ready"}
                 </h4>
                 <p className="ap-empty-description">
-                  {searchTerm
-                    ? "We couldn't find a project matching your search. Try a different name or clear the search to view all projects."
-                    : "There are no projects in this branch yet. Use the Create New Project button above when you're ready to add one."}
+                  {searchTerm || statusFilter !== "all"
+                    ? "Try another filter or search query to view matching projects."
+                    : "There are no projects in this branch yet. Use the New Project button above when you're ready to add one."}
                 </p>
+                {(searchTerm || statusFilter !== "all") && (
+                  <button
+                    type="button"
+                    className="ap-btn ap-btn-outline"
+                    style={{ marginTop: 12 }}
+                    onClick={() => { setSearchTerm(""); setStatusFilter("all"); }}
+                  >
+                    Show all projects
+                  </button>
+                )}
               </div>
+            </div>
+          ) : projectView === "list" ? (
+            <div className="ap-table" role="table">
+              <div className="ap-tr ap-th" role="row">
+                <span role="columnheader">Project</span>
+                <span role="columnheader">Progress</span>
+                <span role="columnheader">Deadline</span>
+                <span role="columnheader">Team</span>
+                <span role="columnheader" className="ap-right">Status & Actions</span>
+              </div>
+              {filteredProjects.map((p, index) => {
+                const currentPid = getProjectId(p);
+                const taskProgress = getTaskProgress(p);
+                const totalTasks = getProjectTaskCount(p);
+                const doneTasks = getCompletedTaskCount(p);
+                const effectiveStatus = getEffectiveProjectStatus(p);
+                const statusTone = getStatusBadgeTone(effectiveStatus);
+                const priorityTone = getPriorityBadgeTone(p.priority);
+                const teamPeople = (Array.isArray(p.users) ? p.users : []).filter((u) => u && typeof u === "object" && u.name);
+
+                return (
+                  <div className="ap-tr" role="row" key={`${currentPid || "project"}-${index}`} onClick={() => viewProjectDetails(p)}>
+                    <span className="ap-epv-project" role="cell">
+                      <span className="ap-mark" style={{ background: getAvatarColor(p.projectName || "Project") }}>
+                        {getInitials(p.projectName || "PR")}
+                      </span>
+                      <span className="ap-epv-project-text">
+                        <strong>{p.projectName || "Unnamed Project"}</strong>
+                        <small>{p.description || "No description available"}</small>
+                      </span>
+                    </span>
+                    <span role="cell" className="ap-epv-progress">
+                      <span className="ap-epv-progress-head">
+                        <strong>{taskProgress}% completed</strong>
+                        <span>{doneTasks}/{totalTasks} tasks</span>
+                      </span>
+                      <span className="ap-epv-bar">
+                        <i style={{ width: `${taskProgress}%`, background: taskProgress >= 100 ? "#16a34a" : "#4f46e5" }} />
+                      </span>
+                    </span>
+                    <span role="cell" className="ap-epv-deadline">
+                      {p.endDate ? `Due ${formatShortDate(p.endDate, { withYear: true })}` : (p.startDate ? `Started ${formatShortDate(p.startDate)}` : "No dates set")}
+                    </span>
+                    <span role="cell">
+                      {teamPeople.length ? (
+                        <span className="ap-epv-team" title={teamPeople.map((u) => u.name).join(", ")}>
+                          {teamPeople.slice(0, 4).map((u) => (
+                            <span key={getUserId(u) || u.name} className="ap-epv-face" style={{ background: getAvatarColor(u.name) }}>
+                              {getInitials(u.name)}
+                            </span>
+                          ))}
+                          {teamPeople.length > 4 && <span className="ap-epv-face ap-epv-face-more">+{teamPeople.length - 4}</span>}
+                        </span>
+                      ) : (
+                        <span className="ap-muted">{p.users?.length || 0} people</span>
+                      )}
+                    </span>
+                    <span role="cell" className="ap-epv-status-cell" onClick={(e) => e.stopPropagation()}>
+                      <span className="ap-badge" style={{ backgroundColor: statusTone.bg, color: statusTone.color }}>{effectiveStatus}</span>
+                      <span className="ap-badge" style={{ backgroundColor: priorityTone.bg, color: priorityTone.color }}>{p.priority || "Medium"}</span>
+                      <button className="ap-icon-btn" onClick={() => viewProjectDetails(p)} title="View Details" aria-label="View Details"><Icons.Visibility /></button>
+                      <button className="ap-icon-btn" onClick={() => editProject(p)} title="Edit Project" aria-label="Edit Project"><Icons.Edit /></button>
+                      <button className="ap-icon-btn ap-icon-btn-danger" onClick={() => deleteProject(currentPid, p.projectName || "Unnamed Project")} title="Delete Project" aria-label="Delete Project"><Icons.Delete /></button>
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="ap-project-grid">
               {filteredProjects.map((p, index) => {
-                const projectId = getProjectId(p);
+                const currentPid = getProjectId(p);
                 const taskProgress = getTaskProgress(p);
+                const totalTasks = getProjectTaskCount(p);
+                const doneTasks = getCompletedTaskCount(p);
                 const effectiveStatus = getEffectiveProjectStatus(p);
+                const statusTone = getStatusBadgeTone(effectiveStatus);
+                const priorityTone = getPriorityBadgeTone(p.priority);
+                const teamPeople = (Array.isArray(p.users) ? p.users : []).filter((u) => u && typeof u === "object" && u.name);
+
                 return (
-                  <div key={`${projectId || 'project'}-${index}`} className="ap-project-card">
-                    <div className="ap-project-top-bar" style={{
-                      background: `linear-gradient(90deg, ${getStatusColor(effectiveStatus)} 0%, ${getPriorityColor(p.priority)} 100%)`
-                    }} />
-                    
+                  <div key={`${currentPid || "project"}-${index}`} className="ap-project-card" onClick={() => viewProjectDetails(p)}>
                     <div className="ap-project-content">
-                      <div className="ap-project-header">
-                        <div className="ap-project-title-wrapper">
-                          <Icons.Folder className="ap-project-icon" />
+                      <div className="ap-card-top">
+                        <span className="ap-mark" style={{ background: getAvatarColor(p.projectName || "Project") }}>
+                          {getInitials(p.projectName || "PR")}
+                        </span>
+                        <div className="ap-epv-project-text">
                           <h4 className="ap-project-title">{p.projectName || "Unnamed Project"}</h4>
+                          <p className="ap-project-description">{p.description || "No description available"}</p>
                         </div>
-                      </div>
-                      
-                      <div className="ap-project-badges">
-                        <span className="ap-badge ap-badge-status" style={{ backgroundColor: getStatusColor(effectiveStatus) + '20', color: getStatusColor(effectiveStatus) }}>
+                        <span className="ap-badge" style={{ backgroundColor: statusTone.bg, color: statusTone.color }}>
                           {effectiveStatus}
                         </span>
-                        <span className="ap-badge ap-badge-priority" style={{ backgroundColor: getPriorityColor(p.priority) + '20', color: getPriorityColor(p.priority) }}>
-                          {p.priority || "Not set"}
+                      </div>
+
+                      <div className="ap-epv-progress">
+                        <div className="ap-epv-progress-head">
+                          <strong>{taskProgress}% completed</strong>
+                          <span>{doneTasks}/{totalTasks} tasks</span>
+                        </div>
+                        <div className="ap-epv-bar">
+                          <i style={{ width: `${taskProgress}%`, background: taskProgress >= 100 ? "#16a34a" : "#4f46e5" }} />
+                        </div>
+                      </div>
+
+                      <div className="ap-card-foot">
+                        <span className="ap-epv-deadline">
+                          <Icons.Calendar style={{ verticalAlign: "-2px", marginRight: 5 }} />
+                          {p.endDate ? `Due ${formatShortDate(p.endDate)}` : (p.startDate ? `Start ${formatShortDate(p.startDate)}` : "No end date")}
                         </span>
-                      </div>
-                      
-                      <p className="ap-project-description">{p.description || "No description available"}</p>
-                      
-                      <div className="ap-project-progress">
-                        <div className="ap-progress-header">
-                          <span className="ap-progress-label">Task Progress</span>
-                          <span className="ap-progress-value">{taskProgress}%</span>
-                        </div>
-                        <div className="ap-progress-bar">
-                          <div className="ap-progress-fill" style={{ width: `${taskProgress}%` }} />
-                        </div>
-                      </div>
-                      
-                      <div className="ap-project-meta">
-                        <div className="ap-meta-item" title="Project timeline">
-                          <Icons.Calendar />
-                          <span>
-                            {p.startDate ? `Start: ${formatProjectDate(p.startDate)}` : "Start: Not set"}
-                            {p.endDate ? ` • Due: ${formatProjectDate(p.endDate)}` : ""}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className="ap-badge" style={{ backgroundColor: priorityTone.bg, color: priorityTone.color }}>
+                            {p.priority || "Medium"}
                           </span>
-                        </div>
-                        <div className="ap-meta-group">
-                          <span className="ap-meta-badge" title="Assigned team members"><Icons.Group /> {p.users?.length || 0}</span>
-                          <span className="ap-meta-badge" title="Total tasks"><Icons.Task /> {getProjectTaskCount(p)}</span>
+                          {teamPeople.length ? (
+                            <span className="ap-epv-team" title={teamPeople.map((u) => u.name).join(", ")}>
+                              {teamPeople.slice(0, 3).map((u) => (
+                                <span key={getUserId(u) || u.name} className="ap-epv-face" style={{ background: getAvatarColor(u.name) }}>
+                                  {getInitials(u.name)}
+                                </span>
+                              ))}
+                              {teamPeople.length > 3 && <span className="ap-epv-face ap-epv-face-more">+{teamPeople.length - 3}</span>}
+                            </span>
+                          ) : (
+                            <span className="ap-meta-badge"><Icons.Group /> {p.users?.length || 0}</span>
+                          )}
                         </div>
                       </div>
-                      
+
                       <div className="ap-divider" />
-                      
-                      <div className="ap-project-actions">
+
+                      <div className="ap-project-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="ap-pdf-actions">
                           {(p.pdfFile?.path || p.pdfFile?.url) ? (
                             <>
@@ -1935,7 +2118,7 @@ export const AdminProject = () => {
                             <span className="ap-no-document">No document</span>
                           )}
                         </div>
-                        
+
                         <div className="ap-action-buttons">
                           <button
                             className="ap-icon-btn"
@@ -1955,7 +2138,7 @@ export const AdminProject = () => {
                           </button>
                           <button
                             className="ap-icon-btn ap-icon-btn-danger"
-                            onClick={() => deleteProject(projectId, p.projectName || "Unnamed Project")}
+                            onClick={() => deleteProject(currentPid, p.projectName || "Unnamed Project")}
                             title="Delete Project"
                             aria-label="Delete Project"
                           >

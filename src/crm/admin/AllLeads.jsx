@@ -8,6 +8,8 @@ import {
   FiUpload,
   FiPlusCircle,
   FiEye,
+  FiEdit2,
+  FiActivity,
   FiUser,
   FiCalendar,
   FiX,
@@ -58,6 +60,47 @@ export default function AllLeads() {
   const [leads, setLeads] = useState([]);
   const [teamMembers, setTeamMembers] = useState([]);
   const [teamError, setTeamError] = useState('');
+  const [editLead, setEditLead] = useState(null);
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [activity, setActivity] = useState(null);
+  const openActivity = async item => {
+    setActivity({ item, loading: true, events: [], error: '' });
+    try {
+      const { data } = await api.get(`/crm/leads/${item.id}/activity`, { cache: false });
+      setActivity(current => current?.item.id === item.id ? { ...current, loading: false, events: data.events || [] } : current);
+    } catch (error) {
+      setActivity(current => current?.item.id === item.id ? { ...current, loading: false, error: error.response?.data?.message || 'Could not load activity.' } : current);
+    }
+  };
+  const [editOriginal, setEditOriginal] = useState(null);
+  const [editOptions, setEditOptions] = useState({ types: [], sources: [] });
+  const editFields = ['name', 'phone', 'email', 'gender', 'leadDate', 'address', 'remarks', 'customField1', 'customField2', 'customField3', 'customField4', 'customField5', 'leadSource', 'leadType'];
+  const openEditLead = async item => {
+    setEditError('');
+    try {
+      const [detail, optionsResponse] = await Promise.all([api.get(`/crm/leads/${item.id}`, { cache: false }), api.get('/crm/leads/edit-options', { cache: false })]);
+      const full = { ...item, ...detail.data.item, id: item.id, leadSource: detail.data.item.leadSource || '', leadType: detail.data.item.leadType || '' };
+      setEditOptions(optionsResponse.data);
+      setEditOriginal(full);
+      setEditLead(full);
+    } catch (error) { setEditError(error.response?.data?.message || 'Could not load lead details.'); }
+  };
+  const saveLead = async event => {
+    event.preventDefault();
+    if (editSaving) return;
+    setEditSaving(true);
+    setEditError('');
+    try {
+      const payload = Object.fromEntries(editFields.filter(key => String(editLead[key] || '') !== String(editOriginal[key] || '')).map(key => [key, editLead[key] || '']));
+      const { data } = await api.put(`/crm/leads/${editLead.id}`, payload);
+      setLeads(current => current.map(item => item.id === editLead.id ? mapLead({ ...item, ...data.item }) : item));
+      setEditLead(null);
+      reloadLeads();
+    } catch (error) {
+      setEditError(error.response?.data?.message || 'Could not update lead.');
+    } finally { setEditSaving(false); }
+  };
 
   // Assignment Modal State
   const [assignModalLead, setAssignModalLead] = useState(null);
@@ -69,8 +112,19 @@ export default function AllLeads() {
     const options = teamMembers.map(member => {
       const rawName = member.name || (member.email ? member.email.split('@')[0] : 'Team Member');
       const formattedName = formatName(rawName);
-      const roleName = member.jobRole || member.role || member.companyRole || '';
-      const cleanRole = roleName && !['client', 'user'].includes(roleName.toLowerCase()) ? formatName(roleName) : '';
+      const isObjectId = (val) => /^[a-f0-9]{24}$/i.test(String(val || '').trim());
+      const roleCandidates = [
+        typeof member.jobRole === 'object' ? (member.jobRole?.name || member.jobRole?.title) : '',
+        member.jobRoleName,
+        typeof member.jobRole === 'string' ? member.jobRole : '',
+        member.designation,
+        member.companyRole,
+        member.role,
+      ];
+      const rawRole = roleCandidates
+        .map(v => String(v || '').trim())
+        .find(v => v && !isObjectId(v) && !['client', 'user', 'employee'].includes(v.toLowerCase())) || '';
+      const cleanRole = rawRole ? formatName(rawRole.replace(/[_-]+/g, ' ')) : '';
 
       return {
         value: member._id,
@@ -241,7 +295,7 @@ export default function AllLeads() {
 
   // Server-side filtering and paging; the dropdowns list values from every lead of the company.
   const {
-    items, total, pages: serverPages, options, loading, error
+    items, total, pages: serverPages, options, loading, error, reload: reloadLeads
   } = useCrmPagedList('/crm/leads', {
     page: currentPage,
     limit: entriesPerPage,
@@ -510,6 +564,10 @@ export default function AllLeads() {
                       >
                         <FiEye size={14} />
                       </button>
+                      <button type="button" className="al-btn-eye" title="Edit Lead" aria-label="Edit Lead" onClick={() => openEditLead(item)}>
+                        <FiEdit2 size={14} />
+                      </button>
+                      <button type="button" className="al-btn-eye" title="Lead Activity" aria-label="Lead Activity" onClick={() => openActivity(item)}><FiActivity size={14} /></button>
                       <button
                         className="al-btn-assign"
                         onClick={() => {
@@ -545,6 +603,137 @@ export default function AllLeads() {
           </div>
         </div>
       </section>
+
+      {activity && <div className="al-modal-overlay" onClick={() => setActivity(null)}><div className="al-modal-content" role="dialog" aria-modal="true" aria-label="Lead activity" onClick={event => event.stopPropagation()}>
+        <header className="al-modal-header"><h3>Lead Activity — {activity.item.name || activity.item.phone}</h3><button type="button" className="al-modal-close" aria-label="Close" onClick={() => setActivity(null)}><FiX size={18} /></button></header>
+        <div className="al-modal-body al-activity-list">
+          {activity.loading ? <p>Loading activity...</p> : activity.error ? <p role="alert">{activity.error}</p> : !activity.events.length ? <p>No activity available.</p> : activity.events.map((entry, index) => <article key={`${entry.createdAt}-${index}`} className="al-activity-entry"><strong>{entry.action}</strong><small>{entry.userName || 'Recorded activity'} · {new Date(entry.createdAt).toLocaleString('en-IN')}</small>{entry.changes?.map((change, i) => <p key={i}>{change.field}: {change.from || '—'} → {change.to || '—'}</p>)}</article>)}
+          <p className="al-activity-note">Older activity is shown where records are available. Lead edit details are recorded from now onwards.</p>
+        </div>
+      </div></div>}
+      {editError && !editLead && <div role="alert">{editError}</div>}
+      {editLead && (
+        <div className="al-modal-overlay" onClick={() => !editSaving && setEditLead(null)}>
+          <div className="al-modal-content al-edit-modal" role="dialog" aria-modal="true" aria-labelledby="al-edit-lead-title" onClick={event => event.stopPropagation()}>
+            <header className="al-modal-header">
+              <div className="al-modal-title-box">
+                {editLead.leadId && <span className="al-modal-lead-badge">{editLead.leadId}</span>}
+                <h3 id="al-edit-lead-title">Edit Lead</h3>
+              </div>
+              <button
+                type="button"
+                className="al-modal-close"
+                aria-label="Close"
+                onClick={() => setEditLead(null)}
+                disabled={editSaving}
+              >
+                <FiX size={18} />
+              </button>
+            </header>
+
+            <form className="al-edit-modal-form" onSubmit={saveLead}>
+              <div className="al-modal-body al-edit-modal-body">
+                <div className="al-edit-section-label">Lead Information</div>
+                <div className="al-edit-form">
+                  {['name', 'phone', 'email', 'gender', 'leadDate', 'address', 'remarks'].map(key => {
+                    const labelMap = {
+                      name: 'Full Name',
+                      phone: 'Phone *',
+                      email: 'Email',
+                      gender: 'Gender',
+                      leadDate: 'Lead Date',
+                      address: 'Address',
+                      remarks: 'Remarks',
+                    };
+                    const isFullWidth = key === 'remarks';
+                    return (
+                      <label key={key} className={`al-edit-field${isFullWidth ? ' is-full' : ''}`}>
+                        <span>{labelMap[key]}</span>
+                        {key === 'gender' ? (
+                          <select
+                            value={editLead[key] || ''}
+                            onChange={event => setEditLead({ ...editLead, [key]: event.target.value })}
+                          >
+                            <option value="">Select gender</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        ) : key === 'remarks' ? (
+                          <textarea
+                            rows={2}
+                            value={editLead[key] || ''}
+                            placeholder="Add remarks or follow-up notes..."
+                            onChange={event => setEditLead({ ...editLead, [key]: event.target.value })}
+                          />
+                        ) : (
+                          <input
+                            type={key === 'leadDate' ? 'date' : key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+                            value={editLead[key] || ''}
+                            required={key === 'phone'}
+                            inputMode={key === 'phone' ? 'numeric' : undefined}
+                            maxLength={key === 'phone' ? 10 : undefined}
+                            pattern={key === 'phone' ? '[0-9]{10}' : undefined}
+                            title={key === 'phone' ? 'Enter a 10-digit phone number' : undefined}
+                            onChange={event => setEditLead({ ...editLead, [key]: key === 'phone' ? event.target.value.replace(/\D/g, '').slice(0, 10) : event.target.value })}
+                          />
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="al-edit-divider" />
+                <div className="al-edit-section-label">Lead Classification</div>
+                <div className="al-edit-form">
+                  {[['leadSource', 'Lead Source', editOptions.sources], ['leadType', 'Lead Type', editOptions.types]].map(([key, label, choices]) => (
+                    <label key={key} className="al-edit-field"><span>{label}</span><select value={editLead[key] || ''} onChange={event => setEditLead({ ...editLead, [key]: event.target.value })}><option value="">None</option>{editLead[key] && !choices.some(choice => choice._id === editLead[key]) && <option value={editLead[key]}>Current (inactive)</option>}{choices.map(choice => <option key={choice._id} value={choice._id}>{choice.name}</option>)}</select></label>
+                  ))}
+                </div>
+                <div className="al-edit-divider" />
+                <div className="al-edit-section-label">Custom Fields</div>
+                <div className="al-edit-form">
+                  {['customField1', 'customField2', 'customField3', 'customField4', 'customField5'].map((key, idx) => (
+                    <label key={key} className="al-edit-field">
+                      <span>{`Custom Field ${idx + 1}`}</span>
+                      <input
+                        type="text"
+                        value={editLead[key] || ''}
+                        placeholder={`Enter custom field ${idx + 1}`}
+                        onChange={event => setEditLead({ ...editLead, [key]: event.target.value })}
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                {editError && (
+                  <div className="al-edit-error" role="alert">
+                    {editError}
+                  </div>
+                )}
+              </div>
+
+              <footer className="al-modal-footer al-edit-footer">
+                <button
+                  type="button"
+                  className="al-edit-btn al-edit-btn-cancel"
+                  onClick={() => setEditLead(null)}
+                  disabled={editSaving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="al-edit-btn al-edit-btn-save"
+                  disabled={editSaving}
+                >
+                  {editSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Lead Details Modal */}
       {selectedLead && (
@@ -712,13 +901,17 @@ export default function AllLeads() {
             <form onSubmit={handleSaveAssignment} className="al-assign-form">
               <div className="al-assign-lead-card">
                 <div className="al-assign-lead-info">
-                  <strong>{assignModalLead.name}</strong>
-                  <span>{assignModalLead.phone} &bull; {assignModalLead.type}</span>
+                  <strong>{assignModalLead.name || 'Unnamed Lead'}</strong>
+                  <span>
+                    {assignModalLead.phone || 'No phone'}
+                    {assignModalLead.type && assignModalLead.type !== '-' ? ` • ${assignModalLead.type}` : ''}
+                  </span>
                 </div>
                 <div className="al-assign-current-badge">
-                  <span className="al-assign-current-lbl">Currently:</span>
+                  <span className="al-assign-current-lbl">Currently</span>
                   <span className={`al-modal-assigned-pill ${assignModalLead.assignedTo === 'Unassigned' ? 'is-unassigned' : ''}`}>
-                    <FiUser size={12} /> {formatName(assignModalLead.assignedTo)}
+                    <FiUser size={12} />
+                    <span>{formatName(assignModalLead.assignedTo)}</span>
                   </span>
                 </div>
               </div>
@@ -726,7 +919,7 @@ export default function AllLeads() {
               {teamError && <div role="alert" className="al-err mb-3">{teamError}</div>}
               {assignError && <div role="alert" className="al-err mb-3">{assignError}</div>}
 
-              <div className="al-field mb-4">
+              <div className="al-field al-assign-field">
                 <label htmlFor="al-assignment-member">
                   Select Company User <span className="req">*</span>
                 </label>
@@ -780,16 +973,20 @@ export default function AllLeads() {
               </div>
 
               {assignModalLead.assignedUserId && assignTargetUserId !== 'unassign' && assignTargetUserId !== assignModalLead.assignedUserId && (
-                <div className="al-field mb-4">
-                  <label htmlFor="al-transfer-reason">Transfer Reason <span className="req">*</span></label>
+                <div className="al-field al-assign-field">
+                  <div className="al-assign-label-row">
+                    <label htmlFor="al-transfer-reason">Transfer Reason <span className="req">*</span></label>
+                    <span className="al-assign-char-count">{transferReason.length}/500</span>
+                  </div>
                   <textarea
                     id="al-transfer-reason"
+                    className="al-transfer-textarea"
                     value={transferReason}
                     onChange={event => setTransferReason(event.target.value)}
                     maxLength={500}
                     rows={3}
                     disabled={assignLoading}
-                    placeholder="Why is this lead being transferred?"
+                    placeholder="Explain why this lead is being transferred..."
                     required
                   />
                   <span className="al-hint-text">This reason will be saved in transfer history.</span>

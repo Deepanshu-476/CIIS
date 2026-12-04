@@ -6,7 +6,7 @@ import { getPlaceNameFromCoords } from '../../utils/geocoding';
 import { getSidebarConfigParams, saveSidebarConfig } from '../../utils/sidebarConfigStore';
 import { ToastContainer, toast } from 'react-toastify';
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings } from '../components/TaskReminderControl';
-import { useSocket } from '../../context/SocketContext';
+import BreakCard from '../components/BreakCard';
 import 'react-toastify/dist/ReactToastify.css';
 import './UserDashboard.css';
 import './UserDashboardMobileV2.css';
@@ -24,7 +24,7 @@ import {
   FiPlay, FiSquare, FiRefreshCw, FiBriefcase, FiUser,
   FiCheckCircle, FiAlertCircle, FiTrendingUp, FiActivity,
   FiX, FiAlertTriangle, FiCamera, FiPlus, FiUmbrella, FiBox,
-  FiUserPlus, FiFolder, FiMessageSquare, FiZap, FiSun, FiVolume2, FiVolumeX
+  FiUserPlus, FiFolder, FiMessageSquare, FiZap, FiSun
 } from 'react-icons/fi';
 import {
   MdWork, MdOutlineCrop54, MdBeachAccess,
@@ -241,6 +241,40 @@ const formatActivityDateLabel = dateValue => {
   return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 };
 
+const getActivityTimeText = item => {
+  if (item?.displayTime) return item.displayTime;
+  if (item?.type === 'holiday') return 'All Day';
+  const date = new Date(item?.date);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const getActivityStatusClass = item => {
+  if (item?.type === 'holiday') return 'status-holiday';
+  const key = String(item?.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (['present', 'completed', 'task_completed'].includes(key)) return 'status-present';
+  if (['late'].includes(key)) return 'status-late';
+  if (['half_day', 'halfday', 'on_hold', 'onhold'].includes(key)) return 'status-halfday';
+  if (['absent', 'missed_punch', 'overdue'].includes(key)) return 'status-absent';
+  if (['holiday'].includes(key)) return 'status-holiday';
+  return 'status-default';
+};
+
+const renderActivityIcon = item => {
+  if (item?.type === 'break') return <Coffee size={14} />;
+  if (item?.type === 'clock-in') return <Play size={14} />;
+  if (item?.type === 'clock-out') return <LogOut size={14} />;
+  if (item?.type === 'lunch') return <Coffee size={14} />;
+  if (item?.type === 'holiday') return <CalendarDays size={14} />;
+  if (item?.type === 'task' || item?.type === 'project-task') return <ClipboardCheck size={14} />;
+  const normalized = String(item?.status || '').trim().toUpperCase();
+  if (normalized === 'PRESENT') return <CheckCircle2 size={14} />;
+  if (normalized === 'LATE') return <CalendarClock size={14} />;
+  if (normalized === 'HALF DAY') return <Coffee size={14} />;
+  if (normalized === 'ABSENT') return <LogOut size={14} />;
+  return <FiClock size={14} />;
+};
+
 const getIndiaDateKey = value => {
   const date = value ? new Date(value) : new Date();
   if (Number.isNaN(date.getTime())) return '';
@@ -267,6 +301,7 @@ const getActiveClockState = record => {
 const normalizeAttendanceStatus = status => {
   const normalized = String(status || '').trim().toUpperCase().replace(/[-_]/g, ' ');
   if (normalized === 'HALFDAY' || normalized === 'HALF DAY') return 'HALF DAY';
+  if (normalized.replace(/\s+/g, '') === 'SHORTLEAVE') return 'SHORT LEAVE';
   return normalized;
 };
 
@@ -274,6 +309,7 @@ const getAttendanceStatusMeta = status => {
   const normalized = normalizeAttendanceStatus(status);
   const statusMap = {
     PRESENT: { label: 'Present', className: 'present' },
+    'SHORT LEAVE': { label: 'Present (Short Leave)', className: 'present' },
     LATE: { label: 'Late', className: 'late' },
     'HALF DAY': { label: 'Half Day', className: 'halfday' },
     LEAVE: { label: 'Leave', className: 'leave' },
@@ -350,7 +386,20 @@ const formatBreakTime = seconds => {
   return totalMinutes < 60 ? `${totalMinutes}m` : `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
 };
 
-const getAttendanceRecordDateKey = record => getIndiaDateKey(record?.date || record?.inTime || record?.createdAt);
+// `/attendance/list` returns `dateKey` in the attendance timezone (Asia/Kolkata).
+// Prefer it over parsing `date` in the browser: a Date is rendered in the viewer's
+// timezone and can otherwise move a record to the adjacent calendar day.
+const getAttendanceRecordDateKey = record => {
+  const apiDateKey = String(record?.dateKey || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(apiDateKey)) return apiDateKey;
+  return getIndiaDateKey(record?.date || record?.inTime || record?.createdAt);
+};
+
+const getAttendanceCalendarKey = record => {
+  const dateKey = getAttendanceRecordDateKey(record);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  return match ? `${Number(match[1])}-${Number(match[2]) - 1}-${Number(match[3])}` : '';
+};
 
 const formatTotalTimeValue = value => {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -430,7 +479,6 @@ const LiveTime = ({ seconds, running }) => {
 
 const UserDashboard = () => {
   const navigate = useNavigate();
-  const { voiceAlertsEnabled = false, setVoiceAlertsEnabled } = useSocket() || {};
 
   // If the user's Job Role or company has Dynamic Dashboard Overview configured, auto open it instead of user-dashboard
   useEffect(() => {
@@ -535,6 +583,16 @@ const UserDashboard = () => {
     jobRoles: false
   });
   const [recentActivity, setRecentActivity] = useState(() => Array.isArray(initialDashboardSnapshot.recentActivity) ? initialDashboardSnapshot.recentActivity : []);
+  const activityWithBreaks = useMemo(() => {
+    const breaks = (breakStatus?.breaks || []).flatMap((entry, index) => {
+      const label = entry.label || entry.reason || entry.type || 'Break';
+      return [
+        entry.start && { id: `break-start-${index}-${entry.start}`, type: 'break', date: entry.start, title: 'Break started', subtitle: label, status: 'Started' },
+        entry.end && { id: `break-end-${index}-${entry.end}`, type: 'break', date: entry.end, title: 'Break ended', subtitle: label, status: 'Ended' },
+      ].filter(Boolean);
+    });
+    return [...recentActivity, ...breaks].sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [recentActivity, breakStatus]);
   const [showAllActivities, setShowAllActivities] = useState(false);
   const [upcomingMeetings, setUpcomingMeetings] = useState([]);
   const [dashboardProjects, setDashboardProjects] = useState(() => Array.isArray(initialDashboardSnapshot.projects) ? initialDashboardSnapshot.projects : []);
@@ -559,7 +617,25 @@ const UserDashboard = () => {
   const [quickDepartments, setQuickDepartments] = useState([]);
   const [quickDepartmentsLoading, setQuickDepartmentsLoading] = useState(false);
   const [quickAssigneeOpen, setQuickAssigneeOpen] = useState(false);
-  const [weather, setWeather] = useState({ loading: false, temperature: null, feelsLike: null, label: 'Weather' });
+  const WEATHER_CACHE_KEY = 'ciis_weather_cache_v1';
+  const COORDS_CACHE_KEY = 'ciis_coords_cache_v1';
+  const [weather, setWeather] = useState(() => {
+    try {
+      const raw = localStorage.getItem('ciis_weather_cache_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Date.now() - Number(parsed.timestamp || 0) < 20 * 60 * 1000 && Number.isFinite(parsed.temperature)) {
+          return {
+            loading: false,
+            temperature: parsed.temperature,
+            feelsLike: parsed.feelsLike ?? null,
+            label: parsed.label || 'Current weather'
+          };
+        }
+      }
+    } catch { /* ignore cache read errors */ }
+    return { loading: false, temperature: null, feelsLike: null, label: 'Weather' };
+  });
   // Bumped by the "Enable location for weather" button to ask for location again (QA B16).
   const [weatherRequest, setWeatherRequest] = useState(0);
   const requestWeatherLocation = useCallback(async () => {
@@ -583,15 +659,8 @@ const UserDashboard = () => {
   const focusStatsRequestId = useRef(0);
   const [dashboardTaskStats, setDashboardTaskStats] = useState({ loading: false, total: 0, completed: 0, inProgress: 0, pending: 0, overdue: 0, onHold: 0 });
   const [hoveredProductivityDay, setHoveredProductivityDay] = useState(null);
-  const [productivityPeriod, setProductivityPeriod] = useState('weekly');
-  const [productivityDates, setProductivityDates] = useState(() => {
-    const to = new Date();
-    const from = new Date(to);
-    from.setDate(from.getDate() - 6);
-    const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
-    return { from: localDate(from), to: localDate(to) };
-  });
-  const [productivityData, setProductivityData] = useState({ loading: true, refreshing: false, error: '', score: 0, label: 'Poor', tone: 'danger', series: [] });
+  const [productivityPeriod, setProductivityPeriod] = useState('today');
+  const [productivityData, setProductivityData] = useState({ loading: true, refreshing: false, error: '', score: 0, label: 'No tasks', tone: 'muted', counts: { tasks: 0, completed: 0 }, series: [] });
   const productivityRequestRef = useRef(0);
   const summaryProductivityHydratedRef = useRef(false);
   const [jobRoles, setJobRoles] = useState([]);
@@ -601,6 +670,8 @@ const UserDashboard = () => {
   const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [attendanceMode, setAttendanceMode] = useState('normal');
+  const [dashboardWidgets, setDashboardWidgets] = useState([]);
+  const widgetVisible = id => dashboardWidgets.find(item => item.componentId === id)?.isEnabled !== false;
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [modalMode, setModalMode] = useState(null);
   const [cameraStream, setCameraStream] = useState(null);
@@ -664,13 +735,9 @@ const UserDashboard = () => {
     return roleValues.some(role => ['owner', 'company_owner', 'super_admin', 'superadmin', 'super_administrator'].includes(role));
   }, [dashboardUser, user]);
 
-  const fetchProductivity = useCallback(async (period = productivityPeriod, dates = productivityDates) => {
+  const fetchProductivity = useCallback(async (period = productivityPeriod) => {
     if (!token) {
       setProductivityData(current => ({ ...current, loading: false }));
-      return;
-    }
-    if (period === 'custom' && (!dates.from || !dates.to || dates.from > dates.to)) {
-      setProductivityData(current => ({ ...current, error: 'Please select a valid date range.', loading: false }));
       return;
     }
     const requestId = ++productivityRequestRef.current;
@@ -678,7 +745,7 @@ const UserDashboard = () => {
     try {
       const response = await axios.get('/dashboard/productivity', {
         headers: { Authorization: `Bearer ${token}` },
-        params: period === 'custom' ? { period, from: dates.from, to: dates.to } : { period },
+        params: { period },
         timeout: 12000,
         cache: false,
       });
@@ -702,14 +769,13 @@ const UserDashboard = () => {
         }));
       }
     }
-  }, [productivityDates, productivityPeriod, token]);
+  }, [productivityPeriod, token]);
 
   useEffect(() => {
     if (!initialLoadDone) return;
-    if (productivityPeriod === 'custom') return;
-    if (summaryProductivityHydratedRef.current && productivityPeriod === 'weekly') return;
-    fetchProductivity(productivityPeriod, productivityDates);
-  }, [fetchProductivity, initialLoadDone, productivityDates, productivityPeriod]);
+    if (summaryProductivityHydratedRef.current && productivityPeriod === 'today') return;
+    fetchProductivity(productivityPeriod);
+  }, [fetchProductivity, initialLoadDone, productivityPeriod]);
 
   // Failsafe: Productivity loading state must never remain stuck indefinitely
   useEffect(() => {
@@ -731,46 +797,140 @@ const UserDashboard = () => {
 
   useEffect(() => {
     if (!initialLoadDone) return undefined;
-    if (!navigator.geolocation) {
-      setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
-      return;
-    }
     let active = true;
     const controller = new AbortController();
+
+    const saveCachedCoords = (latitude, longitude) => {
+      try {
+        localStorage.setItem(COORDS_CACHE_KEY, JSON.stringify({ latitude, longitude, timestamp: Date.now() }));
+      } catch { /* ignore storage quota */ }
+    };
+
+    const readCachedCoords = () => {
+      try {
+        const raw = localStorage.getItem(COORDS_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          Date.now() - Number(parsed.timestamp || 0) < 24 * 60 * 60 * 1000 &&
+          Number.isFinite(Number(parsed.latitude)) &&
+          Number.isFinite(Number(parsed.longitude))
+        ) {
+          return { latitude: Number(parsed.latitude), longitude: Number(parsed.longitude) };
+        }
+      } catch { /* ignore cache errors */ }
+      return null;
+    };
+
+    const fetchWeatherForCoords = async (latitude, longitude) => {
+      const response = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,weather_code&temperature_unit=celsius&timezone=auto`,
+        { signal: controller.signal }
+      );
+      if (!response.ok) throw new Error('Weather request failed');
+      const data = await response.json();
+      const actualTemperature = Number(data.current?.temperature_2m);
+      const apparentTemperature = Number(data.current?.apparent_temperature);
+      if (!Number.isFinite(actualTemperature)) throw new Error('Weather response is incomplete');
+      const nextWeather = {
+        loading: false,
+        temperature: Math.round(actualTemperature),
+        feelsLike: Number.isFinite(apparentTemperature) ? Math.round(apparentTemperature) : null,
+        label: getWeatherLabel(data.current?.weather_code)
+      };
+      try {
+        localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ ...nextWeather, timestamp: Date.now() }));
+      } catch { /* ignore storage quota */ }
+      if (active) setWeather(nextWeather);
+    };
+
+    const fetchApproxCoordsFromIp = async () => {
+      const providers = [
+        {
+          url: 'https://get.geojs.io/v1/ip/geo.json',
+          parse: data => ({ latitude: Number(data?.latitude), longitude: Number(data?.longitude) })
+        },
+        {
+          url: 'https://ipwho.is/',
+          parse: data => (data?.success === false ? null : { latitude: Number(data?.latitude), longitude: Number(data?.longitude) })
+        }
+      ];
+      for (const provider of providers) {
+        try {
+          const response = await fetch(provider.url, { signal: controller.signal });
+          if (!response.ok) continue;
+          const coords = provider.parse(await response.json());
+          if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+            return coords;
+          }
+        } catch {
+          if (controller.signal.aborted) return null;
+        }
+      }
+      return null;
+    };
+
+    const resolveFallbackWeather = async (permissionDenied = false) => {
+      if (!active) return;
+      const fallbackCoords = (await fetchApproxCoordsFromIp()) || readCachedCoords();
+      if (!active) return;
+      if (fallbackCoords) {
+        try {
+          await fetchWeatherForCoords(fallbackCoords.latitude, fallbackCoords.longitude);
+          return;
+        } catch {
+          if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
+          return;
+        }
+      }
+      setWeather({
+        loading: false,
+        temperature: null,
+        label: permissionDenied ? 'Enable location for weather' : 'Weather unavailable'
+      });
+    };
+
+    if (!navigator.geolocation) {
+      resolveFallbackWeather(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
     const stopLoadingTimer = window.setTimeout(() => {
       if (!active) return;
-      active = false;
-      controller.abort();
-      setWeather({ loading: false, temperature: null, label: 'Enable location for weather' });
-    }, 7000);
+      resolveFallbackWeather(false);
+    }, 12000);
 
-    navigator.geolocation.getCurrentPosition(async position => {
-      if (!active) return;
-      try {
-        const { latitude, longitude } = position.coords;
-        const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,weather_code&temperature_unit=celsius&timezone=auto`, {
-          signal: controller.signal
-        });
-        if (!response.ok) throw new Error('Weather request failed');
-        const data = await response.json();
-        const actualTemperature = Number(data.current?.temperature_2m);
-        const apparentTemperature = Number(data.current?.apparent_temperature);
-        if (!Number.isFinite(actualTemperature)) throw new Error('Weather response is incomplete');
-        if (active) setWeather({
-          loading: false,
-          temperature: Math.round(actualTemperature),
-          feelsLike: Number.isFinite(apparentTemperature) ? Math.round(apparentTemperature) : null,
-          label: getWeatherLabel(data.current?.weather_code)
-        });
-      } catch {
-        if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
-      } finally {
+    navigator.geolocation.getCurrentPosition(
+      async position => {
         window.clearTimeout(stopLoadingTimer);
-      }
-    }, () => {
-      window.clearTimeout(stopLoadingTimer);
-      if (active) setWeather({ loading: false, temperature: null, label: 'Enable location for weather' });
-    }, { enableHighAccuracy: false, timeout: 5000, maximumAge: 2 * 60 * 1000 });
+        if (!active) return;
+        try {
+          const { latitude, longitude } = position.coords;
+          saveCachedCoords(latitude, longitude);
+          await fetchWeatherForCoords(latitude, longitude);
+        } catch {
+          if (active) setWeather({ loading: false, temperature: null, label: 'Weather unavailable' });
+        }
+      },
+      async error => {
+        window.clearTimeout(stopLoadingTimer);
+        if (!active) return;
+        let isDenied = error?.code === 1;
+        if (isDenied) {
+          try {
+            const permission = await navigator.permissions?.query?.({ name: 'geolocation' });
+            if (permission?.state === 'granted') isDenied = false;
+          } catch { /* ignore permissions API errors */ }
+        }
+        await resolveFallbackWeather(isDenied);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 15 * 60 * 1000 }
+    );
+
     return () => {
       active = false;
       window.clearTimeout(stopLoadingTimer);
@@ -1147,6 +1307,7 @@ const UserDashboard = () => {
     }
     try {
       const response = await axios.get('/breaks/today', {
+        cache: false,
         headers: { Authorization: `Bearer ${token}` },
         timeout: 10000
       });
@@ -1211,11 +1372,18 @@ const UserDashboard = () => {
       const todayEvents = allTaskEvents.filter(isToday);
 
       setTaskActivity(tasks);
-      setRecentTaskEvents((todayEvents.length ? todayEvents : allTaskEvents).slice(0, 10));
+      setRecentTaskEvents(previous => {
+        const combined = [...previous, ...(todayEvents.length ? todayEvents : allTaskEvents)]
+          .filter(item => item.date && !Number.isNaN(new Date(item.date).getTime()))
+          .sort((a, b) => new Date(b.date) - new Date(a.date));
+        return combined.filter((item, index) => index === combined.findIndex(candidate =>
+          String(candidate.taskId || candidate._id || '') === String(item.taskId || item._id || '') &&
+          candidate.title === item.title && candidate.status === item.status
+        )).slice(0, 10);
+      });
     } catch (error) {
       console.error('Failed to load recent task activity:', error);
       setTaskActivity([]);
-      setRecentTaskEvents([]);
     } finally {
       fetchInProgress.current.taskActivity = false;
     }
@@ -1448,6 +1616,7 @@ const UserDashboard = () => {
 
       const response = await axios.get('/dashboard/employee-summary', {
         headers: { Authorization: `Bearer ${token}` },
+        cache: false,
         timeout: 15000
       });
 
@@ -1455,6 +1624,7 @@ const UserDashboard = () => {
       if (!response.data?.success || !summary) return false;
 
       const dashboardConfig = summary.dashboardConfig || [];
+      setDashboardWidgets(dashboardConfig);
       const clockConfig = dashboardConfig.find(item => item.componentId === 'clock-in');
       setAttendanceMode(clockConfig?.settings?.attendanceMode || 'normal');
 
@@ -1528,9 +1698,11 @@ const UserDashboard = () => {
       }
       setLeaveData(leaves);
 
-      const tasks = (summary.recentTasks?.length ? summary.recentTasks : pickTaskRecords(summary))
-        .slice(0, 8)
-        .map(mapTaskToActivity);
+      const tasks = Array.isArray(summary.recentActivity) && summary.recentActivity.length
+        ? summary.recentActivity
+        : (summary.recentTasks?.length ? summary.recentTasks : pickTaskRecords(summary))
+          .slice(0, 8)
+          .map(mapTaskToActivity);
       setTaskActivity(tasks);
       setRecentTaskEvents(tasks);
       updateRecentActivity(
@@ -1574,7 +1746,7 @@ const UserDashboard = () => {
             fetchHolidays(),
             fetchAttendanceData(true),
             fetchLeaveData(),
-            fetchProductivity('weekly', productivityDates),
+            fetchProductivity('today'),
             fetchDashboardProjects(),
           ]);
         }
@@ -1590,7 +1762,7 @@ const UserDashboard = () => {
     loadData();
 
     return () => cancelPendingRequests();
-  }, [fetchDashboardSummary, fetchDashboardConfig, fetchJobRoles, fetchHolidays, fetchAttendanceData, fetchLeaveData, fetchCurrentStatus, fetchBreakStatus, fetchDashboardTaskStats, fetchProductivity, fetchDashboardProjects, productivityDates, cancelPendingRequests, isUserInCurrentCompany]);
+  }, [fetchDashboardSummary, fetchDashboardConfig, fetchJobRoles, fetchHolidays, fetchAttendanceData, fetchLeaveData, fetchCurrentStatus, fetchBreakStatus, fetchDashboardTaskStats, fetchProductivity, fetchDashboardProjects, cancelPendingRequests, isUserInCurrentCompany]);
 
   useEffect(() => {
     fetchFocusStats();
@@ -1604,7 +1776,7 @@ const UserDashboard = () => {
     const idleHandle = runWhenIdle(() => {
       if (!upcomingMeetings.length) timers.push(window.setTimeout(fetchUpcomingMeetings, 600));
       if (!dashboardProjects.length) timers.push(window.setTimeout(fetchDashboardProjects, 1200));
-      if (!recentTaskEvents.length) timers.push(window.setTimeout(fetchRecentTaskActivity, 1800));
+      timers.push(window.setTimeout(fetchRecentTaskActivity, 1800));
     });
 
     return () => {
@@ -1619,7 +1791,7 @@ const UserDashboard = () => {
     fetchRecentTaskActivity,
     upcomingMeetings.length,
     dashboardProjects.length,
-    recentTaskEvents.length
+    recentTaskEvents.length > 0
   ]);
 
 
@@ -1729,32 +1901,37 @@ const UserDashboard = () => {
 
   const markedDates = useMemo(() => {
     return filteredAttendanceData
-      .filter(record => record.status === 'PRESENT')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .filter(record => record.status === 'PRESENT' || record.status === 'SHORT LEAVE')
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const lateDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'LATE')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const halfDayDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'HALF DAY')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const absentDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'ABSENT')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const weekendDates = useMemo(() => {
     return filteredAttendanceData
       .filter(record => record.status === 'WEEKEND')
-      .map(record => `${new Date(record.date).getFullYear()}-${new Date(record.date).getMonth()}-${new Date(record.date).getDate()}`);
+      .map(getAttendanceCalendarKey)
+      .filter(Boolean);
   }, [filteredAttendanceData]);
 
   const approvedLeaveDates = useMemo(() => {
@@ -1911,17 +2088,27 @@ const UserDashboard = () => {
         return;
       }
 
+      const onSuccess = (position) => {
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude
+        });
+      };
+
       navigator.geolocation.getCurrentPosition(
-        (position) => {
-          resolve({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude
-          });
-        },
+        onSuccess,
         (error) => {
+          if (error?.code === 2 || error?.code === 3) {
+            navigator.geolocation.getCurrentPosition(
+              onSuccess,
+              (fallbackError) => resolve({ error: fallbackError.message }),
+              { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+            );
+            return;
+          }
           resolve({ error: error.message });
         },
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
       );
     });
   };
@@ -2077,10 +2264,12 @@ const UserDashboard = () => {
       writeDashboardCache({ activeClock: null });
       setShowClockOutConfirm(false);
       window.dispatchEvent(new Event('ciis-attendance-updated'));
+      window.dispatchEvent(new Event('ciis-break-updated'));
       toast.success("Clocked out successfully!");
 
       setTimeout(() => {
         fetchCurrentStatus();
+        fetchBreakStatus();
         fetchAttendanceData(true);
       }, 500);
 
@@ -2223,16 +2412,13 @@ const UserDashboard = () => {
   }, [taskSummary]);
 
   const productivityScore = productivityData.score || 0;
-  const productivityLabel = productivityData.label || 'Poor';
-  const productivityTone = productivityData.tone || 'danger';
+  const productivityLabel = productivityData.label || 'No tasks';
+  const productivityTone = productivityData.tone || 'muted';
 
   const todayAttendance = useMemo(() => {
     if (loading.attendance) return null;
     const todayKey = getIndiaDateKey();
-    return attendanceData.find(record => {
-      const value = record.date || record.inTime || record.createdAt;
-      return value && getIndiaDateKey(value) === todayKey;
-    }) || null;
+    return attendanceData.find(record => getAttendanceRecordDateKey(record) === todayKey) || null;
   }, [attendanceData, loading.attendance, currentDate]);
 
   const isClockedOutToday = Boolean(todayAttendance?.outTime && (todayAttendance?.inTime || todayAttendance?.checkIn));
@@ -2271,10 +2457,7 @@ const UserDashboard = () => {
   const selectedDateAttendance = useMemo(() => {
     if (loading.attendance || !selectedCalendarDate) return null;
     const targetKey = getIndiaDateKey(selectedCalendarDate);
-    return attendanceData.find(record => {
-      const value = record.date || record.inTime || record.createdAt;
-      return value && getIndiaDateKey(value) === targetKey;
-    }) || null;
+    return attendanceData.find(record => getAttendanceRecordDateKey(record) === targetKey) || null;
   }, [attendanceData, loading.attendance, selectedCalendarDate]);
 
   const selectedDateStatusMeta = useMemo(() => {
@@ -2776,27 +2959,88 @@ const UserDashboard = () => {
       <ToastContainer position="top-right" autoClose={3000} theme="colored" pauseOnHover />
 
       {showClockOutConfirm && (
-        <div className="confirmation-overlay">
-          <div className="confirmation-popup">
-            <button className="confirmation-close-btn" onClick={() => setShowClockOutConfirm(false)} disabled={isProcessing}>
-              <FiX size={20} />
-            </button>
-            <h3 className="confirmation-title">Confirm Clock Out</h3>
-            <p className="confirmation-message">
-              Are you sure you want to clock out?
-              <br />
-              <span className="confirmation-warning">This will log you out of the system.</span>
-            </p>
-            <div className="confirmation-timer">
-              <FiClock size={16} />
-              <span>Current session: <LiveTime seconds={displayTimer} running={isRunning} /></span>
+        <div
+          className="confirmation-overlay clockout-overlay"
+          onClick={() => !isProcessing && setShowClockOutConfirm(false)}
+        >
+          <div
+            className="clockout-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clockout-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="clockout-header">
+              <div className="clockout-header-left">
+                <div className="clockout-icon-box">
+                  <LogOut size={18} strokeWidth={2.1} />
+                </div>
+                <div>
+                  <h3 id="clockout-modal-title" className="clockout-title">Confirm Clock Out</h3>
+                  <p className="clockout-subtitle">End your shift and sign out of CIIS Network</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="clockout-close-btn"
+                onClick={() => setShowClockOutConfirm(false)}
+                disabled={isProcessing}
+                aria-label="Close modal"
+              >
+                <FiX size={17} />
+              </button>
             </div>
-            <div className="confirmation-buttons">
-              <button className="confirmation-btn confirmation-btn-cancel" onClick={() => setShowClockOutConfirm(false)} disabled={isProcessing}>
+
+            <div className="clockout-body">
+              <div className="clockout-kpi-grid">
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">
+                    <span className={`clockout-live-dot ${isRunning ? 'is-live' : ''}`} />
+                    Session
+                  </span>
+                  <strong className="clockout-kpi-value">
+                    <LiveTime seconds={displayTimer} running={isRunning} />
+                  </strong>
+                </div>
+
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">Clock In</span>
+                  <strong className="clockout-kpi-value">
+                    {formatClockTime(todayAttendance?.inTime || todayAttendance?.checkIn)}
+                  </strong>
+                </div>
+
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">Break</span>
+                  <strong className="clockout-kpi-value">
+                    {formatBreakTime(breakSeconds)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="clockout-note">
+                <FiAlertCircle size={15} className="clockout-note-icon" />
+                <span>Your attendance will be saved and you&apos;ll be signed out immediately.</span>
+              </div>
+            </div>
+
+            <div className="clockout-footer">
+              <button
+                type="button"
+                className="clockout-btn clockout-btn-cancel"
+                onClick={() => setShowClockOutConfirm(false)}
+                disabled={isProcessing}
+              >
                 Cancel
               </button>
-              <button className="confirmation-btn confirmation-btn-confirm" onClick={() => handleActionClick('out')} disabled={isProcessing || selfieUploading}>
-                {isProcessing ? 'Processing...' : 'Confirm Clock Out'}
+              <button
+                type="button"
+                className="clockout-btn clockout-btn-confirm"
+                onClick={() => handleActionClick('out')}
+                disabled={isProcessing || selfieUploading}
+              >
+                <LogOut size={15} strokeWidth={2.1} />
+                <span>{isProcessing ? 'Clocking Out...' : 'Confirm Clock Out'}</span>
               </button>
             </div>
           </div>
@@ -2855,20 +3099,20 @@ const UserDashboard = () => {
               <button onClick={() => setShowAllActivities(false)} aria-label="Close recent activities"><FiX /></button>
             </header>
             <div className="activity-modal-list">
-              {recentActivity.map((item, index) => {
-                const itemDate = new Date(item.date || Date.now());
+              {activityWithBreaks.map((item, index) => {
                 const title = item.title || (item.type === 'attendance' ? `${formatActivityStatusLabel(item.status || 'Attendance')} recorded` : 'Activity');
                 const subtitle = item.subtitle || item.assignedTo || item.totalTime || 'Your workspace';
+                const statusClass = getActivityStatusClass(item);
                 const activityTarget = item.targetPath || (item.type === 'attendance' ? '/ciisUser/attendance' : item.type === 'task' || item.type === 'project-task' ? '/ciisUser/task-management?period=all' : '');
                 const openActivity = () => { if (!activityTarget) return; setShowAllActivities(false); navigate(activityTarget); };
-                return <article className={`activity-modal-row activity-type-${item.type}${activityTarget ? ' is-clickable' : ''}`} key={item._id || item.id || `${item.type}-${index}`} role={activityTarget ? 'button' : undefined} tabIndex={activityTarget ? 0 : undefined} onClick={openActivity} onKeyDown={event => { if (event.key === 'Enter') openActivity(); }} style={activityTarget ? { cursor: 'pointer' } : undefined}>
-                  <time><strong>{item.displayTime || (Number.isNaN(itemDate.getTime()) ? '--:--' : itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</strong><span>{formatActivityDateLabel(item.date)}</span></time>
-                  <i aria-hidden="true">{item.type === 'attendance' ? <FiClock /> : <FiCheckCircle />}</i>
+                return <article className={`activity-modal-row activity-type-${item.type}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}${activityTarget ? ' is-clickable' : ''}`} key={item._id || item.id || `${item.type}-${index}`} role={activityTarget ? 'button' : undefined} tabIndex={activityTarget ? 0 : undefined} onClick={openActivity} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openActivity(); } }} style={activityTarget ? { cursor: 'pointer' } : undefined}>
+                  <time><strong>{getActivityTimeText(item)}</strong><span>{formatActivityDateLabel(item.date)}</span></time>
+                  <i className={statusClass} aria-hidden="true">{renderActivityIcon(item)}</i>
                   <div><strong>{title}</strong><span>{subtitle}</span></div>
-                  <em>{formatActivityStatusLabel(item.status || item.type)}</em>
+                  <em className={statusClass}>{formatActivityStatusLabel(item.status || item.type)}</em>
                 </article>;
               })}
-              {!recentActivity.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
+              {!activityWithBreaks.length && <div className="activity-modal-empty">No activity recorded yet.</div>}
             </div>
           </section>
         </div>
@@ -3078,7 +3322,7 @@ const UserDashboard = () => {
 
       {isMobile && (
         <main className="MobileDashV2-shell">
-          <section className="MobileDashV2-hero">
+          <section className="MobileDashV2-hero" hidden={!widgetVisible('header')}>
             <div className="MobileDashV2-heroTop">
               <span className="MobileDashV2-eyebrow">
                 {new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'}
@@ -3112,7 +3356,7 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="MobileDashV2-clock">
+          <section className="MobileDashV2-clock" hidden={!widgetVisible('clock-in')}>
             <div>
               <span>Work session</span>
               <strong><LiveTime seconds={displayTimer} running={isRunning} /></strong>
@@ -3129,7 +3373,7 @@ const UserDashboard = () => {
             </button>
           </section>
 
-          <section className="MobileDashV2-focus">
+          <section className="MobileDashV2-focus" hidden={!widgetVisible('focus')}>
             <header><div><FiZap /><span>Today’s focus</span></div><b>{focusStats.dueToday + focusStats.inProgress}</b></header>
             <div>
               <article><i className="violet"><FiCheckCircle /></i><span><strong>{focusStats.dueToday}</strong><small>Tasks today</small></span></article>
@@ -3138,7 +3382,9 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="MobileDashV2-stats">
+          {widgetVisible('break') && <BreakCard variant="dashboard" initialData={breakStatus} />}
+
+          <section className="MobileDashV2-stats" hidden={!widgetVisible('stats')}>
             {[
               ['Present', monthlyStats.presentDays, 'green'],
               ['Late', monthlyStats.lateDays, 'amber'],
@@ -3154,7 +3400,7 @@ const UserDashboard = () => {
             ))}
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-calendar">
+          <section className="MobileDashV2-card MobileDashV2-calendar" hidden={!widgetVisible('calendar')}>
             <header>
               <div><i><FiCalendar /></i><span><strong>Attendance</strong><small>{monthNames[calendarMonth]} {calendarYear}</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/attendance')}>View all</button>
@@ -3185,27 +3431,41 @@ const UserDashboard = () => {
             </footer>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-recent">
+          <section className="MobileDashV2-card MobileDashV2-recent" hidden={!widgetVisible('activity')}>
             <header>
               <div><i><FiActivity /></i><span><strong>Recent activity</strong><small>Your latest updates</small></span></div>
               <button type="button" onClick={() => setShowAllActivities(true)}>View all</button>
             </header>
-            <div>
-              {recentActivity.slice(0, 4).map((item, index) => {
-                const itemDate = new Date(item.date || Date.now());
+            <div className="MobileDashV2-recentList">
+              {activityWithBreaks.slice(0, 5).map((item, index) => {
+                const statusClass = getActivityStatusClass(item);
+                const statusLabel = formatActivityStatusLabel(item.status || item.type);
+                const title = item.title || (item.type === 'attendance' ? `${statusLabel} recorded` : 'Activity');
+                const subtitle = item.subtitle || item.assignedTo || item.totalTime || (item.type === 'holiday' ? 'Company Holiday' : 'Your workspace');
                 return (
-                  <article key={item._id || item.id || `${item.type}-${index}`}>
-                    <time>{Number.isNaN(itemDate.getTime()) ? '--:--' : <>{itemDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<small style={{ display: 'block', fontSize: '10px', opacity: 0.7 }}>{formatActivityDateLabel(item.date)}</small></>}</time>
-                    <i className={`type-${item.type || 'default'}`}><FiCheckCircle /></i>
-                    <span><strong>{item.title || `${formatActivityStatusLabel(item.status || 'Activity')} recorded`}</strong><small>{item.subtitle || item.assignedTo || item.totalTime || 'Your workspace'}</small></span>
+                  <article key={item._id || item.id || `${item.type}-${index}`} className={`type-${item.type || 'default'}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}`}>
+                    <time>
+                      <span>{getActivityTimeText(item)}</span>
+                      <small>{formatActivityDateLabel(item.date)}</small>
+                    </time>
+                    <i className={`MobileDashV2-recentIcon type-${item.type || 'default'}${item.status === 'MISSED PUNCH' ? ' is-missed' : ''}`} aria-hidden="true">
+                      {renderActivityIcon(item)}
+                    </i>
+                    <div className="MobileDashV2-recentBody">
+                      <strong>{title}</strong>
+                      <div className="MobileDashV2-recentMeta">
+                        <small>{subtitle}</small>
+                        <em className={`MobileDashV2-recentStatus ${statusClass}`}>{statusLabel}</em>
+                      </div>
+                    </div>
                   </article>
                 );
               })}
-              {!recentActivity.length && <p className="MobileDashV2-empty">No recent activity yet.</p>}
+              {!activityWithBreaks.length && <p className="MobileDashV2-empty">No recent activity yet.</p>}
             </div>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-tasks">
+          <section className="MobileDashV2-card MobileDashV2-tasks" hidden={!widgetVisible('tasks')}>
             <header>
               <div><i><FiCheckCircle /></i><span><strong>Task overview</strong><small>All time</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/task-management?period=all')}>Open tasks</button>
@@ -3225,7 +3485,7 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="MobileDashV2-card MobileDashV2-projects">
+          <section className="MobileDashV2-card MobileDashV2-projects" hidden={!widgetVisible('projects')}>
             <header>
               <div><i><FiBriefcase /></i><span><strong>Top projects</strong><small>Progress overview</small></span></div>
               <button type="button" onClick={() => navigate('/ciisUser/project')}>View all</button>
@@ -3253,7 +3513,7 @@ const UserDashboard = () => {
       <div className={`dashboard-reference-grid ${isMobile ? 'MobileDashV2-legacyHidden' : ''}`}>
         <main className="dashboard-main-column">
 
-          <div className="dashboard-header">
+          <div className="dashboard-header" hidden={!widgetVisible('header')}>
             <div className="dashboard-header-content">
               <div className="dashboard-user-details">
                 <p className="dashboard-greeting">
@@ -3291,7 +3551,7 @@ const UserDashboard = () => {
                 </div>
               )}
 
-              <div className="dashboard-focus-card">
+              <div className="dashboard-focus-card" hidden={!widgetVisible('focus')}>
                 <strong>Today's Focus</strong>
                 <span><FiCheckCircle /> {focusStats.loading ? 'Loading tasks…' : `${focusStats.dueToday} Tasks Today`}</span>
                 <span><FiCheckCircle /> {loading.attendance ? 'Attendance Loading…' : isClockedOutToday ? 'Attendance Completed' : isWorkingToday ? 'In Progress' : isWeekendOrHolidayToday ? 'Weekly Off / Holiday' : 'Clock In Pending'}</span>
@@ -3311,7 +3571,7 @@ const UserDashboard = () => {
                 </div>
               </div>
 
-              <div className="dashboard-clock-section dashboard-clock-inline">
+              <div className="dashboard-clock-section dashboard-clock-inline" hidden={!widgetVisible('clock-in')}>
                 <div className="dashboard-timer-display">
                   <div className="dashboard-timer-value"><LiveTime seconds={displayTimer} running={isRunning} /></div>
                   <div className={`dashboard-timer-status ${isWorkingToday ? 'status-active-text' : 'status-inactive-text'}`}>
@@ -3340,7 +3600,7 @@ const UserDashboard = () => {
           </div>
 
 
-          <div className="dashboard-stats-grid">
+          <div className="dashboard-stats-grid" hidden={!widgetVisible('stats')}>
             <div className="dashboard-stat-card stat-card-present" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => navigate('/ciisUser/attendance')} onKeyDown={event => { if (event.key === 'Enter') navigate('/ciisUser/attendance'); }}>
               <div className="stat-card-header">
                 <div className="stat-icon-container icon-present"><span className="stat-image-icon stat-image-present" aria-hidden="true" /></div>
@@ -3426,7 +3686,7 @@ const UserDashboard = () => {
 
           <div className="dashboard-content-grid">
 
-            <div className="dashboard-calendar-card">
+            <div className="dashboard-calendar-card" hidden={!widgetVisible('calendar')}>
               <div className="calendar-header">
                 <div className="calendar-title-section">
                   <div className="calendar-icon-container"><FiCalendar className="calendar-icon" /></div>
@@ -3521,7 +3781,7 @@ const UserDashboard = () => {
             </div>
 
 
-            <div className="dashboard-activity-card">
+            <div className="dashboard-activity-card" hidden={!widgetVisible('activity')}>
               <div className="activity-header">
                 <div className="activity-title-section">
                   <div className="activity-icon-container"><span className="activity-header-image-icon" aria-hidden="true" /></div>
@@ -3537,8 +3797,8 @@ const UserDashboard = () => {
                 {loading.attendance && recentActivity.length > 0 && <RefreshOverlay />}
 
 
-                {recentActivity.slice(0, 5).map((item, index) => {
-                  if (['clock-in', 'clock-out', 'lunch'].includes(item.type)) {
+                {activityWithBreaks.slice(0, 5).map((item, index) => {
+                  if (['clock-in', 'clock-out', 'lunch', 'break'].includes(item.type)) {
                     const date = new Date(item.date);
                     return (
                       <div key={`${item.type}-${index}`} className={`activity-item timeline-activity activity-type-${item.type}`}>
@@ -3629,7 +3889,7 @@ const UserDashboard = () => {
                 })}
 
 
-                {!recentActivity.length && (
+                {!activityWithBreaks.length && (
                   <div className="activity-empty-state">
                     <div className="empty-icon-container"><FiClock className="empty-icon" /></div>
                     <p className="empty-title">No activity found</p>
@@ -3662,7 +3922,7 @@ const UserDashboard = () => {
             </div>
           </div>
           <section className="dashboard-insights-row">
-            <article className="dashboard-insight-card dashboard-task-overview">
+            <article className="dashboard-insight-card dashboard-task-overview" hidden={!widgetVisible('tasks')}>
               <div className="dashboard-section-heading"><strong>Task Overview</strong><button onClick={() => navigate('/ciisUser/task-management?period=all')}>View all</button></div>
               {dashboardTaskStats.loading ? <div className="dashboard-empty-schedule">Loading task overview...</div> : <div className="task-overview-body">
                 <div className="task-donut" style={{ background: taskDonutGradient }}><span><b>{taskSummary.total}</b>Total Tasks</span></div>
@@ -3676,15 +3936,38 @@ const UserDashboard = () => {
                 </div>
               </div>}
             </article>
-            <article className={`dashboard-insight-card dashboard-productivity-card ${productivityPeriod === 'custom' ? 'has-custom-range' : ''}`}>
+            <article className={`dashboard-insight-card dashboard-productivity-card ${hoveredProductivityDay ? 'has-active-tooltip' : ''}`} hidden={!widgetVisible('productivity')}>
               <div className="dashboard-section-heading productivity-heading">
                 <strong>Productivity Score</strong>
                 <div className="productivity-heading-actions">
-                  <select value={productivityPeriod} onChange={event => { setHoveredProductivityDay(null); setProductivityPeriod(event.target.value); }} aria-label="Productivity period"><option value="today">Today</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="sixMonths">6 Months</option><option value="yearly">Yearly</option><option value="custom">Custom dates</option></select>
-                  <em className={`productivity-score-value productivity-score-${productivityTone}`}>{productivityData.loading ? '—' : <><b>{productivityScore}%</b><small>{productivityLabel}</small></>}</em>
+                  <select
+                    value={productivityPeriod}
+                    onChange={event => {
+                      setHoveredProductivityDay(null);
+                      setProductivityPeriod(event.target.value);
+                    }}
+                    aria-label="Productivity period"
+                  >
+                    <option value="today">Today</option>
+                    <option value="week">This Week</option>
+                    <option value="month">This Month</option>
+                    <option value="sixMonths">Last 6 Months</option>
+                  </select>
+                  <em className={`productivity-score-value productivity-score-${productivityTone}`}>
+                    {productivityData.loading ? '—' : (
+                      <>
+                        <b>{productivityScore}%</b>
+                        <small>
+                          {productivityData.grade ? `Grade ${productivityData.grade} · ` : ''}
+                          {productivityData.counts?.tasks > 0
+                            ? `${productivityData.counts.completed || 0}/${productivityData.counts.tasks} tasks`
+                            : productivityLabel}
+                        </small>
+                      </>
+                    )}
+                  </em>
                 </div>
               </div>
-              {productivityPeriod === 'custom' && <div className="productivity-date-filter"><label><span>From</span><input type="date" value={productivityDates.from} max={productivityDates.to || undefined} onChange={event => setProductivityDates(current => ({ ...current, from: event.target.value }))} /></label><label><span>To</span><input type="date" value={productivityDates.to} min={productivityDates.from || undefined} max={new Date().toISOString().slice(0, 10)} onChange={event => setProductivityDates(current => ({ ...current, to: event.target.value }))} /></label><button type="button" disabled={productivityData.refreshing || !productivityDates.from || !productivityDates.to || productivityDates.from > productivityDates.to} onClick={() => fetchProductivity('custom', productivityDates)}>{productivityData.refreshing ? 'Loading…' : 'Apply'}</button></div>}
               {productivityData.error && <div className="productivity-filter-error">{productivityData.error}</div>}
               {productivityData.loading ? <div className="dashboard-empty-schedule">Loading productivity...</div> : productivityTrend.some(day => day.hasData) ? (
                 <div className={`productivity-chart ${productivityData.refreshing ? 'is-refreshing' : ''}`}>
@@ -3709,20 +3992,29 @@ const UserDashboard = () => {
                   </svg>
                   {hoveredProductivityDay && (
                     <div
-                      className={`productivity-tooltip ${hoveredProductivityDay.x >= 270
-                        ? 'productivity-tooltip--right'
-                        : hoveredProductivityDay.x <= 70
-                          ? 'productivity-tooltip--left'
-                          : ''}`}
+                      className={[
+                        'productivity-tooltip',
+                        hoveredProductivityDay.x >= 235
+                          ? 'productivity-tooltip--right'
+                          : hoveredProductivityDay.x <= 105
+                            ? 'productivity-tooltip--left'
+                            : '',
+                        hoveredProductivityDay.y < 62 ? 'productivity-tooltip--below' : '',
+                      ].filter(Boolean).join(' ')}
                       style={{
-                        left: `${(hoveredProductivityDay.x / 340) * 100}%`,
-                        top: `${Math.max(0, hoveredProductivityDay.y - 8)}px`
+                        left: `${Math.min(96, Math.max(4, (hoveredProductivityDay.x / 340) * 100))}%`,
+                        top: hoveredProductivityDay.y < 62
+                          ? `${Math.min(95, hoveredProductivityDay.y + 10)}px`
+                          : `${Math.max(4, hoveredProductivityDay.y - 10)}px`,
                       }}
                     >
                       <strong>{hoveredProductivityDay.label}</strong>
-                      <span>Productivity <b>{hoveredProductivityDay.score}%</b></span>
-                      <span>Attendance <b>{hoveredProductivityDay.attendanceScore === null || hoveredProductivityDay.attendanceScore === undefined ? 'No record' : `${hoveredProductivityDay.attendanceScore}%`}</b></span>
+                      <span>Performance <b>{hoveredProductivityDay.score}%</b></span>
                       <span>Tasks <b>{hoveredProductivityDay.completed}/{hoveredProductivityDay.total} completed</b></span>
+                      <span>Attendance <b>{hoveredProductivityDay.attendanceScore === null || hoveredProductivityDay.attendanceScore === undefined ? 'No record' : `${hoveredProductivityDay.attendanceScore}%`}</b></span>
+                      {hoveredProductivityDay.breakdown?.onTimeDelivery !== null && hoveredProductivityDay.breakdown?.onTimeDelivery !== undefined && (
+                        <span>On-Time SLA <b>{hoveredProductivityDay.breakdown.onTimeDelivery}%</b></span>
+                      )}
                     </div>
                   )}
                   <div className={`productivity-x-axis ${productivityData.granularity === 'monthly' ? 'is-monthly' : ''}`}>{productivityAxisLabels.map((day, index) => {
@@ -3730,10 +4022,10 @@ const UserDashboard = () => {
                     return <span key={`${day.date.toISOString()}-${index}`} style={{ left: `${(day.x / 340) * 100}%` }}><b>{primary}</b>{secondary && <small>{secondary}</small>}</span>;
                   })}</div>
                 </div>
-              ) : <div className="dashboard-empty-schedule">No productivity data for this period</div>}
+              ) : <div className="dashboard-empty-schedule">No tasks recorded for this period</div>}
               {productivityData.refreshing && <div className="productivity-refreshing" aria-label="Refreshing productivity" />}
             </article>
-            <article className="dashboard-insight-card dashboard-projects-card">
+            <article className="dashboard-insight-card dashboard-projects-card" hidden={!widgetVisible('projects')}>
               <div className="dashboard-section-heading"><strong>Top Projects</strong><button onClick={() => navigate('/ciisUser/project')}>View All</button></div>
               <div className="project-progress-list">
                 {topProjects.map((project, index) => {
@@ -3750,7 +4042,7 @@ const UserDashboard = () => {
         </main>
 
         <aside className="dashboard-right-rail">
-          <section className="dashboard-clock-section dashboard-clock-rail">
+          <section className="dashboard-clock-section dashboard-clock-rail" hidden={!widgetVisible('clock-in')}>
             <div className={`dashboard-live-label ${isWorkingToday ? 'is-live' : isClockedOutToday ? 'is-done' : 'is-idle'}`}><i /> {isWorkingToday ? 'Live' : isClockedOutToday ? 'Completed' : isWeekendOrHolidayToday ? 'Weekly Off' : 'Not Clocked In'}</div>
             <div className="dashboard-timer-display">
               <div className="dashboard-timer-value"><LiveTime seconds={displayTimer} running={isRunning} /> <small>hrs</small></div>
@@ -3768,77 +4060,9 @@ const UserDashboard = () => {
             </div>
           </section>
 
-          <section className="dashboard-ai-card">
-            <div className="dashboard-section-heading">
-              <strong><FiZap /> AI Voice Notifications</strong>
-              <span className={`ai-voice-status-badge ${voiceAlertsEnabled ? 'active' : 'muted'}`}>
-                {voiceAlertsEnabled && <span className="ai-voice-pulse-dot" />}
-                {voiceAlertsEnabled ? 'Voice ON' : 'Voice OFF'}
-              </span>
-            </div>
-            <div className="dashboard-ai-summary dashboard-ai-coming-soon">
-              <div className="ai-coming-soon-visual">
-                <div className={`ai-orb ${voiceAlertsEnabled ? '' : 'muted'}`}>
-                  {voiceAlertsEnabled ? <FiVolume2 size={24} /> : <FiVolumeX size={24} />}
-                </div>
-                {voiceAlertsEnabled && (
-                  <>
-                    <i className="ai-orbit-dot ai-orbit-dot-one" />
-                    <i className="ai-orbit-dot ai-orbit-dot-two" />
-                  </>
-                )}
-              </div>
-              <p>{voiceAlertsEnabled ? 'AI Voice Alerts Active' : 'AI Voice Alerts Muted'}</p>
-              <div className="ai-voice-actions">
-                <button
-                  type="button"
-                  className={`ai-voice-toggle-btn ${voiceAlertsEnabled ? 'active' : 'muted'}`}
-                  onClick={() => {
-                    const next = !voiceAlertsEnabled;
-                    setVoiceAlertsEnabled?.(next);
-                    if (next) {
-                      toast.success('AI Notification Voice is ON 🔊');
-                    } else {
-                      toast.info('AI Notification Voice is OFF 🔇');
-                    }
-                  }}
-                >
-                  {voiceAlertsEnabled ? <FiVolumeX size={14} /> : <FiVolume2 size={14} />}
-                  <span>{voiceAlertsEnabled ? 'Turn Voice OFF' : 'Turn Voice ON'}</span>
-                </button>
-                {voiceAlertsEnabled && (
-                  <button
-                    type="button"
-                    className="ai-voice-test-btn"
-                    title="Awaz check karein"
-                    onClick={() => {
-                      toast.info('🔊 Voice test chal raha hai…', { autoClose: 2500 });
-                      if (typeof window !== 'undefined' && window.__ciisSpeakNotification) {
-                        window.__ciisSpeakNotification({
-                          title: 'Test Notification',
-                          message: 'Aapka AI notification voice bilkul sahi se kaam kar raha hai.',
-                          type: 'system_announcement'
-                        });
-                      } else if (window.speechSynthesis) {
-                        const u = new SpeechSynthesisUtterance('Aapka AI notification voice bilkul sahi se kaam kar raha hai.');
-                        u.rate = 1;
-                        window.speechSynthesis.speak(u);
-                      }
-                    }}
-                  >
-                    <FiVolume2 size={12} /> Test
-                  </button>
-                )}
-              </div>
-              <div className="ai-feature-pills">
-                <span>Task alerts</span>
-                <span>Due reminders</span>
-                <span>Updates</span>
-              </div>
-            </div>
-          </section>
+          {widgetVisible('break') && <BreakCard variant="dashboard" initialData={breakStatus} />}
 
-          <section className="dashboard-side-panel dashboard-schedule-panel">
+          <section className="dashboard-side-panel dashboard-schedule-panel" hidden={!widgetVisible('schedule')}>
             <div className="dashboard-section-heading"><strong>Upcoming Schedule</strong><button onClick={() => navigate('/ciisUser/employee-meeting')}>View All</button></div>
             {upcomingMeetings.slice(0, 3).map((meeting, index) => (
               <button className="schedule-row" key={meeting._id || meeting.id || index} onClick={() => navigate('/ciisUser/employee-meeting')}>
@@ -3864,7 +4088,7 @@ const UserDashboard = () => {
             )}
           </section>
 
-          <section className="dashboard-side-panel dashboard-quick-actions-panel">
+          <section className="dashboard-side-panel dashboard-quick-actions-panel" hidden={!widgetVisible('quick-actions')}>
             <div className="dashboard-section-heading"><strong>Quick Actions</strong></div>
             <div className="dashboard-quick-grid">
               {visibleQuickActions.map(action => <button key={action.label} onClick={() => openQuickAction(action)} className={!action.fields ? 'quick-action-static' : ''} title={!action.fields ? 'Coming soon' : action.label}><i className={action.tone}>{action.icon}</i><span>{action.label}</span></button>)}

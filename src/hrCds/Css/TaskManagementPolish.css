@@ -1,0 +1,429 @@
+/* =====================================================================
+   Task Management — same look on macOS and Windows.
+   This file does NOT change the design. It only removes the places where
+   the two operating systems render the page differently:
+   font, scrollbars, native form controls, dark-mode controls, and the
+   wide task table (Change Status stays visible).
+   ===================================================================== */
+
+/* Inter ships with the app, so both systems use the same font even offline
+   (otherwise macOS falls back to SF and Windows to Segoe UI). */
+@font-face {
+  font-family: 'CIIS Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/inter-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'CIIS Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../fonts/inter-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'CIIS Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../fonts/inter-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'CIIS Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../fonts/inter-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'CIIS Inter';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('../fonts/inter-latin-800-normal.woff2') format('woff2');
+}
+
+/* ---------- Font + text rendering ---------- */
+.user-create-task-container {
+  font-family: 'CIIS Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* macOS dark mode must not turn the native date pickers and dropdowns dark */
+  color-scheme: light;
+}
+
+.user-create-task-container button,
+.user-create-task-container input,
+.user-create-task-container select,
+.user-create-task-container textarea,
+.user-create-task-container table {
+  font-family: inherit;
+}
+
+/* ---------- Scrollbars: identical on Windows and macOS ----------
+   macOS hides scrollbars until you scroll, so users never saw that the table
+   scrolls sideways; Windows shows a thick grey bar. Both now get the same
+   thin, always-visible bar. */
+.user-create-task-container *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.user-create-task-container *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.user-create-task-container *::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.user-create-task-container *::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+.user-create-task-container *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .user-create-task-container * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+}
+
+/* ---------- Native form controls look the same ---------- */
+.user-create-task-container input[type='date'],
+.user-create-task-container input[type='datetime-local'],
+.user-create-task-container input[type='time'] {
+  color-scheme: light;
+}
+
+.user-create-task-container input[type='date']::-webkit-calendar-picker-indicator,
+.user-create-task-container input[type='datetime-local']::-webkit-calendar-picker-indicator,
+.user-create-task-container input[type='time']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.user-create-task-container input[type='date']::-webkit-calendar-picker-indicator:hover,
+.user-create-task-container input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+/* ---------- Task table fits laptop screens (MacBook 13"/14", Windows 125%) ----------
+   The table no longer needs 940-1120px: columns share the width, long text wraps,
+   and on narrower pages the Description column is hidden so nothing gets cut. */
+.user-create-task-container .user-create-task-table-container {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  container-type: inline-size;
+  container-name: tmtable;
+}
+
+.user-create-task-container .user-create-task-table {
+  min-width: 0 !important;
+  width: 100% !important;
+  table-layout: fixed !important;
+}
+
+/* Column widths (the Title column takes whatever is left) */
+.user-create-task-container .user-create-task-table th.tm-col-title { width: auto !important; }
+.user-create-task-container .user-create-task-table th.tm-col-desc { width: 16% !important; }
+.user-create-task-container .user-create-task-table th.tm-col-due { width: 132px !important; min-width: 0 !important; }
+.user-create-task-container .user-create-task-table th.tm-col-priority { width: 92px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-status { width: 116px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-checks { width: 124px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-type { width: 156px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-files { width: 60px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-actions { width: 96px !important; }
+.user-create-task-container .user-create-task-table th.tm-col-change { width: 152px !important; min-width: 0 !important; }
+
+.user-create-task-container .user-create-task-table th {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-create-task-container .user-create-task-table td {
+  overflow-wrap: break-word;
+}
+
+/* Status dropdown always fits its column */
+.user-create-task-container .user-create-task-table td:last-child > *,
+.user-create-task-container .user-create-task-table td:last-child .dss-trigger {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+@container tmtable (max-width: 1240px) {
+  .user-create-task-container .user-create-task-table .tm-col-desc {
+    display: none !important;
+  }
+}
+
+@container tmtable (max-width: 1100px) {
+  .user-create-task-container .user-create-task-table th,
+  .user-create-task-container .user-create-task-table td {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+
+  .user-create-task-container .user-create-task-table th.tm-col-due { width: 122px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-priority { width: 84px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-status { width: 108px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-checks { width: 104px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-type { width: 132px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-files { width: 52px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-actions { width: 100px !important; }
+  .user-create-task-container .user-create-task-table th.tm-col-change { width: 136px !important; }
+}
+
+/* ---------- Task cards (phones, tablets and narrow desktop windows) ---------- */
+.user-create-task-container .user-create-task-responsive-cards-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)) !important;
+  gap: 12px !important;
+}
+
+/* Task cards: no double padding, no empty gap under the title */
+.user-create-task-container .user-create-task-mobile-card {
+  padding: 14px !important;
+  border-radius: 16px !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-content {
+  padding: 0 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-content > .user-create-task-flex {
+  gap: 10px !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-header {
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  margin: 0 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-header > div:first-child {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-header > :last-child:not(:first-child) {
+  flex-shrink: 0 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-title {
+  font-size: 15px !important;
+  line-height: 1.35 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-details {
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  border: none !important;
+  border-radius: 12px !important;
+  background: #f8fafc !important;
+  text-align: left !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card .task-checkpoint-progress {
+  margin: 0 !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-actions {
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-top: 0 !important;
+  padding-top: 10px !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-actions > .user-create-task-flex {
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-actions .user-create-task-action-button {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+}
+
+.user-create-task-container .user-create-task-mobile-card-actions > div:last-child:not(:first-child),
+.user-create-task-container .user-create-task-mobile-card-actions .dss-trigger {
+  flex: 1 1 150px !important;
+  min-width: 0 !important;
+}
+
+/* Date group icon (replaces the 📅 emoji, which looks different on each system) */
+.user-create-task-container .tm-date-icon {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+/* =====================================================================
+   Mobile view only (phones). Same colours and design, tighter layout.
+   ===================================================================== */
+@media (max-width: 767px) {
+  .user-create-task-container {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+
+  /* Header: 6 summary tiles as a compact 3 x 2 grid instead of 6 tall rows */
+  .user-create-task-container .user-create-task-header {
+    padding: 16px 14px !important;
+    border-radius: 18px !important;
+  }
+
+  .user-create-task-container .task-reference-summary {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 12px !important;
+  }
+
+  .user-create-task-container .task-reference-summary-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+    min-height: 0 !important;
+    padding: 10px !important;
+    border-radius: 12px !important;
+  }
+
+  .user-create-task-container .task-reference-summary-card > span {
+    width: 26px !important;
+    height: 26px !important;
+    border-radius: 8px !important;
+  }
+
+  .user-create-task-container .task-reference-summary-card > span svg {
+    width: 14px !important;
+    height: 14px !important;
+  }
+
+  .user-create-task-container .task-reference-summary-card > div {
+    display: flex !important;
+    flex-direction: column-reverse !important;
+    min-width: 0 !important;
+    width: 100%;
+  }
+
+  .user-create-task-container .task-reference-summary-card small {
+    font-size: 11px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .user-create-task-container .task-reference-summary-card strong {
+    font-size: 20px !important;
+    line-height: 1.15 !important;
+  }
+
+  .user-create-task-container .task-reference-summary-card p {
+    display: none !important;
+  }
+
+  /* Start / End date side by side */
+  .user-create-task-container .user-create-task-date-range-filter {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .user-create-task-container .user-create-task-date-range-field {
+    min-width: 0 !important;
+  }
+
+  .user-create-task-container .user-create-task-date-range-field input {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 16px !important; /* stops iPhone zooming into the field */
+    padding-left: 10px !important;
+    padding-right: 8px !important;
+  }
+
+  /* Statistic cards: same look, less empty space */
+  .user-create-task-container .user-create-task-grid-container {
+    gap: 10px !important;
+  }
+
+  .user-create-task-container .user-create-task-stat-card-content {
+    padding: 12px !important;
+  }
+
+  .user-create-task-container .user-create-task-stat-card-description {
+    margin-top: 6px !important;
+  }
+
+  /* Toolbar above the task list: readable buttons, no squeezed text */
+  .user-create-task-container .user-create-task-flex-wrap {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .user-create-task-container .user-create-task-flex-wrap > .user-create-task-button {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-height: 40px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+  }
+
+  .user-create-task-container .user-create-task-flex-wrap > div {
+    flex: 1 1 140px !important;
+    min-width: 0 !important;
+  }
+
+  .user-create-task-container .user-create-task-flex-wrap .dss-trigger {
+    width: 100% !important;
+    min-height: 40px !important;
+  }
+
+  .user-create-task-container .user-create-task-flex-wrap > .user-create-task-action-button {
+    flex: 0 0 40px !important;
+    width: 40px !important;
+    height: 40px !important;
+  }
+
+}
+
+@media (max-width: 360px) {
+  .user-create-task-container .task-reference-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

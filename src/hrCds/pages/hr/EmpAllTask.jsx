@@ -2,7 +2,8 @@ import { accountStorage } from '../../../utils/authSession';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import axios from "../../../utils/axiosConfig";
 import API_URL from "../../../config";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import ExtensionRequestsPanel from "../../components/ExtensionRequestsPanel";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBackendReport } from '../../../utils/exportUtils';
@@ -756,6 +757,39 @@ const TaskDetails = () => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeMainView, setActiveMainView] = useState(() =>
+    searchParams.get('tab') === 'extension-requests' ? 'extension-requests' : 'overview'
+  );
+  const [extensionPendingCount, setExtensionPendingCount] = useState(0);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'extension-requests') {
+      setActiveMainView('extension-requests');
+    } else if (tabParam === 'overview') {
+      setActiveMainView('overview');
+    }
+  }, [searchParams]);
+
+  const loadExtensionPendingCount = useCallback(async () => {
+    try {
+      const res = await axios.get('/tasks/all/extension-requests', {
+        params: { status: 'pending', limit: 1 },
+        noCache: true,
+        _skipErrorNotify: true,
+      });
+      if (typeof res.data?.counts?.pending === 'number') {
+        setExtensionPendingCount(res.data.counts.pending);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    loadExtensionPendingCount();
+  }, [loadExtensionPendingCount]);
   const [error, setError] = useState("");
 
 
@@ -4532,10 +4566,21 @@ const TaskDetails = () => {
               </div>
             </div>
 
-            {loading ? (
-              <div className="TaskDetails-modal-loading">
-                <div className="TaskDetails-modal-loading-spinner" />
-                <p>Loading tasks...</p>
+            {loading && tasks.length === 0 ? (
+              <div className="eat-modal-skeleton-list" role="status" aria-label="Loading tasks">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div className="eat-modal-skeleton-item" key={idx} style={{ animationDelay: `${idx * 40}ms` }}>
+                    <div className="eat-modal-skel-top">
+                      <span className="eat-shimmer" style={{ width: '58%', height: 15 }} />
+                      <span className="eat-shimmer" style={{ width: 68, height: 20, borderRadius: 999 }} />
+                    </div>
+                    <span className="eat-shimmer" style={{ width: '84%', height: 11 }} />
+                    <div className="eat-modal-skel-foot">
+                      <span className="eat-shimmer" style={{ width: 88, height: 12 }} />
+                      <span className="eat-shimmer" style={{ width: 64, height: 12 }} />
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : filteredTasks.length === 0 ? (
               <div className="TaskDetails-modal-empty">
@@ -5062,10 +5107,21 @@ const TaskDetails = () => {
                 </div>
               </div>
 
-              {loading ? (
-                <div className="TaskDetails-modal-loading">
-                  <div className="TaskDetails-modal-loading-spinner" />
-                  <p>Loading tasks...</p>
+              {loading && tasks.length === 0 ? (
+                <div className="eat-modal-skeleton-list" role="status" aria-label="Loading tasks">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div className="eat-modal-skeleton-item" key={idx} style={{ animationDelay: `${idx * 40}ms` }}>
+                      <div className="eat-modal-skel-top">
+                        <span className="eat-shimmer" style={{ width: '58%', height: 15 }} />
+                        <span className="eat-shimmer" style={{ width: 68, height: 20, borderRadius: 999 }} />
+                      </div>
+                      <span className="eat-shimmer" style={{ width: '84%', height: 11 }} />
+                      <div className="eat-modal-skel-foot">
+                        <span className="eat-shimmer" style={{ width: 88, height: 12 }} />
+                        <span className="eat-shimmer" style={{ width: 64, height: 12 }} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : filteredTasks.length === 0 ? (
                 <div className="TaskDetails-modal-empty">
@@ -5402,30 +5458,82 @@ const TaskDetails = () => {
             className="btn-outline"
             style={{ borderColor: '#10b981', color: '#059669', background: '#ffffff', fontWeight: 600 }}
             onClick={handleExportExcel}
-            disabled={usersLoading}
-            title={usersLoading ? "Employee data is loading..." : "Export all tasks to Excel spreadsheet (.xlsx)"}
+            disabled={usersLoading && users.length === 0}
+            title={usersLoading && users.length === 0 ? "Syncing employee data..." : "Export all tasks to Excel spreadsheet (.xlsx)"}
           >
-            <FiDownload size={16} /> {usersLoading ? "Loading..." : "Export Excel"}
+            <FiDownload size={16} /> Export Excel
           </button>
           <button
             type="button"
             className="btn-outline"
             onClick={handleExportPDF}
-            disabled={usersLoading}
-            title={usersLoading ? "Employee data is loading..." : "Export all tasks to PDF report"}
+            disabled={usersLoading && users.length === 0}
+            title={usersLoading && users.length === 0 ? "Syncing employee data..." : "Export all tasks to PDF report"}
           >
-            <FiDownload size={16} /> {usersLoading ? "Loading..." : "Export PDF"}
+            <FiDownload size={16} /> Export PDF
           </button>
         </div>
       </div>
 
+      {/* Main View Switcher: Team Overview vs Extension Requests */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }} role="tablist" aria-label="Company All Task views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainView === 'overview'}
+          className={`new-pill ${activeMainView === 'overview' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveMainView('overview');
+            if (searchParams.get('tab')) setSearchParams({});
+          }}
+        >
+          <FiUsers size={14} style={{ marginRight: 6 }} /> Team Overview
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainView === 'extension-requests'}
+          className={`new-pill ${activeMainView === 'extension-requests' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveMainView('extension-requests');
+            setSearchParams({ tab: 'extension-requests' });
+          }}
+        >
+          <FiCalendar size={14} style={{ marginRight: 6 }} /> Extension Requests
+          {extensionPendingCount > 0 && (
+            <span className="badge" style={{ marginLeft: 6, background: '#f97316', color: '#ffffff' }}>
+              {extensionPendingCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeMainView === 'extension-requests' ? (
+        <ExtensionRequestsPanel
+          onCountsChange={(counts) => setExtensionPendingCount(counts?.pending || 0)}
+          onDecisionSuccess={(approved) => {
+            showSnackbar(
+              approved
+                ? 'Extension request approved and due date updated.'
+                : 'Extension request rejected.',
+              approved ? 'success' : 'info'
+            );
+            fetchUsersWithTasks();
+          }}
+        />
+      ) : (
+        <>
       {/* Stats Grid */}
+      {(() => {
+        const isInitialUsersLoad = usersLoading && users.length === 0;
+        return (
+          <>
       <div className="new-stats-grid">
         <div className="new-stat-card card-blue">
           <div className="new-stat-top">
             <div className="new-stat-icon blue"><FiUsers size={20} /></div>
             <div className="new-stat-val">
-              <h3>{systemStats.totalEmployees || users.length || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{systemStats.totalEmployees || users.length || 0}</h3>}
               <span>Employees</span>
             </div>
             <div className="new-stat-trend green">↑ 12%</div>
@@ -5436,7 +5544,7 @@ const TaskDetails = () => {
           <div className="new-stat-top">
             <div className="new-stat-icon purple"><FiClipboard size={20} /></div>
             <div className="new-stat-val">
-              <h3>{systemStats.totalTasks || overallStats.total || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{systemStats.totalTasks || overallStats.total || 0}</h3>}
               <span>{dateFilter === 'today' ? 'Tasks Today' : dateFilter === 'all' ? 'Total Tasks' : 'Tasks'}</span>
             </div>
             <div className="new-stat-trend green">↑ 8%</div>
@@ -5447,7 +5555,7 @@ const TaskDetails = () => {
           <div className="new-stat-top">
             <div className="new-stat-icon orange"><FiClock size={20} /></div>
             <div className="new-stat-val">
-              <h3>{overallStats.pending || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{overallStats.pending || 0}</h3>}
               <span>Pending</span>
             </div>
             <div className="new-stat-trend red">↑ 25%</div>
@@ -5458,7 +5566,7 @@ const TaskDetails = () => {
           <div className="new-stat-top">
             <div className="new-stat-icon cyan"><FiRefreshCw size={20} /></div>
             <div className="new-stat-val">
-              <h3>{overallStats['in-progress'] || overallStats.inProgress || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{overallStats['in-progress'] || overallStats.inProgress || 0}</h3>}
               <span>In Progress</span>
             </div>
             <div className="new-stat-trend cyan">↓ 20%</div>
@@ -5469,7 +5577,7 @@ const TaskDetails = () => {
           <div className="new-stat-top">
             <div className="new-stat-icon green"><FiCheckCircle size={20} /></div>
             <div className="new-stat-val">
-              <h3>{overallStats.completed || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{overallStats.completed || 0}</h3>}
               <span>Completed</span>
             </div>
             <div className="new-stat-trend green">↑ 18%</div>
@@ -5480,7 +5588,7 @@ const TaskDetails = () => {
           <div className="new-stat-top">
             <div className="new-stat-icon red"><FiPause size={20} /></div>
             <div className="new-stat-val">
-              <h3>{overallStats.onhold || 0}</h3>
+              {isInitialUsersLoad ? <span className="eat-shimmer eat-stat-skel" aria-hidden="true" /> : <h3>{overallStats.onhold || 0}</h3>}
               <span>On Hold</span>
             </div>
             <div className="new-stat-trend red">↓ 50%</div>
@@ -5502,6 +5610,7 @@ const TaskDetails = () => {
           <div
             className={`new-insight-card red ${selectedStatusFilter === 'overdue' ? 'active' : ''}`}
             onClick={() => {
+              if (isInitialUsersLoad) return;
               if (selectedStatusFilter === 'overdue') {
                 setSelectedStatusFilter('all');
               } else {
@@ -5513,7 +5622,9 @@ const TaskDetails = () => {
           >
             <div className="icon"><FiAlertCircle size={18} /></div>
             <div className="insight-content">
-              <div className="insight-val red">{overallStats.overdue || 0}</div>
+              <div className="insight-val red">
+                {isInitialUsersLoad ? <span className="eat-shimmer eat-insight-skel" aria-hidden="true" /> : (overallStats.overdue || 0)}
+              </div>
               <div className="insight-desc">overdue tasks<br />need attention</div>
             </div>
             <FiChevronRight className="arrow" size={16} />
@@ -5521,6 +5632,7 @@ const TaskDetails = () => {
           <div
             className={`new-insight-card green ${selectedPerfFilter === 'top' ? 'active' : ''}`}
             onClick={() => {
+              if (isInitialUsersLoad) return;
               if (selectedPerfFilter === 'top') {
                 setSelectedPerfFilter('all');
               } else {
@@ -5533,10 +5645,12 @@ const TaskDetails = () => {
             <div className="icon"><FiAward size={18} /></div>
             <div className="insight-content">
               <div className="insight-val dark">
-                {topPerformer ? topPerformer.name : 'No active tasks'}
+                {isInitialUsersLoad ? <span className="eat-shimmer eat-insight-skel eat-insight-skel-wide" aria-hidden="true" /> : (topPerformer ? topPerformer.name : 'No active tasks')}
               </div>
               <div className="insight-desc">
-                {topPerformer && topPerformer.completed > 0 ? (
+                {isInitialUsersLoad ? (
+                  <span className="eat-shimmer eat-insight-sub-skel" aria-hidden="true" />
+                ) : topPerformer && topPerformer.completed > 0 ? (
                   <>is top performer at<br /><strong>{topPerformer.rate}%</strong> completion rate</>
                 ) : topPerformer && topPerformer.total > 0 ? (
                   <>leads with<br /><strong>{topPerformer.total}</strong> assigned tasks</>
@@ -5550,6 +5664,7 @@ const TaskDetails = () => {
           <div
             className={`new-insight-card orange ${selectedPerfFilter === 'zero' ? 'active' : ''}`}
             onClick={() => {
+              if (isInitialUsersLoad) return;
               if (selectedPerfFilter === 'zero') {
                 setSelectedPerfFilter('all');
               } else {
@@ -5561,7 +5676,9 @@ const TaskDetails = () => {
           >
             <div className="icon"><FiUsers size={18} /></div>
             <div className="insight-content">
-              <div className="insight-val orange">{noTaskCount}</div>
+              <div className="insight-val orange">
+                {isInitialUsersLoad ? <span className="eat-shimmer eat-insight-skel" aria-hidden="true" /> : noTaskCount}
+              </div>
               <div className="insight-desc">employees have<br />no assigned tasks</div>
             </div>
             <FiChevronRight className="arrow" size={16} />
@@ -5569,6 +5686,7 @@ const TaskDetails = () => {
           <div
             className={`new-insight-card blue ${selectedPerfFilter === 'completed' ? 'active' : ''}`}
             onClick={() => {
+              if (isInitialUsersLoad) return;
               if (selectedPerfFilter === 'completed') {
                 setSelectedPerfFilter('all');
               } else {
@@ -5580,13 +5698,18 @@ const TaskDetails = () => {
           >
             <div className="icon"><FiCheckCircle size={18} /></div>
             <div className="insight-content">
-              <div className="insight-val blue">{allCompletedCount}</div>
+              <div className="insight-val blue">
+                {isInitialUsersLoad ? <span className="eat-shimmer eat-insight-skel" aria-hidden="true" /> : allCompletedCount}
+              </div>
               <div className="insight-desc">employees completed<br />all assigned tasks</div>
             </div>
             <FiChevronRight className="arrow" size={16} />
           </div>
         </div>
       </div>
+          </>
+        );
+      })()}
 
       {/* Filters Bar */}
       <div className="new-filters-bar">
@@ -5798,7 +5921,7 @@ const TaskDetails = () => {
             setCurrentPage(1);
           }}
         >
-          All <span className="badge">{users.length || systemStats.totalEmployees || 0}</span>
+          All <span className="badge">{usersLoading && users.length === 0 ? <span className="eat-shimmer eat-pill-badge-skel" aria-hidden="true" /> : (users.length || systemStats.totalEmployees || 0)}</span>
         </button>
         {allDepartmentGroups.map(group => (
           <button
@@ -5816,11 +5939,131 @@ const TaskDetails = () => {
         ))}
       </div>
 
+      {/* Subtle inline sync strip when updating existing employee cards */}
+      {usersLoading && users.length > 0 && (
+        <div className="eat-sync-banner is-refresh" role="status" aria-live="polite">
+          <div className="eat-sync-progress-track" aria-hidden="true">
+            <div className="eat-sync-progress-bar" />
+          </div>
+          <div className="eat-sync-banner-content">
+            <span className="eat-sync-spinner" aria-hidden="true" />
+            <span className="eat-sync-text">Refreshing team task metrics</span>
+            <span className="eat-sync-hint">Updating counts for selected timeframe</span>
+          </div>
+        </div>
+      )}
+
       {/* Main Content: Department Groups */}
-      {usersLoading ? (
-        <div className="TaskDetails-loading-container">
-          <div className="TaskDetails-loading-spinner"></div>
-          <h4>Loading Employee Data...</h4>
+      {usersLoading && users.length === 0 ? (
+        <div className="eat-loading-wrapper" role="status" aria-label="Loading team tasks">
+          <div className="eat-sync-banner">
+            <div className="eat-sync-progress-track" aria-hidden="true">
+              <div className="eat-sync-progress-bar" />
+            </div>
+            <div className="eat-sync-banner-content">
+              <span className="eat-sync-spinner" aria-hidden="true" />
+              <span className="eat-sync-text">Syncing team overview</span>
+              <span className="eat-sync-hint">Loading employees &amp; live task progress</span>
+            </div>
+          </div>
+
+          {viewMode === 'table' ? (
+            <div className="new-table-container eat-skeleton-table" aria-hidden="true">
+              <table className="new-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Department</th>
+                    <th>Role</th>
+                    <th>Assigned</th>
+                    <th>Completed</th>
+                    <th>Pending</th>
+                    <th>Completion</th>
+                    <th>Progress</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[0, 1, 2, 3, 4, 5].map((idx) => (
+                    <tr key={idx} className="eat-skel-tr" style={{ animationDelay: `${idx * 40}ms` }}>
+                      <td>
+                        <div className="table-user-cell">
+                          <span className="eat-shimmer eat-skel-table-avatar" />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+                            <span className="eat-shimmer" style={{ width: 120, height: 14 }} />
+                            <span className="eat-shimmer" style={{ width: 155, height: 11 }} />
+                          </div>
+                        </div>
+                      </td>
+                      <td><span className="eat-shimmer" style={{ width: 84, height: 13 }} /></td>
+                      <td><span className="eat-shimmer" style={{ width: 78, height: 13 }} /></td>
+                      <td><span className="eat-shimmer eat-skel-badge" /></td>
+                      <td><span className="eat-shimmer eat-skel-badge" /></td>
+                      <td><span className="eat-shimmer eat-skel-badge" /></td>
+                      <td><span className="eat-shimmer" style={{ width: 42, height: 14 }} /></td>
+                      <td><span className="eat-shimmer" style={{ width: 92, height: 8, borderRadius: 999 }} /></td>
+                      <td>
+                        <div className="table-actions">
+                          <span className="eat-shimmer" style={{ width: 78, height: 30, borderRadius: 8 }} />
+                          <span className="eat-shimmer" style={{ width: 64, height: 30, borderRadius: 8 }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="new-dept-sections" aria-hidden="true">
+              {[0, 1].map((deptIdx) => (
+                <div className="new-dept-section eat-skeleton-dept" key={deptIdx}>
+                  <div className="new-dept-header" style={{ cursor: 'default' }}>
+                    <div className="new-dept-header-left">
+                      <span className="eat-shimmer" style={{ width: 34, height: 34, borderRadius: 10 }} />
+                      <span className="eat-shimmer" style={{ width: 132, height: 16 }} />
+                      <span className="eat-shimmer" style={{ width: 76, height: 22, borderRadius: 999 }} />
+                    </div>
+                    <div className="new-dept-header-right">
+                      <span className="eat-shimmer" style={{ width: 28, height: 24, borderRadius: 999 }} />
+                    </div>
+                  </div>
+                  <div className="new-users-grid">
+                    {[0, 1, 2].map((cardIdx) => (
+                      <div
+                        className="new-user-card eat-skeleton-card"
+                        key={cardIdx}
+                        style={{ animationDelay: `${(deptIdx * 3 + cardIdx) * 40}ms` }}
+                      >
+                        <div className="new-user-card-top">
+                          <span className="eat-shimmer eat-skel-avatar" />
+                          <div className="new-user-info" style={{ gap: 7 }}>
+                            <span className="eat-shimmer" style={{ width: '64%', height: 15 }} />
+                            <span className="eat-shimmer" style={{ width: '48%', height: 12 }} />
+                            <span className="eat-shimmer" style={{ width: '80%', height: 11 }} />
+                          </div>
+                        </div>
+                        <div className="new-user-stats">
+                          {[0, 1, 2, 3].map((statIdx) => (
+                            <div className="stat" key={statIdx} style={{ alignItems: 'center', gap: 6 }}>
+                              <span className="eat-shimmer" style={{ width: 28, height: 18 }} />
+                              <span className="eat-shimmer" style={{ width: 46, height: 10 }} />
+                            </div>
+                          ))}
+                        </div>
+                        <div className="new-user-progress">
+                          <span className="eat-shimmer" style={{ width: '100%', height: 7, borderRadius: 999 }} />
+                        </div>
+                        <div className="new-user-actions">
+                          <span className="eat-shimmer" style={{ flex: 1, height: 34, borderRadius: 8 }} />
+                          <span className="eat-shimmer" style={{ flex: 1, height: 34, borderRadius: 8 }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : filteredUsers.length === 0 ? (
         <div className="TaskDetails-empty-state emp-task-empty-state">
@@ -5834,7 +6077,7 @@ const TaskDetails = () => {
           </button>
         </div>
       ) : viewMode === 'table' ? (
-        <div className="new-table-container">
+        <div className={`new-table-container ${usersLoading ? 'eat-is-refreshing' : ''}`}>
           <table className="new-table">
             <thead>
               <tr>
@@ -5913,7 +6156,7 @@ const TaskDetails = () => {
           </table>
         </div>
       ) : (
-        <div className="new-dept-sections">
+        <div className={`new-dept-sections ${usersLoading ? 'eat-is-refreshing' : ''}`}>
           {departmentUserGroups.map((group) => {
             const isExpanded = Boolean(expandedDepts[group.key]);
             return (
@@ -6099,6 +6342,8 @@ const TaskDetails = () => {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {renderEnhancedDialog()}
       {renderActivityLogModal()}

@@ -39,7 +39,7 @@ const PAYROLL_PERMISSION_ACTIONS = {
   "job-role-management": { view: "View", edit: "Create / Edit", delete: "Delete" },
   "company-assets": { view: "View", edit: "Create / Edit", delete: "Delete" },
   companyAssets: { view: "View", edit: "Create / Edit", delete: "Delete" },
-  "company-all-task": { view: "View", edit: "Edit Tasks", delete: "Delete" },
+  "company-all-task": { view: "View", edit: "Edit Tasks", approve: "Approve Extensions", delete: "Delete" },
   "company-all-task-tasks": { view: "View", edit: "Edit Tasks", delete: "Delete" },
 };
 
@@ -203,6 +203,9 @@ const getPageAccessTypeOptions = (page) => {
     options.push({ value: "approve", label: getAccessTypeLabel("approve", page) });
   } else {
     options.push({ value: "edit", label: getAccessTypeLabel("edit", page) });
+    if (page?.pageKey === "company-all-task" || page?.permissionActions?.approve) {
+      options.push({ value: "approve", label: getAccessTypeLabel("approve", page) });
+    }
   }
   options.push({ value: "delete", label: getAccessTypeLabel("delete", page) });
   return options;
@@ -280,8 +283,8 @@ const getActiveIdsForTab = (page, tab) => {
   if (tab === "generate") return normalizeUserIds(page.generateUsers);
   if (tab === "lock") return normalizeUserIds(page.lockUsers);
   if (tab === "unlock") return normalizeUserIds(page.unlockUsers);
+  if (tab === "approve") return normalizeUserIds(page.approvers);
   if (page.permissionPattern === "approveReject") {
-    if (tab === "approve") return normalizeUserIds(page.approvers);
     if (tab === "delete") return normalizeUserIds(page.deleteUsers);
     return normalizeUserIds(page.viewUsers);
   }
@@ -696,14 +699,11 @@ const PageManagement = () => {
 
   useEffect(() => {
     if (selectedPage?.pageKey === "payroll-process") return;
-    if (selectedPage?.permissionPattern === "approveReject") {
-      if (!["view", "approve", "delete"].includes(activeTab)) {
-        setActiveTab("view");
-      }
-    } else if (!["view", "edit", "delete"].includes(activeTab)) {
-      setActiveTab("view");
+    const validTabs = getPageAccessTypeOptions(selectedPage).map((option) => option.value);
+    if (validTabs.length && !validTabs.includes(activeTab)) {
+      setActiveTab(validTabs[0]);
     }
-  }, [activeTab, selectedPage?.permissionPattern]);
+  }, [activeTab, selectedPage]);
 
   const filteredPages = useMemo(() => {
     const query = pageSearch.trim().toLowerCase();
@@ -781,9 +781,8 @@ const PageManagement = () => {
   );
 
   const getActiveScopeKey = () => {
-    if (["generate", "lock", "unlock"].includes(activeTab)) return activeTab;
+    if (["generate", "lock", "unlock", "approve"].includes(activeTab)) return activeTab;
     if (selectedPage?.permissionPattern === "approveReject") {
-      if (activeTab === "approve") return "approve";
       if (activeTab === "delete") return "delete";
       return "view";
     }
@@ -793,7 +792,11 @@ const PageManagement = () => {
     return "view";
   };
 
-  const isRoleScopedPage = selectedPageRoleTokenSet.size > 0;
+  // Granting Asset Management must not depend on a role already having the
+  // page in its sidebar; that would prevent granting it to a new role.
+  const isAssetManagementPage = ['company-assets', 'companyassets', 'asset-management']
+    .includes(getRouteLeaf(selectedPage?.pageKey || selectedPage?.path));
+  const isRoleScopedPage = !isAssetManagementPage && selectedPageRoleTokenSet.size > 0;
   const isUserVisibleForSelectedPage = (user) => {
     if (!isCompanyEmployeeUser(user)) return false;
 
@@ -882,8 +885,10 @@ const PageManagement = () => {
     if (tab === "unlock") {
       return { ...base, unlockIds: normalized };
     }
+    if (tab === "approve") {
+      return { ...base, approverIds: normalized };
+    }
     if (page.permissionPattern === "approveReject") {
-      if (tab === "approve") return { ...base, approverIds: normalized };
       if (tab === "delete") return { ...base, deleteIds: normalized };
       return { ...base, viewIds: normalized };
     }

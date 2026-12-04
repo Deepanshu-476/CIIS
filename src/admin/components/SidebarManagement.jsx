@@ -242,6 +242,7 @@ const getRouteAccessKeys = (route) => {
 
   if (cleanPath === 'company-assets' || cleanPath === 'asset-management') {
     keys.add('company-assets');
+    keys.add('companyassets');
     keys.add('asset-management');
     keys.add('/ciisUser/company-assets');
     keys.add('ciisUser/company-assets');

@@ -731,8 +731,10 @@ const CompanyAllTaskTasks = () => {
   const [workSummary, setWorkSummary] = useState(initialTaskSnapshot?.workSummary || null);
   const [taskDetailsById, setTaskDetailsById] = useState(initialTaskSnapshot?.taskDetailsById || {});
   const [loading, setLoading] = useState(!initialTaskSnapshot);
+  const [tasksRefreshing, setTasksRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [startDate, setStartDate] = useState(initialStartDate);
   const [endDate, setEndDate] = useState(initialEndDate);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -1060,6 +1062,18 @@ const CompanyAllTaskTasks = () => {
     }
   }, [currentUser, effectiveUserId, locationStateEmployee]);
 
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch("");
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const fetchTasks = useCallback(async (silent = false) => {
     if (!effectiveUserId) return;
 
@@ -1071,7 +1085,7 @@ const CompanyAllTaskTasks = () => {
       limit,
       startDate,
       endDate,
-      search,
+      search: debouncedSearch,
       status,
       priority,
       project: projectFilter,
@@ -1079,8 +1093,27 @@ const CompanyAllTaskTasks = () => {
       taskType: taskTypeFilter,
     });
 
-    if (!silent) {
+    const cachedSnapshot = !silent ? readCompanyTaskCache(cacheKey) : null;
+    if (cachedSnapshot) {
+      const cachedTasks = Array.isArray(cachedSnapshot.tasks) ? cachedSnapshot.tasks : [];
+      setTasks(cachedTasks);
+      if (cachedSnapshot.stats) setStats(cachedSnapshot.stats);
+      if (cachedSnapshot.workSummary !== undefined) setWorkSummary(cachedSnapshot.workSummary);
+      if (cachedSnapshot.filterOptions) setFilterOptions(cachedSnapshot.filterOptions);
+      if (cachedSnapshot.pagination) {
+        setTotal(cachedSnapshot.pagination.total || cachedTasks.length);
+        setTotalPages(cachedSnapshot.pagination.totalPages || cachedSnapshot.pagination.pages || 1);
+      } else {
+        setTotal(cachedTasks.length);
+      }
+      setLoading(false);
+      setTasksRefreshing(true);
+    } else if (!silent && tasksRef.current.length === 0) {
       setLoading(true);
+      setTasksRefreshing(false);
+    } else {
+      setLoading(false);
+      setTasksRefreshing(true);
     }
     setError("");
 
@@ -1094,7 +1127,7 @@ const CompanyAllTaskTasks = () => {
         endDate: endDate || undefined,
         fromDate: startDate || undefined,
         toDate: endDate || undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
         status: status !== "all" ? status : undefined,
         priority: priority !== "all" ? priority : undefined,
         project: projectFilter !== "all" ? projectFilter : undefined,
@@ -1171,9 +1204,10 @@ const CompanyAllTaskTasks = () => {
     } finally {
       if (fetchRequestIdRef.current === requestId) {
         setLoading(false);
+        setTasksRefreshing(false);
       }
     }
-  }, [clientFilter, effectiveUserId, endDate, limit, page, priority, projectFilter, search, startDate, status, taskTypeFilter]);
+  }, [clientFilter, debouncedSearch, effectiveUserId, endDate, limit, page, priority, projectFilter, startDate, status, taskTypeFilter]);
 
   // Fetch Attendance for Attendance Tab
   const fetchAttendance = useCallback(async (targetDate) => {
@@ -3832,7 +3866,21 @@ const CompanyAllTaskTasks = () => {
                 </thead>
                 <tbody>
                   {assignedByLoading ? (
-                    <tr><td colSpan={6} className="ato-empty">Loading…</td></tr>
+                    [0, 1, 2, 3].map((idx) => (
+                      <tr key={`ato-skel-${idx}`} className="ctt-skeleton-tr" aria-hidden="true">
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            <span className="ctt-shimmer" style={{ width: "68%", height: 14 }} />
+                            <span className="ctt-shimmer" style={{ width: "46%", height: 11 }} />
+                          </div>
+                        </td>
+                        <td><span className="ctt-shimmer" style={{ width: 96, height: 13 }} /></td>
+                        <td><span className="ctt-shimmer" style={{ width: 58, height: 20, borderRadius: 999 }} /></td>
+                        <td><span className="ctt-shimmer" style={{ width: 74, height: 20, borderRadius: 999 }} /></td>
+                        <td><span className="ctt-shimmer" style={{ width: 88, height: 12 }} /></td>
+                        <td><span className="ctt-shimmer" style={{ width: 76, height: 12 }} /></td>
+                      </tr>
+                    ))
                   ) : assignedByTasks.length === 0 ? (
                     <tr><td colSpan={6} className="ato-empty">No tasks assigned to others for these dates.</td></tr>
                   ) : assignedByTasks.map((task) => {
@@ -4265,10 +4313,20 @@ const CompanyAllTaskTasks = () => {
               </div>
             </section>
 
-            {loading && (
-              <div className="company-task-filter-loading" role="status" aria-live="polite">
-                <span className="company-task-loading-dot" aria-hidden="true" />
-                <span>Finding your tasks <span className="company-task-loading-hint">· This may take a moment</span></span>
+            {(loading || tasksRefreshing) && (
+              <div className="ctt-sync-banner" role="status" aria-live="polite">
+                <div className="ctt-sync-progress-track" aria-hidden="true">
+                  <div className="ctt-sync-progress-bar" />
+                </div>
+                <div className="ctt-sync-banner-content">
+                  <span className="ctt-sync-spinner" aria-hidden="true" />
+                  <span className="ctt-sync-text">
+                    {tasks.length > 0 ? "Updating tasks" : "Syncing employee tasks"}
+                  </span>
+                  <span className="ctt-sync-hint">
+                    {tasks.length > 0 ? "Applying filters & sorting" : "Loading tasks, status & time logs"}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -4280,63 +4338,63 @@ const CompanyAllTaskTasks = () => {
                   className={`task-pill ${status === "all" && taskTypeFilter === "all" ? "active" : ""}`}
                   onClick={() => { setStatus("all"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  All <span className="pill-badge">{stats.total || tasks.length}</span>
+                  All <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : (stats.total || tasks.length)}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill pending ${status === "pending" ? "active" : ""}`}
                   onClick={() => { setStatus(status === "pending" ? "all" : "pending"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  Pending <span className="pill-badge">{stats.pending}</span>
+                  Pending <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : stats.pending}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill in-progress ${status === "in-progress" ? "active" : ""}`}
                   onClick={() => { setStatus(status === "in-progress" ? "all" : "in-progress"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  In Progress <span className="pill-badge">{stats.inProgress}</span>
+                  In Progress <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : stats.inProgress}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill completed ${status === "completed" ? "active" : ""}`}
                   onClick={() => { setStatus(status === "completed" ? "all" : "completed"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  Completed <span className="pill-badge">{stats.completed}</span>
+                  Completed <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : stats.completed}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill onhold ${status === "onhold" ? "active" : ""}`}
                   onClick={() => { setStatus(status === "onhold" ? "all" : "onhold"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  On Hold <span className="pill-badge">{stats.onhold || 0}</span>
+                  On Hold <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : (stats.onhold || 0)}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill overdue ${status === "overdue" ? "active" : ""}`}
                   onClick={() => { setStatus(status === "overdue" ? "all" : "overdue"); setTaskTypeFilter("all"); setPage(1); }}
                 >
-                  Overdue <span className="pill-badge">{stats.overdue}</span>
+                  Overdue <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : stats.overdue}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill personal ${taskTypeFilter === "personal" ? "active" : ""}`}
                   onClick={() => { setTaskTypeFilter(taskTypeFilter === "personal" ? "all" : "personal"); setStatus("all"); setPage(1); }}
                 >
-                  Personal <span className="pill-badge">{personalTasksCount || 0}</span>
+                  Personal <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : (personalTasksCount || 0)}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill project ${taskTypeFilter === "project" ? "active" : ""}`}
                   onClick={() => { setTaskTypeFilter(taskTypeFilter === "project" ? "all" : "project"); setStatus("all"); setPage(1); }}
                 >
-                  Project <span className="pill-badge">{projectTasksCount || 0}</span>
+                  Project <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : (projectTasksCount || 0)}</span>
                 </button>
                 <button
                   type="button"
                   className={`task-pill client ${taskTypeFilter === "client" ? "active" : ""}`}
                   onClick={() => { setTaskTypeFilter(taskTypeFilter === "client" ? "all" : "client"); setStatus("all"); setPage(1); }}
                 >
-                  Client <span className="pill-badge">{clientTasksCount || 0}</span>
+                  Client <span className="pill-badge">{loading && tasks.length === 0 ? <span className="ctt-shimmer ctt-pill-badge-skel" aria-hidden="true" /> : (clientTasksCount || 0)}</span>
                 </button>
               </div>
 
@@ -4389,9 +4447,71 @@ const CompanyAllTaskTasks = () => {
             </div>
 
             {/* Grouped Task Sections */}
-            <section className="company-task-sections">
-              {loading ? (
-                null
+            <section className={`company-task-sections ${(loading || tasksRefreshing) && tasks.length > 0 ? "ctt-is-refreshing" : ""}`}>
+              {loading && tasks.length === 0 ? (
+                <div className="ctt-skeleton-groups" aria-hidden="true">
+                  {[0, 1].map((groupIdx) => (
+                    <div className="task-group-section ctt-skeleton-group" key={groupIdx}>
+                      <div className="task-group-header">
+                        <span className="ctt-shimmer" style={{ width: 10, height: 10, borderRadius: "50%" }} />
+                        <span className="ctt-shimmer" style={{ width: 148, height: 16 }} />
+                      </div>
+                      <div className={taskViewLayout === "grid" ? "ctt-skeleton-grid" : "task-items-list"}>
+                        {[0, 1, 2].map((cardIdx) => (
+                          <div
+                            className="task-row-card ctt-skeleton-task-card"
+                            key={cardIdx}
+                            style={{ animationDelay: `${(groupIdx * 3 + cardIdx) * 40}ms` }}
+                          >
+                            <div className="task-status-bar ctt-skel-accent" />
+                            <div className="task-row-body">
+                              <div className="task-row-top">
+                                <div className="task-row-left-area">
+                                  <span className="ctt-shimmer" style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0 }} />
+                                  <div className="task-title-wrap" style={{ gap: 8, width: "100%" }}>
+                                    <span className="ctt-shimmer" style={{ width: "56%", height: 16 }} />
+                                    <div className="task-row-badges">
+                                      <span className="ctt-shimmer" style={{ width: 78, height: 22, borderRadius: 999 }} />
+                                      <span className="ctt-shimmer" style={{ width: 96, height: 22, borderRadius: 999 }} />
+                                      <span className="ctt-shimmer" style={{ width: 84, height: 22, borderRadius: 999 }} />
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="task-row-center-area">
+                                  <div className="task-assignee-chip">
+                                    <span className="ctt-shimmer" style={{ width: 32, height: 32, borderRadius: "50%" }} />
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                                      <span className="ctt-shimmer" style={{ width: 86, height: 12 }} />
+                                      <span className="ctt-shimmer" style={{ width: 64, height: 10 }} />
+                                    </div>
+                                  </div>
+                                  <div className="task-progress-block">
+                                    <div className="progress-labels">
+                                      <span className="ctt-shimmer" style={{ width: 72, height: 11 }} />
+                                      <span className="ctt-shimmer" style={{ width: 28, height: 11 }} />
+                                    </div>
+                                    <span className="ctt-shimmer" style={{ width: "100%", height: 7, borderRadius: 999 }} />
+                                  </div>
+                                </div>
+                                <div className="task-row-right-area">
+                                  <span className="ctt-shimmer" style={{ width: 68, height: 28, borderRadius: 8 }} />
+                                </div>
+                              </div>
+                              <div className="task-row-bottom-split">
+                                <span className="ctt-shimmer" style={{ width: "44%", height: 12 }} />
+                                <div className="task-row-bottom-right">
+                                  <span className="ctt-shimmer" style={{ width: 82, height: 26, borderRadius: 999 }} />
+                                  <span className="ctt-shimmer" style={{ width: 84, height: 26, borderRadius: 999 }} />
+                                  <span className="ctt-shimmer" style={{ width: 96, height: 28, borderRadius: 8 }} />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               ) : taskGroups.length === 0 ? (
                 <div className="company-task-empty">
                   <FiList size={34} />
@@ -5008,9 +5128,39 @@ const CompanyAllTaskTasks = () => {
             </div>
 
             {attendanceLoading ? (
-              <div className="company-task-loading">
-                <FiRefreshCw className="spin-icon" size={24} />
-                <span>Loading employee attendance records...</span>
+              <div className="ctt-att-loading" role="status" aria-label="Loading employee attendance records">
+                <div className="ctt-sync-banner" style={{ marginBottom: 14 }}>
+                  <div className="ctt-sync-progress-track" aria-hidden="true">
+                    <div className="ctt-sync-progress-bar" />
+                  </div>
+                  <div className="ctt-sync-banner-content">
+                    <span className="ctt-sync-spinner" aria-hidden="true" />
+                    <span className="ctt-sync-text">Syncing attendance records</span>
+                    <span className="ctt-sync-hint">Loading calendar &amp; shift history</span>
+                  </div>
+                </div>
+                {attViewMode === "table" ? (
+                  <div className="ctt-att-table-skel" aria-hidden="true">
+                    {[0, 1, 2, 3, 4].map((idx) => (
+                      <div className="ctt-att-table-row-skel" key={idx} style={{ animationDelay: `${idx * 40}ms` }}>
+                        <span className="ctt-shimmer" style={{ width: 104, height: 13 }} />
+                        <span className="ctt-shimmer" style={{ width: 72, height: 22, borderRadius: 999 }} />
+                        <span className="ctt-shimmer" style={{ width: 64, height: 13 }} />
+                        <span className="ctt-shimmer" style={{ width: 64, height: 13 }} />
+                        <span className="ctt-shimmer" style={{ width: 88, height: 13 }} />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="ctt-att-cal-skel" aria-hidden="true">
+                    {Array.from({ length: 21 }).map((_, idx) => (
+                      <div className="ctt-att-cal-cell-skel" key={idx}>
+                        <span className="ctt-shimmer" style={{ width: 22, height: 13 }} />
+                        <span className="ctt-shimmer" style={{ width: "68%", height: 16, borderRadius: 6 }} />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : attendanceError ? (
               <div className="company-task-error">{attendanceError}</div>

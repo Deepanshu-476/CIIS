@@ -187,6 +187,54 @@ const EmpAssets = () => {
 
   const openStoredImage = openStoredAttachment;
 
+  const triggerBrowserDownload = (href, filename) => {
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = filename || 'attachment';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleDownloadLightboxAttachment = async (lightbox) => {
+    if (!lightbox?.src) return;
+    const filename = lightbox.name || 'attachment';
+
+    if (/^(blob:|data:)/i.test(lightbox.src)) {
+      triggerBrowserDownload(lightbox.src, filename);
+      return;
+    }
+
+    const candidates = [...new Set([
+      lightbox.src,
+      ...(Array.isArray(lightbox.urls) ? lightbox.urls : []),
+    ].filter(Boolean))];
+
+    for (const candidateUrl of candidates) {
+      for (const fetchOptions of [
+        { mode: 'cors', credentials: 'include' },
+        { mode: 'cors', credentials: 'omit' },
+      ]) {
+        try {
+          const response = await fetch(candidateUrl, fetchOptions);
+          if (!response.ok) continue;
+          const blob = await response.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          triggerBrowserDownload(blobUrl, filename);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+          return;
+        } catch {
+          // Try next credentials mode or fallback URL.
+        }
+      }
+    }
+
+    // Fallback: ask the backend static middleware to send Content-Disposition: attachment
+    const separator = lightbox.src.includes('?') ? '&' : '?';
+    const downloadUrl = `${lightbox.src}${separator}download=1&filename=${encodeURIComponent(filename)}`;
+    triggerBrowserDownload(downloadUrl, filename);
+  };
+
   const openPendingAttachment = (item) => {
     if (!item?.file) return;
     const isPdf = item.file.type === 'application/pdf' || item.file.name.toLowerCase().endsWith('.pdf');
@@ -2017,14 +2065,15 @@ const EmpAssets = () => {
                 >
                   <FiExternalLink />
                 </a>
-                <a
-                  href={commentLightbox.src}
-                  download={commentLightbox.name}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadLightboxAttachment(commentLightbox)}
                   className="EmpAssets-lightbox-header-btn"
                   title="Download"
+                  aria-label="Download attachment"
                 >
                   <FiDownload />
-                </a>
+                </button>
                 <button type="button" onClick={() => setCommentLightbox(null)} aria-label="Close preview">
                   <FiX />
                 </button>
@@ -2052,13 +2101,13 @@ const EmpAssets = () => {
                   <h3>{commentLightbox.name}</h3>
                   <p>Direct browser preview for this document format is not supported. You can download it to view or open in a new tab.</p>
                   <div className="EmpAssets-doc-actions">
-                    <a
-                      href={commentLightbox.src}
-                      download={commentLightbox.name}
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadLightboxAttachment(commentLightbox)}
                       className="EmpAssets-btn EmpAssets-btn-doc-download"
                     >
                       <FiDownload /> Download Document
-                    </a>
+                    </button>
                     <a
                       href={commentLightbox.src}
                       target="_blank"

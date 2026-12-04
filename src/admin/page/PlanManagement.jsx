@@ -1,4 +1,5 @@
 import { accountStorage } from '../../utils/authSession';
+import { canonicalAssetPageKey } from '../../utils/assetPageKey';
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Box, Chip, CircularProgress, Grid, LinearProgress, Stack } from "@mui/material";
 import {
@@ -266,7 +267,7 @@ export default function PlanManagement() {
       aiDailyTokenLimit: tokenLim,
       aiDailyCallLimit: callLim,
       aiDailySttLimit: sttLim,
-      allowedPages: Array.isArray(plan.allowedPages) ? plan.allowedPages : [],
+      allowedPages: Array.isArray(plan.allowedPages) ? [...new Set(plan.allowedPages.map(canonicalAssetPageKey))] : [],
       allowedSuperAdminPages: Array.isArray(plan.allowedSuperAdminPages) ? plan.allowedSuperAdminPages : [],
       isActive: plan.isActive !== false,
     });

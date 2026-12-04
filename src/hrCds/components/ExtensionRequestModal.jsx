@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiAlertCircle, FiSend, FiX } from 'react-icons/fi';
+import {
+  FiAlertCircle,
+  FiArrowRight,
+  FiCalendar,
+  FiClock,
+  FiFolder,
+  FiSend,
+  FiX,
+} from 'react-icons/fi';
 import axios from '../../utils/axiosConfig';
 import './ExtensionRequestModal.css';
 
@@ -8,12 +16,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const QUICK_DAYS = [1, 2, 3, 5, 7, 14];
 
 const ENTITY_LABELS = {
-  project: 'Project',
-  project_task: 'Project task',
-  client: 'Client task',
-  assigned: 'Assigned task',
-  self: 'Self task',
+  project: 'Project Deadline',
+  project_task: 'Project Task',
+  client: 'Client Task',
+  assigned: 'Assigned Task',
+  self: 'Personal Task',
 };
+
+const QUICK_REASONS = [
+  'Client feedback pending',
+  'Dependency delay',
+  'Additional QA / scope',
+];
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -46,7 +60,6 @@ const parseTargetDate = (value, isProject) => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-// Extensions are counted from the current deadline, or from now if it has already passed.
 const getBaseMs = (currentDueDate) => {
   const now = Date.now();
   const currentMs = currentDueDate ? new Date(currentDueDate).getTime() : 0;
@@ -62,7 +75,7 @@ const formatDelta = (currentDueDate, target) => {
     return `+${days} ${days === 1 ? 'day' : 'days'}`;
   }
   const hrs = Math.max(1, Math.round(diffMs / (60 * 60 * 1000)));
-  return `+${hrs} ${hrs === 1 ? 'hour' : 'hours'}`;
+  return `+${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`;
 };
 
 const ExtensionRequestModal = ({
@@ -121,16 +134,16 @@ const ExtensionRequestModal = ({
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!customDate || !targetDate) {
-      setError('Please select the new date.');
+      setError('Please select a new date.');
       return;
     }
     if (targetDate.getTime() <= Date.now()) {
-      setError('The new date must be in the future.');
+      setError('Requested date must be in the future.');
       return;
     }
     const currentMs = currentDueDate ? new Date(currentDueDate).getTime() : 0;
     if (currentMs > Date.now() && targetDate.getTime() <= currentMs) {
-      setError('The new date must be after the current due date.');
+      setError('New due date must be after the current due date.');
       return;
     }
 
@@ -149,14 +162,14 @@ const ExtensionRequestModal = ({
       if (onSubmitted) onSubmitted(res.data?.request || null);
       if (onClose) onClose();
     } catch (err) {
-      setError(err?.response?.data?.message || 'Could not send the extension request. Please try again.');
+      setError(err?.response?.data?.message || 'Could not send extension request. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const minDateValue = toInputValue(new Date(Date.now() + (isProject ? 60 : 5 * 60) * 1000));
-  const heading = isProject ? 'Extend project end date' : 'Extend due date';
+  const heading = isProject ? 'Extend Project End Date' : 'Request Due Date Extension';
 
   return createPortal(
     <div
@@ -167,32 +180,68 @@ const ExtensionRequestModal = ({
     >
       <div className="erm-dialog" role="dialog" aria-modal="true" aria-labelledby="erm-title">
         <header className="erm-header">
-          <div>
-            <h2 id="erm-title">{heading}</h2>
-            <p>Your request will be reviewed by Company All Task approvers.</p>
+          <div className="erm-header-main">
+            <span className="erm-header-icon" aria-hidden="true">
+              <FiCalendar size={18} />
+            </span>
+            <div className="erm-header-copy">
+              <span className="erm-header-kicker">{ENTITY_LABELS[entityType] || 'Task'}</span>
+              <h2 id="erm-title">{heading}</h2>
+              <p>Sent directly to Company All Task approvers for review</p>
+            </div>
           </div>
           <button type="button" className="erm-close" onClick={close} aria-label="Close">
-            <FiX size={18} />
+            <FiX size={17} />
           </button>
         </header>
 
         <form className="erm-form" onSubmit={handleSubmit} noValidate>
           <div className="erm-body">
             <section className="erm-context">
-              <span className="erm-context-type">{ENTITY_LABELS[entityType] || 'Task'}</span>
-              <div className="erm-context-title" title={title}>
-                {title || (isProject ? 'Untitled project' : 'Untitled task')}
+              <div className="erm-context-head">
+                <div className="erm-context-title" title={title}>
+                  {title || (isProject ? 'Untitled project' : 'Untitled task')}
+                </div>
+                {subtitle && (
+                  <span className="erm-project-pill">
+                    <FiFolder size={11} />
+                    <span>{subtitle}</span>
+                  </span>
+                )}
               </div>
-              <div className="erm-context-meta">
-                {subtitle && <span>{subtitle}</span>}
-                <span>
-                  Current due <strong>{formatReadableDate(currentDueDate, isProject)}</strong>
+
+              <div className="erm-timeline">
+                <div className="erm-date-card">
+                  <span className="erm-date-kicker">
+                    <FiClock size={11} />
+                    <span>Current Due</span>
+                  </span>
+                  <strong className="erm-date-val">
+                    {formatReadableDate(currentDueDate, isProject)}
+                  </strong>
+                </div>
+
+                <span className="erm-timeline-arrow" aria-hidden="true">
+                  <FiArrowRight size={13} />
                 </span>
+
+                <div className="erm-date-card is-new">
+                  <div className="erm-date-kicker-row">
+                    <span className="erm-date-kicker">Requested</span>
+                    {deltaLabel && <span className="erm-delta">{deltaLabel}</span>}
+                  </div>
+                  <strong className="erm-date-val is-accent">
+                    {targetDate ? formatReadableDate(targetDate, isProject) : 'Select date'}
+                  </strong>
+                </div>
               </div>
             </section>
 
             <div className="erm-field">
-              <span className="erm-label" id="erm-extend-label">Extend by</span>
+              <div className="erm-label-row">
+                <span className="erm-label" id="erm-extend-label">Quick extend by</span>
+                <span className="erm-optional">From current deadline</span>
+              </div>
               <div className="erm-segment" role="radiogroup" aria-labelledby="erm-extend-label">
                 {QUICK_DAYS.map((days) => (
                   <button
@@ -203,7 +252,7 @@ const ExtensionRequestModal = ({
                     className={`erm-segment-item${selectedDays === days ? ' is-active' : ''}`}
                     onClick={() => applyDays(days)}
                   >
-                    {days}d
+                    +{days}d
                   </button>
                 ))}
               </div>
@@ -226,12 +275,6 @@ const ExtensionRequestModal = ({
                 }}
                 required
               />
-              {targetDate && deltaLabel && (
-                <p className="erm-hint">
-                  Moves the deadline to <strong>{formatReadableDate(targetDate, isProject)}</strong>
-                  <span className="erm-delta">{deltaLabel}</span>
-                </p>
-              )}
             </div>
 
             <div className="erm-field">
@@ -248,8 +291,20 @@ const ExtensionRequestModal = ({
                 maxLength={500}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Briefly explain why more time is needed"
+                placeholder="Briefly explain why extra time is needed..."
               />
+              <div className="erm-presets">
+                {QUICK_REASONS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`erm-preset${reason.trim() === preset ? ' is-selected' : ''}`}
+                    onClick={() => setReason(preset)}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {error && (
@@ -265,8 +320,8 @@ const ExtensionRequestModal = ({
               Cancel
             </button>
             <button type="submit" className="erm-btn erm-btn-primary" disabled={submitting}>
-              {submitting ? <span className="erm-spinner" aria-hidden="true" /> : <FiSend size={15} />}
-              <span>{submitting ? 'Sending…' : 'Send request'}</span>
+              {submitting ? <span className="erm-spinner" aria-hidden="true" /> : <FiSend size={14} />}
+              <span>{submitting ? 'Sending…' : 'Send Request'}</span>
             </button>
           </footer>
         </form>

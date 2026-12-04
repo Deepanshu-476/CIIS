@@ -5989,6 +5989,53 @@
     white-space: nowrap;
 }
 
+/* Laptop / Desktop table action buttons in clean 2x2 pairs */
+.user-create-task-table .user-create-task-action-buttons {
+    display: grid !important;
+    grid-template-columns: repeat(2, 32px) !important;
+    gap: 6px !important;
+    align-items: center !important;
+    justify-content: start !important;
+    width: max-content !important;
+}
+
+.user-create-task-table .user-create-task-action-buttons .user-create-task-action-button {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 8px !important;
+}
+
+/* Task Details Modal: dedicated full-width Extension section */
+.task-details-extension-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.task-details-extension-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.task-details-extension-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.task-details-extension-section .ext-status-note {
+    margin-top: 2px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
 /* Base Card Styling (applies to BOTH Tablet < 1024px AND Mobile < 768px) */
 .user-create-task-responsive-cards-grid {
     display: grid;

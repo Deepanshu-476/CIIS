@@ -574,9 +574,9 @@ const ExtensionRequestsPanel = ({ userId = '', onCountsChange, onDecisionSuccess
               onClick={() => changeStatus(tab.key)}
             >
               <span>{tab.label}</span>
-              {tab.key === 'pending' && counts.pending > 0 && (
-                <span className="xr-count is-pending">{counts.pending}</span>
-              )}
+              <span className={`xr-count is-${tab.key}`}>
+                {counts[tab.key] ?? 0}
+              </span>
             </button>
           ))}
         </div>
@@ -645,14 +645,16 @@ const ExtensionRequestsPanel = ({ userId = '', onCountsChange, onDecisionSuccess
           {(() => {
             let index = 0;
             return groupRequests(requests).map((group) => (
-              <React.Fragment key={group.key}>
+              <div className="xr-group" key={group.key}>
                 <div className="xr-group-label">
                   <span>{group.label}</span>
                   <span className="xr-group-line" aria-hidden="true" />
                   <span className="xr-group-count">{group.items.length}</span>
                 </div>
-                {group.items.map((item) => renderCard(item, index++))}
-              </React.Fragment>
+                <div className="xr-group-grid">
+                  {group.items.map((item) => renderCard(item, index++))}
+                </div>
+              </div>
             ));
           })()}
         </div>

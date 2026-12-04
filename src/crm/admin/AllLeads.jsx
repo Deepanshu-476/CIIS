@@ -112,8 +112,19 @@ export default function AllLeads() {
     const options = teamMembers.map(member => {
       const rawName = member.name || (member.email ? member.email.split('@')[0] : 'Team Member');
       const formattedName = formatName(rawName);
-      const roleName = member.jobRole || member.role || member.companyRole || '';
-      const cleanRole = roleName && !['client', 'user'].includes(roleName.toLowerCase()) ? formatName(roleName) : '';
+      const isObjectId = (val) => /^[a-f0-9]{24}$/i.test(String(val || '').trim());
+      const roleCandidates = [
+        typeof member.jobRole === 'object' ? (member.jobRole?.name || member.jobRole?.title) : '',
+        member.jobRoleName,
+        typeof member.jobRole === 'string' ? member.jobRole : '',
+        member.designation,
+        member.companyRole,
+        member.role,
+      ];
+      const rawRole = roleCandidates
+        .map(v => String(v || '').trim())
+        .find(v => v && !isObjectId(v) && !['client', 'user', 'employee'].includes(v.toLowerCase())) || '';
+      const cleanRole = rawRole ? formatName(rawRole.replace(/[_-]+/g, ' ')) : '';
 
       return {
         value: member._id,
@@ -890,13 +901,17 @@ export default function AllLeads() {
             <form onSubmit={handleSaveAssignment} className="al-assign-form">
               <div className="al-assign-lead-card">
                 <div className="al-assign-lead-info">
-                  <strong>{assignModalLead.name}</strong>
-                  <span>{assignModalLead.phone} &bull; {assignModalLead.type}</span>
+                  <strong>{assignModalLead.name || 'Unnamed Lead'}</strong>
+                  <span>
+                    {assignModalLead.phone || 'No phone'}
+                    {assignModalLead.type && assignModalLead.type !== '-' ? ` • ${assignModalLead.type}` : ''}
+                  </span>
                 </div>
                 <div className="al-assign-current-badge">
-                  <span className="al-assign-current-lbl">Currently:</span>
+                  <span className="al-assign-current-lbl">Currently</span>
                   <span className={`al-modal-assigned-pill ${assignModalLead.assignedTo === 'Unassigned' ? 'is-unassigned' : ''}`}>
-                    <FiUser size={12} /> {formatName(assignModalLead.assignedTo)}
+                    <FiUser size={12} />
+                    <span>{formatName(assignModalLead.assignedTo)}</span>
                   </span>
                 </div>
               </div>
@@ -904,7 +919,7 @@ export default function AllLeads() {
               {teamError && <div role="alert" className="al-err mb-3">{teamError}</div>}
               {assignError && <div role="alert" className="al-err mb-3">{assignError}</div>}
 
-              <div className="al-field mb-4">
+              <div className="al-field al-assign-field">
                 <label htmlFor="al-assignment-member">
                   Select Company User <span className="req">*</span>
                 </label>
@@ -958,16 +973,20 @@ export default function AllLeads() {
               </div>
 
               {assignModalLead.assignedUserId && assignTargetUserId !== 'unassign' && assignTargetUserId !== assignModalLead.assignedUserId && (
-                <div className="al-field mb-4">
-                  <label htmlFor="al-transfer-reason">Transfer Reason <span className="req">*</span></label>
+                <div className="al-field al-assign-field">
+                  <div className="al-assign-label-row">
+                    <label htmlFor="al-transfer-reason">Transfer Reason <span className="req">*</span></label>
+                    <span className="al-assign-char-count">{transferReason.length}/500</span>
+                  </div>
                   <textarea
                     id="al-transfer-reason"
+                    className="al-transfer-textarea"
                     value={transferReason}
                     onChange={event => setTransferReason(event.target.value)}
                     maxLength={500}
                     rows={3}
                     disabled={assignLoading}
-                    placeholder="Why is this lead being transferred?"
+                    placeholder="Explain why this lead is being transferred..."
                     required
                   />
                   <span className="al-hint-text">This reason will be saved in transfer history.</span>

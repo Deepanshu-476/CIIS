@@ -8756,29 +8756,43 @@ const UserCreateTask = () => {
                     <FiCalendar />
                     <span>Due Date</span>
                     <strong>{formatDueDateTime(detailDueDate)}</strong>
-                    {(() => {
-                      const extReq = myExtensionByTarget[getTaskExtensionKey(selectedTaskDetails)];
-                      const canRequest = canRequestExtensionForTask(selectedTaskDetails);
-                      return (
-                        <>
-                          {extReq && <ExtensionStatusNote request={extReq} />}
-                          {canRequest && extReq?.status !== 'pending' && (
-                            <button
-                              type="button"
-                              className="user-create-task-button user-create-task-button-outlined task-details-extend-button"
-                              onClick={() => openExtensionModal(selectedTaskDetails)}
-                            >
-                              <FiCalendar size={11} /> {extReq ? 'Request Again' : 'Extend Date'}
-                            </button>
-                          )}
-                        </>
-                      );
-                    })()}
                   </div>
                   <div><FiUser /><span>Task Type</span><strong>{detailSource === 'self' ? 'Personal' : detailSource === 'client' ? 'Client Task' : detailSource === 'project' ? 'Project Task' : 'Assigned Task'}</strong></div>
                   <div><FiCheckSquare /><span>Checkpoints</span><strong>{completedCheckpoints}/{detailCheckpoints.length}</strong></div>
                   <div><FiPaperclip /><span>Files</span><strong>{detailFiles.length}</strong></div>
                 </div>
+
+                {(() => {
+                  const extReq = myExtensionByTarget[getTaskExtensionKey(selectedTaskDetails)];
+                  const canRequest = canRequestExtensionForTask(selectedTaskDetails);
+                  if (!extReq && !canRequest) return null;
+                  return (
+                    <div className="task-details-description task-details-extension-section">
+                      <div className="task-details-extension-header">
+                        <span className="task-details-extension-title">
+                          <FiCalendar size={13} /> Due Date Extension
+                        </span>
+                        {canRequest && extReq?.status !== 'pending' && (
+                          <button
+                            type="button"
+                            className="user-create-task-button user-create-task-button-outlined"
+                            style={{ padding: '4px 10px', fontSize: '12px' }}
+                            onClick={() => openExtensionModal(selectedTaskDetails)}
+                          >
+                            <FiCalendar size={12} /> {extReq ? 'Request Again' : 'Extend Date'}
+                          </button>
+                        )}
+                      </div>
+                      {extReq ? (
+                        <ExtensionStatusNote request={extReq} />
+                      ) : (
+                        <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '13px' }}>
+                          No extension requested yet
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {Boolean(selectedTaskDetails.isRecurring || (selectedTaskDetails.repeatPattern && selectedTaskDetails.repeatPattern !== 'none')) && (
                   <div className="task-details-info-row">

@@ -8,6 +8,7 @@ import {
   FiUpload,
   FiPlusCircle,
   FiEye,
+  FiEdit2,
   FiUser,
   FiCalendar,
   FiX,
@@ -58,6 +59,24 @@ export default function AllLeads() {
   const [leads, setLeads] = useState([]);
   const [teamMembers, setTeamMembers] = useState([]);
   const [teamError, setTeamError] = useState('');
+  const [editLead, setEditLead] = useState(null);
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const editFields = ['name', 'phone', 'email', 'gender', 'leadDate', 'address', 'remarks', 'customField1', 'customField2', 'customField3', 'customField4', 'customField5'];
+  const saveLead = async event => {
+    event.preventDefault();
+    if (editSaving) return;
+    setEditSaving(true);
+    setEditError('');
+    try {
+      const payload = Object.fromEntries(editFields.map(key => [key, editLead[key] || '']));
+      const { data } = await api.put(`/crm/leads/${editLead.id}`, payload);
+      setLeads(current => current.map(item => item.id === editLead.id ? mapLead({ ...item, ...data.item }) : item));
+      setEditLead(null);
+    } catch (error) {
+      setEditError(error.response?.data?.message || 'Could not update lead.');
+    } finally { setEditSaving(false); }
+  };
 
   // Assignment Modal State
   const [assignModalLead, setAssignModalLead] = useState(null);
@@ -510,6 +529,9 @@ export default function AllLeads() {
                       >
                         <FiEye size={14} />
                       </button>
+                      <button type="button" className="al-btn-eye" title="Edit Lead" aria-label="Edit Lead" onClick={() => { setEditError(''); setEditLead({ ...item }); }}>
+                        <FiEdit2 size={14} />
+                      </button>
                       <button
                         className="al-btn-assign"
                         onClick={() => {
@@ -545,6 +567,23 @@ export default function AllLeads() {
           </div>
         </div>
       </section>
+
+      {editLead && (
+        <div className="al-modal-overlay" onClick={() => !editSaving && setEditLead(null)}>
+          <div className="al-modal-content" onClick={event => event.stopPropagation()}>
+            <header className="al-modal-header"><h3>Edit Lead</h3><button type="button" className="al-modal-close" aria-label="Close" onClick={() => setEditLead(null)} disabled={editSaving}><FiX size={18} /></button></header>
+            <form onSubmit={saveLead}>
+              <div className="al-modal-body al-edit-form">
+                {editFields.map(key => <label key={key}>{({ name: 'Full Name', phone: 'Phone *', email: 'Email', gender: 'Gender', leadDate: 'Lead Date', address: 'Address', remarks: 'Remarks', customField1: 'Custom Field 1', customField2: 'Custom Field 2', customField3: 'Custom Field 3', customField4: 'Custom Field 4', customField5: 'Custom Field 5' })[key]}
+                  {key === 'gender' ? <select value={editLead[key] || ''} onChange={event => setEditLead({ ...editLead, [key]: event.target.value })}><option value="">Select gender</option><option>Male</option><option>Female</option><option>Other</option></select> : <input type={key === 'leadDate' ? 'date' : key === 'email' ? 'email' : 'text'} value={editLead[key] || ''} onChange={event => setEditLead({ ...editLead, [key]: event.target.value })} />}
+                </label>)}
+                {editError && <p role="alert">{editError}</p>}
+                <button type="submit" className="al-btn-assign" disabled={editSaving}>{editSaving ? 'Saving...' : 'Save Changes'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Lead Details Modal */}
       {selectedLead && (

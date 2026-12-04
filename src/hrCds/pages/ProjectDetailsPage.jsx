@@ -8,6 +8,8 @@ import { FALLBACK_API_URL } from "../../config";
 import "../Css/ProjectDetailsPage.css";
 import TaskReminderControl, { buildReminderPayload, createDefaultReminderSettings, normalizeReminderSettings } from '../components/TaskReminderControl';
 import ProjectBulkImportModal from '../components/ProjectBulkImportModal';
+import ExtensionRequestModal from '../components/ExtensionRequestModal';
+import { ExtensionStatusPill } from '../components/ExtensionStatusPill';
 import { canViewManageProjects } from '../components/PageAccessGate';
 import { downloadBackendReport, exportToPdf } from '../../utils/exportUtils';
 import {
@@ -316,6 +318,33 @@ const ProjectDetailsPage = () => {
   // One dialog for: ask-time, extend, delegate, manager-done, set-end-date, close-project
   const [actionDialog, setActionDialog] = useState(null);
   const [actionSaving, setActionSaving] = useState(false);
+  const [extensionModal, setExtensionModal] = useState(null); // { entityType, taskId?, projectId, title, currentDueDate }
+  const [myExtensionByTarget, setMyExtensionByTarget] = useState({});
+
+  const loadMyExtensions = async () => {
+    try {
+      const res = await axios.get("/tasks/all/extension-requests/my-status", { noCache: true, _skipErrorNotify: true });
+      if (res.data?.byTarget) setMyExtensionByTarget(res.data.byTarget);
+    } catch {
+      // non-fatal
+    }
+  };
+
+  useEffect(() => {
+    loadMyExtensions();
+    let lastFetchAt = Date.now();
+    const refetchIfStale = () => {
+      if (document.visibilityState === "hidden" || Date.now() - lastFetchAt < 3 * 1000) return;
+      lastFetchAt = Date.now();
+      loadMyExtensions();
+    };
+    window.addEventListener("focus", refetchIfStale);
+    document.addEventListener("visibilitychange", refetchIfStale);
+    return () => {
+      window.removeEventListener("focus", refetchIfStale);
+      document.removeEventListener("visibilitychange", refetchIfStale);
+    };
+  }, [projectId]);
 
   const [stats, setStats] = useState({
     totalTasks: 0,
@@ -864,7 +893,14 @@ const ProjectDetailsPage = () => {
       return;
     }
     if (action.key === "ask-time") {
-      setActionDialog({ type: "ask-time", task, days: 3, reason: "" });
+      // Same request flow as every other task: goes to Company All Task approvers + project managers.
+      setExtensionModal({
+        entityType: "project_task",
+        taskId: task._id,
+        projectId,
+        title: task.title || "Project Task",
+        currentDueDate: getTaskDueDate(task),
+      });
       return;
     }
     if (action.key === "extend") {
@@ -2215,6 +2251,10 @@ const ProjectDetailsPage = () => {
   const renderTaskActions = (task, { size = "md" } = {}) => {
     const steps = getTaskNextSteps(task, viewer);
     const pendingRequest = getPendingExtensionRequest(task);
+    const unifiedExt = myExtensionByTarget[`project_task:${projectId}:${task._id}`];
+    const hasPending = Boolean(pendingRequest || unifiedExt?.status === "pending");
+    const taskStatusLower = String(task?.status || "").trim().toLowerCase();
+    const isTaskClosed = ["completed", "approved", "cancelled"].includes(taskStatusLower);
     return (
       <div className={`pdv-actions pdv-actions-${size}`} onClick={(e) => e.stopPropagation()}>
         {steps.lock && (
@@ -2236,6 +2276,27 @@ const ProjectDetailsPage = () => {
             {action.label}
           </button>
         ))}
+        {(unifiedExt || pendingRequest) && (
+          <ExtensionStatusPill request={unifiedExt || { ...pendingRequest, status: "pending" }} />
+        )}
+        {!isTaskClosed && !hasPending && !steps.actions.some((a) => a.key === "ask-time" || a.key === "extend") && (
+          <button
+            type="button"
+            className="pdv-btn pdv-btn-outline"
+            disabled={loading.tasks || actionSaving}
+            onClick={() =>
+              setExtensionModal({
+                entityType: "project_task",
+                taskId: task._id,
+                projectId,
+                title: task.title || "Project Task",
+                currentDueDate: getTaskDueDate(task),
+              })
+            }
+          >
+            <FiCalendar /> Extend Date
+          </button>
+        )}
         {pendingRequest && !steps.managerLate && (
           <span className="pdv-muted">Waiting for your manager</span>
         )}
@@ -2506,7 +2567,7 @@ const ProjectDetailsPage = () => {
             <span>{projectDetails.projectName}</span>
           </nav>
           <h1 className="pdv-title">{projectDetails.projectName}</h1>
-          <div className="pdv-meta">
+          <div className="pdv-meta" style={{ flexWrap: "wrap", gap: 10 }}>
             <span className={`pdv-health pdv-health-${projectHealth.key}`}>{projectHealth.label}</span>
             <span className={`pdv-tag pdv-priority-${String(projectDetails.priority || "medium").toLowerCase()}`}>
               {String(projectDetails.priority || "Medium").replace(/^\w/, (c) => c.toUpperCase())} priority
@@ -2561,6 +2622,32 @@ const ProjectDetailsPage = () => {
                 <strong>not set</strong>
               )}
             </span>
+            {(() => {
+              const projectExt = myExtensionByTarget[`project:${projectId}`];
+              const canExtendProject = !["completed", "cancelled"].includes(String(projectDetails.status || "").toLowerCase());
+              return (
+                <>
+                  {projectExt && <ExtensionStatusPill request={projectExt} />}
+                  {canExtendProject && projectExt?.status !== "pending" && (
+                    <button
+                      type="button"
+                      className="pdv-btn pdv-btn-outline"
+                      style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+                      onClick={() =>
+                        setExtensionModal({
+                          entityType: "project",
+                          projectId,
+                          title: projectDetails.projectName || "Project",
+                          currentDueDate: projectDetails.endDate || null,
+                        })
+                      }
+                    >
+                      <FiCalendar /> Request End Date Extension
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
           {projectDetails.description && projectDetails.description.trim() !== projectDetails.projectName && (
             <p className="pdv-desc">{projectDetails.description}</p>
@@ -4233,6 +4320,31 @@ const ProjectDetailsPage = () => {
       )}
 
       {/* Project Bulk Import Modal */}
+      {extensionModal && (
+        <ExtensionRequestModal
+          open={Boolean(extensionModal)}
+          onClose={() => setExtensionModal(null)}
+          entityType={extensionModal.entityType}
+          taskId={extensionModal.taskId || null}
+          projectId={extensionModal.projectId}
+          title={extensionModal.title}
+          subtitle={extensionModal.entityType === "project_task" ? `Project: ${projectDetails?.projectName || ""}` : ""}
+          currentDueDate={extensionModal.currentDueDate}
+          onSubmitted={(created) => {
+            if (created) {
+              const key =
+                extensionModal.entityType === "project"
+                  ? `project:${projectId}`
+                  : `project_task:${projectId}:${extensionModal.taskId}`;
+              setMyExtensionByTarget((prev) => ({ ...prev, [key]: created }));
+            }
+            loadMyExtensions();
+            loadProjectDetails(projectId);
+            showSnackbar("Extension request sent for approval.", "success");
+          }}
+        />
+      )}
+
       <ProjectBulkImportModal
         isOpen={isBulkImportOpen}
         onClose={() => setIsBulkImportOpen(false)}

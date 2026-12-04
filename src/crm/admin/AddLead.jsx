@@ -108,16 +108,11 @@ export default function AddLead({
     const newErrors = {};
 
     const formattedFullName = toTitleCase(form.fullName);
-    if (!formattedFullName) newErrors.fullName = 'Full Name is required';
-    if (!form.email.trim()) newErrors.email = 'Email is required';
     if (!form.phone.trim()) {
       newErrors.phone = 'Phone number is required';
     } else if (!/^\d{10}$/.test(form.phone)) {
       newErrors.phone = 'Enter a valid 10-digit phone number';
     }
-    if (!form.leadDate) newErrors.leadDate = 'Lead Date is required';
-    if (!form.leadSource) newErrors.leadSource = 'Lead Source is required';
-    if (!form.leadType) newErrors.leadType = 'Lead Type is required';
 
     setErrors(newErrors);
 
@@ -168,7 +163,6 @@ export default function AddLead({
 
         <form onSubmit={handleSubmit} noValidate className="al-card-body">
           {apiError && <div role="alert" className="al-err">{apiError} <button type="button" disabled={loading || saving} onClick={() => setReload(v => v+1)}>Reload options</button></div>}
-          {!loading && !apiError && (!options.types.length || !options.sources.length) && <p role="status">{setupHint || <>Add an active <a href="/ciisUser/crm/admin/lead-types">Lead Type</a> and <a href="/ciisUser/crm/admin/lead-sources">Lead Source</a> before saving a lead.</>}</p>}
           {/* Section 1: BASIC INFORMATION */}
           <div className="al-section">
             <div className="al-section-title">
@@ -179,7 +173,7 @@ export default function AddLead({
             <div className="al-grid grid-3">
               <div className="al-field">
                 <label>
-                  Full Name <span className="req">*</span>
+                  Full Name
                 </label>
                 <input
                   type="text"
@@ -195,7 +189,7 @@ export default function AddLead({
 
               <div className="al-field">
                 <label>
-                  Email <span className="req">*</span>
+                  Email
                 </label>
                 <input
                   type="email"
@@ -248,7 +242,7 @@ export default function AddLead({
 
               <div className="al-field">
                 <label>
-                  Lead Date <span className="req">*</span>
+                  Lead Date
                 </label>
                 <input
                   type="date"
@@ -286,7 +280,7 @@ export default function AddLead({
             <div className="al-grid grid-2-limited">
               <div className="al-field">
                 <label>
-                  Lead Source <span className="req">*</span>
+                  Lead Source
                 </label>
                 <select
                   name="leadSource"
@@ -302,7 +296,7 @@ export default function AddLead({
 
               <div className="al-field">
                 <label>
-                  Lead Type <span className="req">*</span>
+                  Lead Type
                 </label>
                 <select
                   name="leadType"
@@ -415,7 +409,7 @@ export default function AddLead({
 
           {/* Form Action Buttons */}
           <div className="al-form-actions">
-            <button type="submit" disabled={saving || loading || savedSuccess || !options.types.length || !options.sources.length} className="al-btn-save">
+            <button type="submit" disabled={saving || loading || savedSuccess} className="al-btn-save">
               <FiSave size={14} /> {saving ? 'Saving...' : 'Save Lead'}
             </button>
             <button

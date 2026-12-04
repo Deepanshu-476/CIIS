@@ -13,10 +13,15 @@ import {
   FiXCircle, FiFilter, FiSearch, FiLogOut, FiMessageCircle,
   FiBarChart2, FiTrendingUp, FiList, FiPause, FiTarget, FiUsers,
   FiSlash, FiImage, FiCamera, FiTrash2, FiZoomIn, FiCheckSquare,
-  FiGlobe, FiSun, FiRotateCcw, FiAlertTriangle, FiFlag, FiArrowDownCircle
+  FiGlobe, FiSun, FiRotateCcw, FiAlertTriangle, FiFlag, FiArrowDownCircle,
+  FiRepeat
 } from 'react-icons/fi';
 import "../Css/TaskManagement.css";
+import "../Css/TaskManagementPolish.css";
 import TaskDetailsModal from '../components/TaskDetailsModal';
+import ExtensionRequestModal from '../components/ExtensionRequestModal';
+import { ExtensionStatusPill, ExtensionStatusNote } from '../components/ExtensionStatusPill';
+import DownwardStatusSelect from '../components/DownwardStatusSelect';
 import API_URL, { UPLOAD_FALLBACK_ORIGINS } from '../../config';
 import { getCompanyScopedClientParams } from '../utils/clientPortalData';
 import { getStoredUploadUrl } from '../utils/storedUploadUrl';
@@ -1239,6 +1244,10 @@ const UserCreateTask = () => {
     settings: createDefaultReminderSettings(),
     saving: false,
   });
+  const [extensionModal, setExtensionModal] = useState({ open: false, task: null });
+  const [myExtensionByTarget, setMyExtensionByTarget] = useState({});
+  const extensionStatusLoadedRef = useRef(false);
+  const seenApprovedExtensionsRef = useRef(null);
   const [reminderConfirmPopup, setReminderConfirmPopup] = useState({
     open: false,
     title: '',
@@ -1294,6 +1303,24 @@ const UserCreateTask = () => {
   const snackbarTimerRef = useRef(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [isTablet, setIsTablet] = useState(window.innerWidth >= 768 && window.innerWidth < 1024);
+  // The page's own width decides table vs cards (not the window), because the sidebar,
+  // a small Mac window or Windows display scaling eat into it. Laptops (MacBook included)
+  // get the compact table; only really narrow pages fall back to the task cards.
+  const [isNarrowContent, setIsNarrowContent] = useState(false);
+  const pageResizeObserverRef = useRef(null);
+  const pageContainerRef = useCallback((node) => {
+    if (pageResizeObserverRef.current) {
+      pageResizeObserverRef.current.disconnect();
+      pageResizeObserverRef.current = null;
+    }
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width || node.clientWidth;
+      setIsNarrowContent(width < 960);
+    });
+    observer.observe(node);
+    pageResizeObserverRef.current = observer;
+  }, []);
   const selectedTaskFiles = useMemo(() => Array.from(newTask.files || []), [newTask.files]);
   const recurringRepeatDays = [
     { value: 'monday', label: 'Mon' },
@@ -1568,7 +1595,7 @@ const UserCreateTask = () => {
             {/* Recurring interval option */}
             <div className="task-reminder-field-block">
               <label className="task-reminder-field-label">
-                🔁 Repeat Reminder Every (Interval in Minutes):
+                <FiRepeat className="tm-date-icon" size={13} />Repeat Reminder Every (Interval in Minutes):
               </label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -1642,7 +1669,7 @@ const UserCreateTask = () => {
               </div>
               {normalized.repeatIntervalMinutes && (
                 <div className="task-reminder-preview-12h" style={{ marginTop: '6px' }}>
-                  🔁 Repeats every <strong>{normalized.repeatIntervalMinutes} minutes</strong> until due time {dueDateTime ? `(${format12HourTime(dueDateTime)})` : ''}
+                  <FiRepeat className="tm-date-icon" size={13} />Repeats every <strong>{normalized.repeatIntervalMinutes} minutes</strong> until due time {dueDateTime ? `(${format12HourTime(dueDateTime)})` : ''}
                 </div>
               )}
             </div>
@@ -1746,7 +1773,7 @@ const UserCreateTask = () => {
             {/* One-time specific date & time */}
             <div className="task-custom-reminder-block">
               <label className="task-custom-reminder-label">
-                📅 Set One-Time Specific Reminder Date & Time:
+                <FiCalendar className="tm-date-icon" size={13} />Set One-Time Specific Reminder Date & Time:
               </label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
@@ -2284,6 +2311,63 @@ const UserCreateTask = () => {
   const getTaskSource = useCallback((task) => {
     return task?.__taskSource || (taskViewMode === 'all' ? 'assigned' : taskViewMode);
   }, [taskViewMode]);
+
+  const fetchMyExtensionStatuses = useCallback(async () => {
+    try {
+      const res = await axios.get('/tasks/all/extension-requests/my-status', {
+        noCache: true,
+        _skipErrorNotify: true,
+      });
+      if (res.data?.byTarget) {
+        extensionStatusLoadedRef.current = true;
+        setMyExtensionByTarget(res.data.byTarget);
+      }
+    } catch {
+      // ignore optional extension badge sync errors
+    }
+  }, []);
+
+  // Re-check when the user comes back to the tab, so an approval made meanwhile shows up.
+  useEffect(() => {
+    fetchMyExtensionStatuses();
+    let lastFetchAt = Date.now();
+    const refetchIfStale = () => {
+      if (document.visibilityState === 'hidden' || Date.now() - lastFetchAt < 3 * 1000) return;
+      lastFetchAt = Date.now();
+      fetchMyExtensionStatuses();
+    };
+    window.addEventListener('focus', refetchIfStale);
+    document.addEventListener('visibilitychange', refetchIfStale);
+    return () => {
+      window.removeEventListener('focus', refetchIfStale);
+      document.removeEventListener('visibilitychange', refetchIfStale);
+    };
+  }, [fetchMyExtensionStatuses]);
+
+  const getTaskExtensionKey = useCallback((task) => {
+    if (!task) return '';
+    const source = getTaskSource(task);
+    const tid = String(task._sourceTaskId || task._id || task.id || '').trim();
+    if (!tid) return '';
+    if (source === 'project') {
+      const pid = String(task.projectId || task.project?._id || task.project || '').trim();
+      return `project_task:${pid}:${tid}`;
+    }
+    return `${source}:${tid}`;
+  }, [getTaskSource]);
+
+  const canRequestExtensionForTask = useCallback((task) => {
+    if (!task) return false;
+    const status = String(
+      task.userStatus || task.overallStatus || task.status || ''
+    ).trim().toLowerCase();
+    return !['completed', 'approved', 'cancelled'].includes(status);
+  }, []);
+
+  const openExtensionModal = useCallback((task) => {
+    if (!task || !canRequestExtensionForTask(task)) return;
+    setExtensionModal({ open: true, task });
+  }, [canRequestExtensionForTask]);
 
   // A task card deliberately contains only the fields needed for the list.  Load
   // the two detail streams when the sidebar opens, so remarks and audit history
@@ -5178,6 +5262,23 @@ const UserCreateTask = () => {
     };
   }, [authError, userId, taskViewMode, refreshCurrentTaskView]);
 
+  // When a request gets approved, the server has already moved the task's due date.
+  // Reload the task list once so the new date shows without a manual refresh.
+  useEffect(() => {
+    if (!extensionStatusLoadedRef.current) return;
+    const approvedKeys = Object.values(myExtensionByTarget)
+      .filter((request) => request?.status === 'approved')
+      .map((request) => `${request._id}:${request.decidedAt || ''}`);
+    if (seenApprovedExtensionsRef.current === null) {
+      seenApprovedExtensionsRef.current = new Set(approvedKeys);
+      return;
+    }
+    const seen = seenApprovedExtensionsRef.current;
+    const hasNewApproval = approvedKeys.some((key) => !seen.has(key));
+    approvedKeys.forEach((key) => seen.add(key));
+    if (hasNewApproval) void refreshCurrentTaskView(taskViewMode);
+  }, [myExtensionByTarget, refreshCurrentTaskView, taskViewMode]);
+
   const canToggleCheckpoint = (task) => {
     const status = getStatusForTask(task);
     return normalizeStatus(status) === 'in-progress' &&
@@ -6045,7 +6146,7 @@ const UserCreateTask = () => {
 
   
   return (
-    <div className="user-create-task-container">
+    <div className="user-create-task-container" ref={pageContainerRef}>
       {snackbar.open && (
         <div className="user-create-task-snackbar-top">
           <div className={`user-create-task-snackbar-content user-create-task-snackbar-${snackbar.severity}`}>
@@ -6645,7 +6746,7 @@ const UserCreateTask = () => {
                     fontWeight: '600',
                     color: '#c62828'
                   }}>
-                    📅 {dateKey} - {overdueTasksForDate.length} overdue task(s)
+                    <FiCalendar className="tm-date-icon" size={14} />{dateKey} - {overdueTasksForDate.length} overdue task(s)
                   </div>
                   <div className="user-create-task-flex user-create-task-flex-column user-create-task-gap-2" style={{ marginTop: '8px' }}>
                     {overdueTasksForDate.map(task => {
@@ -7252,26 +7353,30 @@ const UserCreateTask = () => {
                   {getDateFilterSummary() || 'Date Filter'}
                 </button>
 
-                <select
-                  className="user-create-task-select"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  style={{ minWidth: isMobile ? '100px' : '120px' }}
-                >
-                  <option value="">All Status</option>
-                  <option value="pending">Pending</option>
-                  <option value="in-progress">In Progress</option>
-                  <option value="completed">Completed</option>
-                  <option value="overdue">Overdue</option>
-                  {taskViewMode === 'self' && (
-                    <>
-                      <option value="rejected">Rejected</option>
-                      <option value="onhold">On Hold</option>
-                      <option value="reopen">Reopen</option>
-                      <option value="cancelled">Cancelled</option>
-                    </>
-                  )}
-                </select>
+                <div style={{ minWidth: isMobile ? '125px' : '145px', flex: isMobile ? '1 1 135px' : '0 0 auto' }}>
+                  <DownwardStatusSelect
+                    value={statusFilter}
+                    placeholder="All Status"
+                    title="Filter by Status"
+                    minWidth={isMobile ? '125px' : '145px'}
+                    options={[
+                      { value: '', label: 'All Status' },
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'in-progress', label: 'In Progress' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'overdue', label: 'Overdue' },
+                      ...(taskViewMode === 'self'
+                        ? [
+                            { value: 'rejected', label: 'Rejected' },
+                            { value: 'onhold', label: 'On Hold' },
+                            { value: 'reopen', label: 'Reopen' },
+                            { value: 'cancelled', label: 'Cancelled' },
+                          ]
+                        : []),
+                    ]}
+                    onChange={(nextStatus) => setStatusFilter(nextStatus)}
+                  />
+                </div>
 
                 <button
                   className={`user-create-task-button ${showOverdueOnly ? 'user-create-task-button-contained' : 'user-create-task-button-outlined'}`}
@@ -7375,19 +7480,20 @@ const UserCreateTask = () => {
               }
 
               
-              if (isMobile) {
+              if (isMobile || isTablet || isNarrowContent) {
                 return Object.entries(tasksToDisplay).map(([dateKey, tasks]) => (
                   <div key={dateKey} style={{ marginTop: '16px' }}>
                     <div style={{ 
                       padding: '12px',
                       backgroundColor: '#f5f5f5',
-                      marginBottom: '8px',
+                      marginBottom: '10px',
+                      borderRadius: '10px',
                       fontSize: '14px',
                       fontWeight: 'bold'
                     }}>
-                      📅 {dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
+                      <FiCalendar className="tm-date-icon" size={14} />{dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
                     </div>
-                    <div className="user-create-task-flex user-create-task-flex-column user-create-task-gap-2">
+                    <div className="user-create-task-responsive-cards-grid">
                       {tasks.map((task) => {
                         const taskSource = getTaskSource(task);
                         const status = getStatusForTask(task);
@@ -7535,6 +7641,11 @@ const UserCreateTask = () => {
                                   </div>
                                   <PriorityChip priority={priority} />
                                 </div>
+                                {myExtensionByTarget[getTaskExtensionKey(task)] && (
+                                  <div style={{ marginTop: 4 }}>
+                                    <ExtensionStatusPill request={myExtensionByTarget[getTaskExtensionKey(task)]} />
+                                  </div>
+                                )}
 
                                 {Array.isArray(task.checkpoints) && task.checkpoints.length > 0 && (
                                   <div className="task-checkpoint-progress">
@@ -7544,6 +7655,23 @@ const UserCreateTask = () => {
 
                                 <div className="user-create-task-mobile-card-actions">
                                   <div className="user-create-task-flex user-create-task-gap-1">
+                                    {canRequestExtensionForTask(task) && (() => {
+                                      const extReq = myExtensionByTarget[getTaskExtensionKey(task)];
+                                      if (extReq?.status === 'pending') return null;
+                                      return (
+                                        <button
+                                          type="button"
+                                          className="user-create-task-action-button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openExtensionModal(task);
+                                          }}
+                                          title="Request Due Date Extension"
+                                        >
+                                          <FiCalendar size={14} />
+                                        </button>
+                                      );
+                                    })()}
                                     <button 
                                       className={`user-create-task-action-button task-reminder-action-btn ${task.reminderSettings?.enabled ? 'active-reminder' : ''}`}
                                       onClick={(e) => {
@@ -7587,37 +7715,18 @@ const UserCreateTask = () => {
                                     )}
                                   </div>
                                   <div style={{ minWidth: '120px', flex: '1 1 130px', maxWidth: '100%' }}>
-                                    <select
+                                    <DownwardStatusSelect
                                       value={displayedSelectValue}
+                                      options={displayStatusOptions}
+                                      placeholder={isOnHoldActionSelect ? 'Change Status' : 'Select Status'}
                                       disabled={Boolean(task.isRecurringPreview) || taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
                                       title={task.isRecurringPreview ? 'Scheduled repeat task — updates once created on this date' : (taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status')}
-                                      onChange={(e) => {
-                                        const selectedStatus = e.target.value;
+                                      isOverdue={taskIsOverdue}
+                                      minWidth="120px"
+                                      onChange={(selectedStatus) => {
                                         handleTaskStatusSelection(task, selectedStatus, taskSource);
                                       }}
-                                      className="user-create-task-select user-create-task-status-dropdown"
-                                      style={{ 
-                                        width: '100%',
-                                        minWidth: '120px',
-                                        padding: '8px 28px 8px 12px',
-                                        backgroundPosition: 'right 10px center',
-                                        backgroundSize: '12px',
-                                        fontSize: '13px',
-                                        lineHeight: '1.35',
-                                        borderColor: taskIsOverdue ? '#f44336' : '#cbd5e1',
-                                        color: taskIsOverdue ? '#f44336' : '#1e293b',
-                                        fontWeight: taskIsOverdue ? '600' : '500',
-                                        borderRadius: '8px',
-                                        boxSizing: 'border-box',
-                                        whiteSpace: 'nowrap',
-                                        cursor: 'pointer'
-                                      }}
-                                    >
-                                      {isOnHoldActionSelect && <option value="" disabled>Change Status</option>}
-                                      {displayStatusOptions.map(option => (
-                                        <option key={option.value} value={option.value}>{option.label}</option>
-                                      ))}
-                                    </select>
+                                    />
                                   </div>
                                 </div>
                               </div>
@@ -7641,22 +7750,22 @@ const UserCreateTask = () => {
                     fontSize: isMobile ? '14px' : '16px',
                     fontWeight: 'bold'
                   }}>
-                    📅 {dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
+                    <FiCalendar className="tm-date-icon" size={14} />{dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
                   </div>
                   <div className="user-create-task-table-container">
                     <table className="user-create-task-table">
                       <thead>
                         <tr style={{ backgroundColor: '#f5f5f5' }}>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Title</th>
-                          {!isMobile && <th style={{ padding: isMobile ? '8px' : '12px' }}>Description</th>}
-                          <th style={{ padding: isMobile ? '8px' : '10px', width: '165px', minWidth: '165px' }}>Due Date</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Priority</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Status</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Checkpoints</th>
-                          {(taskViewMode === 'client' || taskViewMode === 'project' || taskViewMode === 'all') && <th style={{ padding: isMobile ? '8px' : '12px' }}>Type</th>}
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Files</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Actions</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px 14px', width: '165px', minWidth: '165px' }}>Change Status</th>
+                          <th className="tm-col-title" style={{ padding: isMobile ? '8px' : '12px' }}>Title</th>
+                          {!isMobile && <th className="tm-col-desc" style={{ padding: isMobile ? '8px' : '12px' }}>Description</th>}
+                          <th className="tm-col-due" style={{ padding: isMobile ? '8px' : '10px', width: '150px', minWidth: '145px' }}>Due Date</th>
+                          <th className="tm-col-priority" style={{ padding: isMobile ? '8px' : '12px' }}>Priority</th>
+                          <th className="tm-col-status" style={{ padding: isMobile ? '8px' : '12px' }}>Status</th>
+                          <th className="tm-col-checks" style={{ padding: isMobile ? '8px' : '12px' }}>Checkpoints</th>
+                          {(taskViewMode === 'client' || taskViewMode === 'project' || taskViewMode === 'all') && <th className="tm-col-type" style={{ padding: isMobile ? '8px' : '12px' }}>Type</th>}
+                          <th className="tm-col-files" style={{ padding: isMobile ? '8px' : '12px' }}>Files</th>
+                          <th className="tm-col-actions" style={{ padding: isMobile ? '8px' : '12px' }}>Actions</th>
+                          <th className="tm-col-change" style={{ padding: isMobile ? '8px' : '12px 14px', width: '152px', minWidth: '148px' }}>Change Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7746,7 +7855,7 @@ const UserCreateTask = () => {
                                 )}
                               </td>
                               {!isMobile && (
-                                <td style={{ padding: '12px', maxWidth: '200px' }}>
+                                <td className="tm-col-desc" style={{ padding: '12px', maxWidth: '200px' }}>
                                   <div title={task.description || task.name || '-'} style={{ fontSize: '14px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {task.description || task.name || '-'}
                                   </div>
@@ -7808,6 +7917,11 @@ const UserCreateTask = () => {
                                       </div>
                                     );
                                   })()}
+                                  {myExtensionByTarget[getTaskExtensionKey(task)] && (
+                                    <div style={{ marginTop: '3px' }}>
+                                      <ExtensionStatusPill request={myExtensionByTarget[getTaskExtensionKey(task)]} compact />
+                                    </div>
+                                  )}
                                 </div>
                               </td>
                               <td style={{ padding: isMobile ? '8px' : '12px' }}>
@@ -7829,7 +7943,7 @@ const UserCreateTask = () => {
                                   <StatusChip status={displayedStatus} label={displayedStatus} />
                                 )}
                               </td>
-                              <td style={{ padding: isMobile ? '8px' : '12px', minWidth: '220px' }}>
+                              <td style={{ padding: isMobile ? '8px' : '12px', minWidth: '130px' }}>
                                 {Array.isArray(task.checkpoints) && task.checkpoints.length > 0 ? (
                                   <div className="task-checkpoint-progress">
                                     {task.checkpoints.filter(item => item.completed).length}/{task.checkpoints.length} checkpoints
@@ -7909,6 +8023,23 @@ const UserCreateTask = () => {
 
                               <td style={{ padding: isMobile ? '8px' : '12px' }}>
                                 <div className="user-create-task-action-buttons">
+                                  {canRequestExtensionForTask(task) && (() => {
+                                    const extReq = myExtensionByTarget[getTaskExtensionKey(task)];
+                                    if (extReq?.status === 'pending') return null;
+                                    return (
+                                      <button
+                                        type="button"
+                                        className="user-create-task-action-button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openExtensionModal(task);
+                                        }}
+                                        title="Request Due Date Extension"
+                                      >
+                                        <FiCalendar size={isMobile ? 14 : 16} />
+                                      </button>
+                                    );
+                                  })()}
                                   <button 
                                     className={`user-create-task-action-button task-reminder-action-btn ${task.reminderSettings?.enabled ? 'active-reminder' : ''}`}
                                     onClick={(e) => {
@@ -7953,37 +8084,18 @@ const UserCreateTask = () => {
                                 </div>
                               </td>
                               <td style={{ padding: isMobile ? '8px' : '10px 12px', width: '165px', minWidth: '165px' }}>
-                                <select
+                                <DownwardStatusSelect
                                   value={displayedSelectValue}
+                                  options={displayStatusOptions}
+                                  placeholder={isOnHoldActionSelect ? 'Change Status' : 'Select Status'}
                                   disabled={Boolean(task.isRecurringPreview) || taskIsOverdue || hasOverdueStatus(task, status) || savingTaskIds.has(`${taskSource}:${task._id || task.id}`)}
                                   title={task.isRecurringPreview ? 'Scheduled repeat task — updates once created on this date' : (taskIsOverdue || hasOverdueStatus(task, status) ? OVERDUE_STATUS_MESSAGE : 'Change Status')}
-                                  onChange={(e) => {
-                                    const selectedStatus = e.target.value;
+                                  isOverdue={taskIsOverdue}
+                                  minWidth={isMobile ? '120px' : '140px'}
+                                  onChange={(selectedStatus) => {
                                     handleTaskStatusSelection(task, selectedStatus, taskSource);
                                   }}
-                                  className="user-create-task-select user-create-task-status-dropdown"
-                                  style={{ 
-                                    width: '100%',
-                                    minWidth: isMobile ? '120px' : '140px',
-                                    padding: '8px 28px 8px 12px',
-                                    backgroundPosition: 'right 10px center',
-                                    backgroundSize: '12px',
-                                    fontSize: '13px',
-                                    lineHeight: '1.35',
-                                    borderColor: taskIsOverdue ? '#f44336' : '#cbd5e1',
-                                    color: taskIsOverdue ? '#f44336' : '#1e293b',
-                                    fontWeight: taskIsOverdue ? '600' : '500',
-                                    borderRadius: '8px',
-                                    boxSizing: 'border-box',
-                                    whiteSpace: 'nowrap',
-                                    cursor: 'pointer'
-                                  }}
-                                >
-                                  {isOnHoldActionSelect && <option value="" disabled>Change Status</option>}
-                                  {displayStatusOptions.map(option => (
-                                    <option key={option.value} value={option.value}>{option.label}</option>
-                                  ))}
-                                </select>
+                                />
                               </td>
                             </tr>
                           );
@@ -8640,7 +8752,29 @@ const UserCreateTask = () => {
                 </div>
 
                 <div className="task-details-grid">
-                  <div><FiCalendar /><span>Due Date</span><strong>{formatDueDateTime(detailDueDate)}</strong></div>
+                  <div>
+                    <FiCalendar />
+                    <span>Due Date</span>
+                    <strong>{formatDueDateTime(detailDueDate)}</strong>
+                    {(() => {
+                      const extReq = myExtensionByTarget[getTaskExtensionKey(selectedTaskDetails)];
+                      const canRequest = canRequestExtensionForTask(selectedTaskDetails);
+                      return (
+                        <>
+                          {extReq && <ExtensionStatusNote request={extReq} />}
+                          {canRequest && extReq?.status !== 'pending' && (
+                            <button
+                              type="button"
+                              className="user-create-task-button user-create-task-button-outlined task-details-extend-button"
+                              onClick={() => openExtensionModal(selectedTaskDetails)}
+                            >
+                              <FiCalendar size={11} /> {extReq ? 'Request Again' : 'Extend Date'}
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
                   <div><FiUser /><span>Task Type</span><strong>{detailSource === 'self' ? 'Personal' : detailSource === 'client' ? 'Client Task' : detailSource === 'project' ? 'Project Task' : 'Assigned Task'}</strong></div>
                   <div><FiCheckSquare /><span>Checkpoints</span><strong>{completedCheckpoints}/{detailCheckpoints.length}</strong></div>
                   <div><FiPaperclip /><span>Files</span><strong>{detailFiles.length}</strong></div>
@@ -9413,6 +9547,34 @@ const UserCreateTask = () => {
       )}
 
       {/* Quick Task Reminder Configuration Modal for ANY task */}
+      {extensionModal.open && extensionModal.task && (() => {
+        const t = extensionModal.task;
+        const src = getTaskSource(t);
+        const entType = src === 'project' ? 'project_task' : src;
+        const tid = t._sourceTaskId || t._id || t.id;
+        const pid = t.projectId || t.project?._id || t.project || null;
+        return (
+          <ExtensionRequestModal
+            open={extensionModal.open}
+            onClose={() => setExtensionModal({ open: false, task: null })}
+            entityType={entType}
+            taskId={tid}
+            projectId={pid}
+            title={t.title || t.name || 'Untitled Task'}
+            subtitle={t.projectName ? `Project: ${t.projectName}` : ''}
+            currentDueDate={getDueDateForTask(t)}
+            onSubmitted={(created) => {
+              const key = getTaskExtensionKey(t);
+              if (key && created) {
+                setMyExtensionByTarget((prev) => ({ ...prev, [key]: created }));
+              }
+              fetchMyExtensionStatuses();
+              showSnackbar('Extension request sent to Company All Task approvers!', 'success');
+            }}
+          />
+        );
+      })()}
+
       {taskReminderModal.open && taskReminderModal.task && (
         <div 
           className="user-create-task-dialog-overlay task-reminder-overlay" 

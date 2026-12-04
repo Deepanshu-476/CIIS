@@ -6,6 +6,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBackendReport } from "../../../utils/exportUtils";
 import TaskDetailsModal from "../../components/TaskDetailsModal";
+import ExtensionRequestsPanel from "../../components/ExtensionRequestsPanel";
 import { useSocket } from '../../../context/SocketContext';
 import {
   FiArrowLeft,
@@ -751,7 +752,36 @@ const CompanyAllTaskTasks = () => {
   const [limit, setLimit] = useState(10);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [activeTab, setActiveTab] = useState("tasks");
+  const [activeTab, setActiveTab] = useState(() =>
+    searchParams.get("tab") === "extension-requests" ? "extensionRequests" : "tasks"
+  );
+  const [empExtPendingCount, setEmpExtPendingCount] = useState(0);
+
+  useEffect(() => {
+    if (searchParams.get("tab") === "extension-requests") {
+      setActiveTab("extensionRequests");
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!effectiveUserId) return undefined;
+    let active = true;
+    axios
+      .get("/tasks/all/extension-requests", {
+        params: { status: "pending", userId: effectiveUserId, limit: 1 },
+        noCache: true,
+        _skipErrorNotify: true,
+      })
+      .then((res) => {
+        if (active && typeof res.data?.counts?.pending === "number") {
+          setEmpExtPendingCount(res.data.counts.pending);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [effectiveUserId]);
 
   // "Assigned to others" tab: tasks this employee created for other people.
   const [assignedByTasks, setAssignedByTasks] = useState([]);
@@ -3969,6 +3999,28 @@ const CompanyAllTaskTasks = () => {
           >
             <FiFolder size={15} /> Performance
           </button>
+          <button
+            type="button"
+            className={`subnav-item ${activeTab === "extensionRequests" ? "active" : ""}`}
+            onClick={() => setActiveTab("extensionRequests")}
+          >
+            <FiCalendar size={15} /> Extension Requests
+            {empExtPendingCount > 0 && (
+              <span
+                style={{
+                  marginLeft: 6,
+                  padding: "1px 7px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  background: "#f97316",
+                  color: "#ffffff",
+                }}
+              >
+                {empExtPendingCount}
+              </span>
+            )}
+          </button>
         </div>
 
         {error && (
@@ -3976,6 +4028,18 @@ const CompanyAllTaskTasks = () => {
             <FiAlertTriangle size={18} />
             {error}
           </div>
+        )}
+
+        {activeTab === "extensionRequests" && (
+          <section style={{ marginTop: 12 }} aria-label="Employee extension requests">
+            <ExtensionRequestsPanel
+              userId={effectiveUserId}
+              onCountsChange={(counts) => setEmpExtPendingCount(counts?.pending || 0)}
+              onDecisionSuccess={(approved) => {
+                if (approved) fetchTasks(true);
+              }}
+            />
+          </section>
         )}
 
         {activeTab === "assignedByUser" && (

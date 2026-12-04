@@ -54,6 +54,8 @@ const TYPE_TO_ROUTE = {
   task_remark_added: '/ciisUser/task-management',
   task_status_updated: '/ciisUser/admin-task-create',
   status_updated: '/ciisUser/company-all-task',
+  extension_request_created: '/ciisUser/company-all-task?tab=extension-requests',
+  extension_request_decided: '/ciisUser/task-management',
   task_client: '/client/task-management',
   client_task: '/client/task-management',
   leave_applied: '/ciisUser/emp-leaves',

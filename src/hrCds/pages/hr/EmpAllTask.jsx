@@ -2,7 +2,8 @@ import { accountStorage } from '../../../utils/authSession';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import axios from "../../../utils/axiosConfig";
 import API_URL from "../../../config";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import ExtensionRequestsPanel from "../../components/ExtensionRequestsPanel";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBackendReport } from '../../../utils/exportUtils';
@@ -756,6 +757,39 @@ const TaskDetails = () => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeMainView, setActiveMainView] = useState(() =>
+    searchParams.get('tab') === 'extension-requests' ? 'extension-requests' : 'overview'
+  );
+  const [extensionPendingCount, setExtensionPendingCount] = useState(0);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'extension-requests') {
+      setActiveMainView('extension-requests');
+    } else if (tabParam === 'overview') {
+      setActiveMainView('overview');
+    }
+  }, [searchParams]);
+
+  const loadExtensionPendingCount = useCallback(async () => {
+    try {
+      const res = await axios.get('/tasks/all/extension-requests', {
+        params: { status: 'pending', limit: 1 },
+        noCache: true,
+        _skipErrorNotify: true,
+      });
+      if (typeof res.data?.counts?.pending === 'number') {
+        setExtensionPendingCount(res.data.counts.pending);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    loadExtensionPendingCount();
+  }, [loadExtensionPendingCount]);
   const [error, setError] = useState("");
 
 
@@ -5441,6 +5475,54 @@ const TaskDetails = () => {
         </div>
       </div>
 
+      {/* Main View Switcher: Team Overview vs Extension Requests */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }} role="tablist" aria-label="Company All Task views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainView === 'overview'}
+          className={`new-pill ${activeMainView === 'overview' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveMainView('overview');
+            if (searchParams.get('tab')) setSearchParams({});
+          }}
+        >
+          <FiUsers size={14} style={{ marginRight: 6 }} /> Team Overview
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainView === 'extension-requests'}
+          className={`new-pill ${activeMainView === 'extension-requests' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveMainView('extension-requests');
+            setSearchParams({ tab: 'extension-requests' });
+          }}
+        >
+          <FiCalendar size={14} style={{ marginRight: 6 }} /> Extension Requests
+          {extensionPendingCount > 0 && (
+            <span className="badge" style={{ marginLeft: 6, background: '#f97316', color: '#ffffff' }}>
+              {extensionPendingCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeMainView === 'extension-requests' ? (
+        <ExtensionRequestsPanel
+          onCountsChange={(counts) => setExtensionPendingCount(counts?.pending || 0)}
+          onDecisionSuccess={(approved) => {
+            showSnackbar(
+              approved
+                ? 'Extension request approved and due date updated.'
+                : 'Extension request rejected.',
+              approved ? 'success' : 'info'
+            );
+            fetchUsersWithTasks();
+          }}
+        />
+      ) : (
+        <>
       {/* Stats Grid */}
       {(() => {
         const isInitialUsersLoad = usersLoading && users.length === 0;
@@ -6260,6 +6342,8 @@ const TaskDetails = () => {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {renderEnhancedDialog()}
       {renderActivityLogModal()}

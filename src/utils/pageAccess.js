@@ -5,10 +5,75 @@ import { TELECALLER_PAGES } from "../crm/telecaller/telecallerPages";
 
 const pagePermissionCache = new Map();
 const PAGE_PERMISSION_TTL_MS = 5 * 60 * 1000;
+const FOCUS_REFRESH_COOLDOWN_MS = 60 * 1000;
 const permissionRequests = new Map();
 let activeScope;
+const lastFocusRefreshByChannel = new Map();
+
 const normalizePermissionPath = path => String(path || '').trim().toLowerCase().replace(/\/+$/, '');
 const PERMISSION_RETRY_DELAYS_MS = [400, 800, 1600, 3000];
+const SPECIAL_PAGE_PATHS = ['/ciisuser/register-request', '/ciisuser/company-ai-settings'];
+const AI_MANAGEMENT_ROLES = new Set([
+  'owner',
+  'admin',
+  'companyowner',
+  'companyadmin',
+  'superadmin',
+  'platformowner',
+]);
+
+export const getStoredUser = () => {
+  try {
+    const raw = accountStorage.getItem("user")
+      || accountStorage.getItem("currentUser")
+      || accountStorage.getItem("superAdmin");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.user || parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const normalizeUserId = (value) => {
+  if (!value) return "";
+  if (typeof value === "object") {
+    return normalizeUserId(value._id || value.id || value.user || value.value);
+  }
+  return String(value).trim();
+};
+
+export const getCurrentUserId = () => {
+  const user = getStoredUser();
+  return String(user?._id || user?.id || "");
+};
+
+export const getUserIds = (items = []) => {
+  const list = Array.isArray(items) ? items : [];
+  return [...new Set(list.map(normalizeUserId).filter(Boolean))];
+};
+
+export const hasCompanyAiManagementRole = (user) => {
+  if (!user) return false;
+  if (user.isSuperAdmin) return true;
+  const roles = [user.companyRole, user.role, user.jobRole, user.jobRoleName];
+  return roles.some(role =>
+    AI_MANAGEMENT_ROLES.has(
+      String(role?.name || role || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_-]+/g, '')
+    )
+  );
+};
+
+export const shouldRefreshPermissionsOnFocus = (channel = 'default', minIntervalMs = FOCUS_REFRESH_COOLDOWN_MS) => {
+  const now = Date.now();
+  const prev = lastFocusRefreshByChannel.get(channel) || 0;
+  if (now - prev < minIntervalMs) return false;
+  lastFocusRefreshByChannel.set(channel, now);
+  return true;
+};
 
 const isRetryablePermissionError = error => {
   const status = Number(error?.response?.status || 0);
@@ -28,6 +93,7 @@ const withPermissionRetry = async load => {
   }
   throw lastError;
 };
+
 export const getPagePermissionScope = () => {
   const user = getStoredUser();
   const companyId = normalizeUserId(user?.company || user?.companyId || user?.companyDetails);
@@ -36,6 +102,7 @@ export const getPagePermissionScope = () => {
     pagePermissionCache.clear();
     permissionRequests.clear();
     activeScope = scope;
+    lastFocusRefreshByChannel.clear();
   }
   return scope;
 };
@@ -81,37 +148,6 @@ const STRICT_PAGE_PATHS = new Set([
 ]);
 
 export const isTelecallerPage = path => /^\/ciisuser\/telecaller(\/|$)/i.test(String(path || '').trim());
-
-export const getStoredUser = () => {
-  try {
-    const raw = accountStorage.getItem("user")
-      || accountStorage.getItem("currentUser")
-      || accountStorage.getItem("superAdmin");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed?.user || parsed;
-  } catch {
-    return null;
-  }
-};
-
-export const getCurrentUserId = () => {
-  const user = getStoredUser();
-  return String(user?._id || user?.id || "");
-};
-
-export const normalizeUserId = (value) => {
-  if (!value) return "";
-  if (typeof value === "object") {
-    return normalizeUserId(value._id || value.id || value.user || value.value);
-  }
-  return String(value).trim();
-};
-
-export const getUserIds = (items = []) => {
-  const list = Array.isArray(items) ? items : [];
-  return [...new Set(list.map(normalizeUserId).filter(Boolean))];
-};
 
 const ACCESS_FIELD_BY_TYPE = {
   view: 'viewUsers',
@@ -258,6 +294,23 @@ export const getCachedPagePermission = path => {
   return findCatalogPage(getCachedPagePermissionCatalog(), permissionPath) || readPermissionResource(pagePermissionKey(path));
 };
 
+export const loadPagePermissionCatalog = (options = {}) =>
+  loadPermissionResource(catalogKey(), async () => {
+    const response = await withPermissionRetry(() => axios.get("/page-permissions/pages", {
+      params: { includeAccess: true },
+      noCache: true,
+      _skipErrorNotify: true
+    }));
+    const pages = Array.isArray(response.data?.pages) ? response.data.pages : [];
+    const accessPages = Array.isArray(response.data?.accessPages) ? response.data.accessPages : undefined;
+    return {
+      ...response.data,
+      pages,
+      ...(accessPages ? { accessPages } : {})
+    };
+
+  }, options.force);
+
 export const loadPagePermission = async (path, options = {}) => {
   const permissionPath = resolveCrmPermissionPath(normalizePagePath(path)) || path;
   const catalog = getCachedPagePermissionCatalog();
@@ -289,28 +342,45 @@ export const loadPagePermission = async (path, options = {}) => {
   }, options.force);
 };
 
-export const loadPagePermissionCatalog = (options = {}) =>
-  loadPermissionResource(catalogKey(), async () => {
-    const response = await withPermissionRetry(() => axios.get("/page-permissions/pages", {
-      params: { includeAccess: true },
-      noCache: true,
-      _skipErrorNotify: true
-    }));
-    const pages = Array.isArray(response.data?.pages) ? response.data.pages : [];
-    const accessPages = Array.isArray(response.data?.accessPages) ? response.data.accessPages : undefined;
-    return {
-      ...response.data,
-      pages,
-      ...(accessPages ? { accessPages } : {})
-    };
-
-  }, options.force);
-
-const SPECIAL_PAGE_PATHS = ['/ciisuser/register-request', '/ciisuser/company-ai-settings'];
 const specialPermissionKey = path => `${getPagePermissionScope()}|special|${getManagedPermissionPath(path)}`;
 export const getCachedSpecialPageAccess = path => readPermissionResource(specialPermissionKey(path));
 
+const canAttemptSpecialPageAccess = (path, catalog) => {
+  const normalizedPath = getManagedPermissionPath(path);
+  const user = getStoredUser();
+  const userId = normalizeUserId(user?._id || user?.id);
+  const roleValues = [user?.companyRole, user?.role, user?.jobRole];
+  const isClient = roleValues.some(r => String(r?.name || r || '').trim().toLowerCase() === 'client');
+  if (!user || !userId || isClient) return false;
+
+  const accessPages = catalog ? getCatalogAccessPages(catalog) : [];
+  const managedPage = accessPages.find(page => getManagedPermissionPath(page.path) === normalizedPath);
+
+  if (normalizedPath === '/ciisuser/register-request') {
+    if (managedPage) {
+      return Boolean(managedPage.canManageRegistrationRequests || managedPage.hasAutoFullAccess);
+    }
+    return true;
+  }
+
+  if (normalizedPath === '/ciisuser/company-ai-settings') {
+    if (!hasCompanyAiManagementRole(user)) return false;
+    if (managedPage) {
+      if (!managedPage.entitled) return false;
+      return isCompanyPageOwner(user) || hasPageAccess(managedPage, userId, 'view');
+    }
+    return true;
+  }
+
+  return true;
+};
+
 export const loadSpecialPageAccess = (path, options = {}) => loadPermissionResource(specialPermissionKey(path), async () => {
+  const catalog = options.catalog || getCachedPagePermissionCatalog();
+  if (!canAttemptSpecialPageAccess(path, catalog)) {
+    return false;
+  }
+
   const user = getStoredUser();
   const companyId = normalizeUserId(user?.company || user?.companyId);
   const isRegisterRequest = getManagedPermissionPath(path) === SPECIAL_PAGE_PATHS[0];
@@ -332,8 +402,11 @@ export const preloadPagePermissions = async (options = {}) => {
   const catalog = await loadPagePermissionCatalog(options);
   if (scope !== getPagePermissionScope()) return;
   const pages = Array.isArray(catalog.managedPages) ? catalog.managedPages : [];
-  await Promise.allSettled(SPECIAL_PAGE_PATHS.filter(path => pages.some(page =>
-    page.entitled && getManagedPermissionPath(page.path) === path)).map(path => loadSpecialPageAccess(path, options)));
+  await Promise.allSettled(
+    SPECIAL_PAGE_PATHS
+      .filter(path => pages.some(page => page.entitled && getManagedPermissionPath(page.path) === path))
+      .map(path => loadSpecialPageAccess(path, { ...options, catalog }))
+  );
 };
 
 export const invalidatePagePermissionCache = (path) => {

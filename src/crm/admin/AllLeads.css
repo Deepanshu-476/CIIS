@@ -1125,3 +1125,7 @@
     align-items: center;
   }
 }
+.crm-all-leads .al-edit-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.crm-all-leads .al-edit-form label { display: grid; gap: 5px; font-size: 13px; }
+.crm-all-leads .al-edit-form input, .crm-all-leads .al-edit-form select { width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid #cbd5e1; border-radius: 6px; }
+@media (max-width: 600px) { .crm-all-leads .al-edit-form { grid-template-columns: 1fr; } }

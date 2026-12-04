@@ -129,7 +129,7 @@ import Swal from "sweetalert2";
 import { handleAppLogout } from '../utils/logoutModal';
 import axiosInstance from '../utils/axiosConfig';
 import { sanitizeUserForStorage } from '../context/AuthContext';
-import { isCrmPage, requiresPageAccess, hasPageAccess, hasConfiguredPageAccess, getCachedPagePermissionCatalog, loadPagePermissionCatalog, loadPagePermission, getCatalogAccessPages, getManagedPermissionPath, isCompanyPageOwner } from '../utils/pageAccess';
+import { isCrmPage, requiresPageAccess, hasPageAccess, hasConfiguredPageAccess, getCachedPagePermissionCatalog, loadPagePermissionCatalog, loadPagePermission, getCatalogAccessPages, getManagedPermissionPath, isCompanyPageOwner, shouldRefreshPermissionsOnFocus } from '../utils/pageAccess';
 import { TELECALLER_PAGES, hasTelecallerCompanyAccess } from '../crm/telecaller/telecallerPages';
 import { CRM_PAGES } from '../config/crmPages';
 import { preloadRouteByPath, preloadRouteChunks } from '../utils/routePreloader';
@@ -3111,7 +3111,10 @@ const Sidebar = ({
     };
 
     refreshPermissions();
-    const refreshOnFocus = () => refreshPermissions({ force: true });
+    const refreshOnFocus = () => {
+      if (!shouldRefreshPermissionsOnFocus('sidebar')) return;
+      refreshPermissions({ force: true });
+    };
     const refreshAfterChange = () => refreshPermissions();
     window.addEventListener('ciis:page-permissions-refresh', refreshAfterChange);
     window.addEventListener('focus', refreshOnFocus);

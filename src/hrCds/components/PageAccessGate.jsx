@@ -9,6 +9,7 @@ import {
   loadPagePermission, loadPagePermissionCatalog, getCatalogAccessPages, getManagedPermissionPath,
   isCompanyPageOwner, getPagePermissionScope, getCachedPagePermissionCatalog, getCachedPagePermission,
   getCachedSpecialPageAccess, loadSpecialPageAccess, preloadPagePermissions,
+  hasCompanyAiManagementRole, shouldRefreshPermissionsOnFocus,
 } from "../../utils/pageAccess";
 import api from '../../utils/axiosConfig';
 
@@ -511,6 +512,15 @@ const decidePageAccess = (pagePath, catalog, { user, userId, telecallerPage, isS
       if (path === '/ciisuser/adminproject') return accessDecision(false);
       return accessDecision(!hasConfiguredPageAccess(managedPage));
     }
+    if (path === '/ciisuser/register-request') {
+      return accessDecision(false);
+    }
+    if (path === '/ciisuser/company-ai-settings') {
+      if (!hasCompanyAiManagementRole(user)) return accessDecision(false);
+      if (!hasPageAccess(managedPage, userId, 'view') && !isCompanyPageOwner(user)) {
+        return accessDecision(false);
+      }
+    }
   }
 
   if (telecallerPage) {
@@ -562,6 +572,7 @@ const PageAccessGate = ({ children }) => {
     const revise = () => setPermissionRevision(revision => revision + 1);
     const refreshOnFocus = () => {
       if (!accountStorage.getItem('token') || !getCurrentUserId()) return;
+      if (!shouldRefreshPermissionsOnFocus('gate')) return;
       // Keep the current decision while refreshing. Sidebar and route share the request.
       preloadPagePermissions({ force: true }).then(revise).catch(() => undefined);
     };

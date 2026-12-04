@@ -2959,27 +2959,88 @@ const UserDashboard = () => {
       <ToastContainer position="top-right" autoClose={3000} theme="colored" pauseOnHover />
 
       {showClockOutConfirm && (
-        <div className="confirmation-overlay">
-          <div className="confirmation-popup">
-            <button className="confirmation-close-btn" onClick={() => setShowClockOutConfirm(false)} disabled={isProcessing}>
-              <FiX size={20} />
-            </button>
-            <h3 className="confirmation-title">Confirm Clock Out</h3>
-            <p className="confirmation-message">
-              Are you sure you want to clock out?
-              <br />
-              <span className="confirmation-warning">This will log you out of the system.</span>
-            </p>
-            <div className="confirmation-timer">
-              <FiClock size={16} />
-              <span>Current session: <LiveTime seconds={displayTimer} running={isRunning} /></span>
+        <div
+          className="confirmation-overlay clockout-overlay"
+          onClick={() => !isProcessing && setShowClockOutConfirm(false)}
+        >
+          <div
+            className="clockout-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clockout-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="clockout-header">
+              <div className="clockout-header-left">
+                <div className="clockout-icon-box">
+                  <LogOut size={18} strokeWidth={2.1} />
+                </div>
+                <div>
+                  <h3 id="clockout-modal-title" className="clockout-title">Confirm Clock Out</h3>
+                  <p className="clockout-subtitle">End your shift and sign out of CIIS Network</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="clockout-close-btn"
+                onClick={() => setShowClockOutConfirm(false)}
+                disabled={isProcessing}
+                aria-label="Close modal"
+              >
+                <FiX size={17} />
+              </button>
             </div>
-            <div className="confirmation-buttons">
-              <button className="confirmation-btn confirmation-btn-cancel" onClick={() => setShowClockOutConfirm(false)} disabled={isProcessing}>
+
+            <div className="clockout-body">
+              <div className="clockout-kpi-grid">
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">
+                    <span className={`clockout-live-dot ${isRunning ? 'is-live' : ''}`} />
+                    Session
+                  </span>
+                  <strong className="clockout-kpi-value">
+                    <LiveTime seconds={displayTimer} running={isRunning} />
+                  </strong>
+                </div>
+
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">Clock In</span>
+                  <strong className="clockout-kpi-value">
+                    {formatClockTime(todayAttendance?.inTime || todayAttendance?.checkIn)}
+                  </strong>
+                </div>
+
+                <div className="clockout-kpi-card">
+                  <span className="clockout-kpi-label">Break</span>
+                  <strong className="clockout-kpi-value">
+                    {formatBreakTime(breakSeconds)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="clockout-note">
+                <FiAlertCircle size={15} className="clockout-note-icon" />
+                <span>Your attendance will be saved and you&apos;ll be signed out immediately.</span>
+              </div>
+            </div>
+
+            <div className="clockout-footer">
+              <button
+                type="button"
+                className="clockout-btn clockout-btn-cancel"
+                onClick={() => setShowClockOutConfirm(false)}
+                disabled={isProcessing}
+              >
                 Cancel
               </button>
-              <button className="confirmation-btn confirmation-btn-confirm" onClick={() => handleActionClick('out')} disabled={isProcessing || selfieUploading}>
-                {isProcessing ? 'Processing...' : 'Confirm Clock Out'}
+              <button
+                type="button"
+                className="clockout-btn clockout-btn-confirm"
+                onClick={() => handleActionClick('out')}
+                disabled={isProcessing || selfieUploading}
+              >
+                <LogOut size={15} strokeWidth={2.1} />
+                <span>{isProcessing ? 'Clocking Out...' : 'Confirm Clock Out'}</span>
               </button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import './UserDashboard.css';
 import './UserDashboardMobileV2.css';
 import './UserDashboardResponsive.css';
+import './UserDashboardAppView.css';
 import useIsMobile from '../../hooks/useIsMobile';
 import useWeekOffSchedule from '../../hooks/useWeekOffSchedule';
 import {
@@ -2369,6 +2370,9 @@ const UserDashboard = () => {
 
   const calendarDays = useMemo(() => getCalendarGrid(calendarYear, calendarMonth), [calendarYear, calendarMonth]);
   const isMobile = useIsMobile(1200);
+  // Phones and tablets (up to 1023px) get the app-style dashboard below.
+  // 1024-1200px keeps the existing compact layout; desktop is unchanged.
+  const isAppView = useIsMobile(1023);
   const shouldBlockMobileDashboard = false;
   const displayUser = dashboardUser || user;
   const dashboardShift = displayUser?.shift || null;
@@ -3320,7 +3324,222 @@ const UserDashboard = () => {
         </div>
       )}
 
-      {isMobile && (
+      {isMobile && isAppView && (() => {
+        const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
+        const userName = displayUser?.name || 'Welcome back';
+        const initials = String(displayUser?.name || 'U').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
+        const dayStatusLabel = loading.attendance ? 'Checking…' : isWorkingToday ? 'Live' : isClockedOutToday ? 'Completed' : isWeekendOrHolidayToday ? 'Weekly off' : 'Not clocked in';
+        const ringValue = Number.isFinite(dailyProgressValue) ? dailyProgressValue : 0;
+        const monthTiles = [
+          ['Present', monthlyStats.presentDays, 'green'],
+          ['Late', monthlyStats.lateDays, 'amber'],
+          ['Half day', monthlyStats.halfDays, 'blue'],
+          ['Leave', monthlyStats.leavesTaken, 'violet'],
+          ['Absent', monthlyStats.absentDays, 'red'],
+        ];
+        const taskParts = [
+          ['Completed', taskSummary.completed, 'green'],
+          ['In progress', taskSummary.inProgress, 'blue'],
+          ['Pending', taskSummary.pending, 'amber'],
+          ['On hold', taskSummary.onHold, 'violet'],
+          ['Overdue', taskSummary.overdue, 'red'],
+          ...(taskSummary.cancelled > 0 ? [['Cancelled', taskSummary.cancelled, 'grey']] : []),
+        ];
+        return (
+          <main className="AppDash">
+            <header className="AppDash-bar" hidden={!widgetVisible('header')}>
+              <span className="AppDash-avatar" aria-hidden="true">{initials || 'U'}</span>
+              <div className="AppDash-hello">
+                <small>{greeting}</small>
+                <strong>{userName}</strong>
+              </div>
+              <span className={`AppDash-status ${isWorkingToday ? 'is-live' : isClockedOutToday ? 'is-done' : ''}`}>
+                <i />{dayStatusLabel}
+              </span>
+            </header>
+
+            <section className="AppDash-session" hidden={!widgetVisible('header') && !widgetVisible('clock-in')}>
+              <div className="AppDash-chips">
+                <span><FiCalendar /> {currentDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+                {weather.temperature === null && weather.label === 'Enable location for weather' && !weather.loading
+                  ? <button type="button" onClick={requestWeatherLocation}><FiSun /> Weather</button>
+                  : <span><FiSun /> {weather.loading ? 'Weather…' : weather.temperature === null ? weather.label : `${weather.temperature}°C ${weather.label}`}</span>}
+                {dashboardShiftLabel && <span><FiClock /> {dashboardShiftLabel}{dashboardShiftTime ? ` · ${dashboardShiftTime}` : ''}</span>}
+              </div>
+
+              <div className="AppDash-sessionMain">
+                <div className="AppDash-timer">
+                  <small>{isWorkingToday ? 'Working for' : isClockedOutToday ? 'Worked today' : 'Work session'}</small>
+                  <strong><LiveTime seconds={displayTimer} running={isRunning} /></strong>
+                  <span>{awayTodayLabel || `${focusStats.completedToday} of ${focusStats.dueToday} tasks done today`}</span>
+                </div>
+                <div className="AppDash-ring" role="img" aria-label={`Today's progress ${dailyProgressText}`}>
+                  <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <circle className="AppDash-ringTrack" cx="36" cy="36" r="30" />
+                    <circle className="AppDash-ringBar" cx="36" cy="36" r="30" pathLength="100" style={{ strokeDasharray: `${ringValue} 100` }} />
+                  </svg>
+                  <span><strong>{dailyProgressText}</strong><small>today</small></span>
+                </div>
+              </div>
+
+              {widgetVisible('clock-in') && (
+                <button
+                  type="button"
+                  className={`AppDash-clockBtn ${isRunning ? 'is-stop' : isClockedOutToday ? 'is-done' : ''}`}
+                  onClick={() => isRunning ? setShowClockOutConfirm(true) : (!isClockedOutToday && handleActionClick('in'))}
+                  disabled={isClockedOutToday || loading.attendance || !isUserInCurrentCompany || isProcessing || selfieUploading}
+                >
+                  {isRunning ? <FiSquare /> : isClockedOutToday ? <FiCheckCircle /> : <FiPlay />}
+                  {isRunning ? 'Clock out' : isClockedOutToday ? 'Done for today' : 'Clock in'}
+                </button>
+              )}
+            </section>
+
+            {visibleQuickActions.length > 0 && (
+              <section className="AppDash-quick" hidden={!widgetVisible('quick-actions')} aria-label="Quick actions">
+                {visibleQuickActions.map(action => (
+                  <button key={action.label} type="button" onClick={() => openQuickAction(action)}>
+                    <i className={`tone-${action.tone}`}>{action.icon}</i>
+                    <span>{action.label === 'My Attendance' ? 'Attendance' : action.label}</span>
+                  </button>
+                ))}
+              </section>
+            )}
+
+            <section className="AppDash-card" hidden={!widgetVisible('focus')}>
+              <div className="AppDash-head">
+                <h3><FiZap /> Today’s focus</h3>
+                <span className="AppDash-tag">{focusStats.dueToday + focusStats.inProgress} active</span>
+              </div>
+              <div className="AppDash-focus">
+                <div className="tone-violet"><i><FiCheckCircle /></i><strong>{focusStats.dueToday}</strong><small>Due today</small></div>
+                <div className="tone-blue"><i><FiActivity /></i><strong>{focusStats.inProgress}</strong><small>In progress</small></div>
+                <div className="tone-green"><i><FiTrendingUp /></i><strong>{focusStats.completedToday}</strong><small>Done today</small></div>
+              </div>
+            </section>
+
+            {widgetVisible('break') && <BreakCard variant="dashboard" initialData={breakStatus} />}
+
+            <section className="AppDash-card" hidden={!widgetVisible('stats')}>
+              <div className="AppDash-head">
+                <h3>This month</h3>
+                <button type="button" onClick={() => navigate('/ciisUser/attendance')}>Details <FiChevronRight /></button>
+              </div>
+              <div className="AppDash-month">
+                {monthTiles.map(([label, value, tone]) => (
+                  <div className={`tone-${tone}`} key={label}>
+                    <strong>{String(value).padStart(2, '0')}</strong>
+                    <small>{label}</small>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="AppDash-card AppDash-calendar" hidden={!widgetVisible('calendar')}>
+              <div className="AppDash-head">
+                <h3>{monthNames[calendarMonth]} {calendarYear}</h3>
+                <div className="AppDash-calNav">
+                  <button type="button" aria-label="Previous month" onClick={handlePrevMonth} disabled={isMonthBeforeJoin(calendarYear, calendarMonth)}><FiChevronLeft /></button>
+                  <button type="button" className="is-today" onClick={resetToCurrentMonth}>Today</button>
+                  <button type="button" aria-label="Next month" onClick={handleNextMonth}><FiChevronRight /></button>
+                </div>
+              </div>
+              <div className="AppDash-weekdays">{daysOfWeek.map(day => <span key={day}>{day.slice(0, 1)}</span>)}</div>
+              <div className="AppDash-days">
+                {calendarDays.flat().map((day, index) => (
+                  <span
+                    key={`${day || 'empty'}-${index}`}
+                    onClick={() => day && setSelectedCalendarDate(new Date(calendarYear, calendarMonth, day))}
+                    className={day ? `${getDayStatus(day) || 'empty'} ${isToday(day) ? 'today' : ''} ${isSelectedDay(day) ? 'day-selected' : ''}` : 'blank'}
+                  >
+                    {day || ''}
+                  </span>
+                ))}
+              </div>
+              <div className="AppDash-legend">
+                <span><i className="present" /> Present</span>
+                <span><i className="late" /> Late</span>
+                <span><i className="leave" /> Leave</span>
+                <span><i className="absent" /> Absent</span>
+              </div>
+            </section>
+
+            <section className="AppDash-card" hidden={!widgetVisible('activity')}>
+              <div className="AppDash-head">
+                <h3>Recent activity</h3>
+                <button type="button" onClick={() => setShowAllActivities(true)}>View all <FiChevronRight /></button>
+              </div>
+              <div className="AppDash-timeline">
+                {activityWithBreaks.slice(0, 5).map((item, index) => {
+                  const statusClass = getActivityStatusClass(item);
+                  const statusLabel = formatActivityStatusLabel(item.status || item.type);
+                  const title = item.title || (item.type === 'attendance' ? `${statusLabel} recorded` : 'Activity');
+                  return (
+                    <article key={item._id || item.id || `${item.type}-${index}`} className={item.status === 'MISSED PUNCH' ? 'is-missed' : ''}>
+                      <i className={`AppDash-dot type-${item.type || 'default'}`} aria-hidden="true">{renderActivityIcon(item)}</i>
+                      <div>
+                        <strong>{title}</strong>
+                        <p>
+                          <span>{getActivityTimeText(item)} · {formatActivityDateLabel(item.date)}</span>
+                          <em className={statusClass}>{statusLabel}</em>
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })}
+                {!activityWithBreaks.length && <p className="AppDash-empty">No recent activity yet.</p>}
+              </div>
+            </section>
+
+            <section className="AppDash-card" hidden={!widgetVisible('tasks')}>
+              <div className="AppDash-head">
+                <h3>Task overview</h3>
+                <button type="button" onClick={() => navigate('/ciisUser/task-management?period=all')}>Open <FiChevronRight /></button>
+              </div>
+              <div className="AppDash-taskTotal"><strong>{taskSummary.total}</strong><span>tasks in total</span></div>
+              <div className="AppDash-stack" aria-hidden="true">
+                {taskParts.map(([label, value, tone]) => (
+                  value > 0 ? <em key={label} className={`tone-${tone}`} style={{ flexGrow: value }} /> : null
+                ))}
+              </div>
+              <div className="AppDash-taskLegend">
+                {taskParts.map(([label, value, tone]) => (
+                  <div key={label} className={`tone-${tone}`}><i /><span>{label}</span><b>{value}</b></div>
+                ))}
+              </div>
+            </section>
+
+            <section className="AppDash-card" hidden={!widgetVisible('projects')}>
+              <div className="AppDash-head">
+                <h3>Top projects</h3>
+                <button type="button" onClick={() => navigate('/ciisUser/project')}>View all <FiChevronRight /></button>
+              </div>
+              <div className="AppDash-projects">
+                {topProjects.map((project, index) => {
+                  const projectName = project.projectName || project.name || project.title || 'Untitled project';
+                  return (
+                    <article key={project._id || project.id || index}>
+                      <i aria-hidden="true">{projectName.slice(0, 1).toUpperCase()}</i>
+                      <div>
+                        <p><strong>{projectName}</strong><b>{project.progress}%</b></p>
+                        <span className="AppDash-progress"><em style={{ width: `${project.progress}%` }} /></span>
+                        <small>
+                          {project.taskCount} task{project.taskCount === 1 ? '' : 's'}
+                          {project.isOverdue && <em className="AppDash-overdue">Overdue</em>}
+                        </small>
+                      </div>
+                    </article>
+                  );
+                })}
+                {projectsLoading && <p className="AppDash-empty">Loading projects...</p>}
+                {!projectsLoading && !topProjects.length && <p className="AppDash-empty">No project data available</p>}
+              </div>
+            </section>
+          </main>
+        );
+      })()}
+
+      {isMobile && !isAppView && (
         <main className="MobileDashV2-shell">
           <section className="MobileDashV2-hero" hidden={!widgetVisible('header')}>
             <div className="MobileDashV2-heroTop">

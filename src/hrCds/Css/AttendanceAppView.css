@@ -1,0 +1,427 @@
+/* =====================================================================
+   My Attendance — app look for phones and tablets ONLY (<= 1023px).
+   Laptop / Mac / desktop views are untouched.
+   ===================================================================== */
+@media (max-width: 1023px) {
+  .att-wrapper {
+    background: #f3f4fa !important;
+    font-family: 'CIIS Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .att-wrapper button { -webkit-tap-highlight-color: transparent; }
+  .att-wrapper button:active:not(:disabled) { transform: scale(0.97); }
+
+  /* ---------- Hero ---------- */
+  .att-hero-header {
+    position: relative;
+    overflow: hidden;
+    padding: 20px 16px 16px !important;
+    border-radius: 28px !important;
+    background:
+      radial-gradient(120% 90% at 100% 0%, rgba(192, 132, 252, 0.5) 0%, rgba(192, 132, 252, 0) 55%),
+      radial-gradient(90% 90% at 0% 100%, rgba(56, 189, 248, 0.3) 0%, rgba(56, 189, 248, 0) 60%),
+      linear-gradient(150deg, #1e1b4b 0%, #3b2bb8 45%, #5b3df0 100%) !important;
+    box-shadow: 0 22px 44px -24px rgba(59, 43, 184, 0.9) !important;
+  }
+
+  .att-hero-title {
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.03em !important;
+    color: #fff !important;
+  }
+
+  .att-hero-subtitle { color: rgba(255, 255, 255, 0.7) !important; font-size: 13px !important; }
+
+  .att-hero-summary {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-top: 16px !important;
+    overflow: visible !important;
+  }
+
+  .att-hero-summary-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 12px !important;
+    border-radius: 18px !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    background: rgba(255, 255, 255, 0.1) !important;
+    box-shadow: none !important;
+    backdrop-filter: blur(8px);
+    color: #fff !important;
+  }
+
+  .att-hero-summary-card.total {
+    grid-column: 1 / -1;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+  }
+
+  .att-hero-summary-card > span {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 11px !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    flex-shrink: 0;
+  }
+
+  .att-hero-summary-card > div {
+    display: flex !important;
+    flex-direction: column-reverse !important;
+    min-width: 0 !important;
+  }
+
+  .att-hero-summary-card small {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: rgba(255, 255, 255, 0.78) !important;
+  }
+
+  .att-hero-summary-card strong {
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    line-height: 1.1 !important;
+    color: #fff !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .att-hero-summary-card > p,
+  .att-hero-summary-card > em,
+  .att-hero-summary-card > div + * {
+    display: none !important;
+  }
+
+  .att-hero-summary-card.total > p,
+  .att-hero-summary-card.total > em,
+  .att-hero-summary-card.total > div + * {
+    display: block !important;
+    margin-left: auto !important;
+    font-size: 11.5px !important;
+    color: rgba(255, 255, 255, 0.7) !important;
+  }
+
+  /* ---------- Shared cards ---------- */
+  .att-wrapper .att-card,
+  .att-wrapper .weekoff-card,
+  .att-wrapper .att-holiday-banner {
+    border-radius: 22px !important;
+    border: 1px solid #eceef5 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px -18px rgba(30, 27, 75, 0.25) !important;
+  }
+
+  /* ---------- Filters ---------- */
+  .att-controls-row,
+  .att-controls-left,
+  .att-controls-right {
+    gap: 10px !important;
+  }
+
+  .att-time-pills {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    padding: 4px !important;
+    border-radius: 14px !important;
+    background: #e9eaf3 !important;
+    border: none !important;
+  }
+
+  .att-time-pill-btn {
+    min-height: 36px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #64748b !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .att-time-pill-btn.active {
+    background: #fff !important;
+    color: #4f3bd9 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12) !important;
+  }
+
+  .att-controls-right {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+  }
+
+  .att-status-select-wrapper,
+  .att-month-select-wrapper,
+  .att-status-select-btn,
+  .att-month-select-btn {
+    width: 100% !important;
+  }
+
+  .att-status-select-btn,
+  .att-month-select-btn {
+    min-height: 40px !important;
+    border-radius: 12px !important;
+    justify-content: space-between !important;
+  }
+
+  .att-export-btn-group {
+    grid-column: 1 / -1;
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+    box-shadow: none !important;
+  }
+
+  .att-export-btn {
+    min-height: 40px !important;
+    border-radius: 12px !important;
+    justify-content: center !important;
+  }
+
+  /* ---------- Records header ---------- */
+  .att-table-card {
+    overflow: hidden !important;
+  }
+
+  .att-table-header-actions {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+  }
+
+  .att-search-input-box {
+    grid-column: 1 / -1;
+    min-height: 42px !important;
+    border-radius: 12px !important;
+  }
+
+  .att-header-ot-btn {
+    min-height: 42px !important;
+    border-radius: 12px !important;
+    font-size: 13px !important;
+    justify-content: center !important;
+  }
+
+  /* ---------- Table rows become cards ---------- */
+  .att-table-container {
+    overflow: visible !important;
+    padding: 4px 12px 8px !important;
+    border: none !important;
+  }
+
+  .att-table,
+  .att-table tbody {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .att-table thead {
+    display: none !important;
+  }
+
+  .att-table tbody tr {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      'date date status'
+      'shift shift actions'
+      'login logout total'
+      'brk late late';
+    gap: 10px 8px;
+    margin: 0 0 10px !important;
+    padding: 14px !important;
+    border-radius: 18px !important;
+    border: 1px solid #eceef5 !important;
+    background: #fff !important;
+    box-shadow: 0 6px 18px -14px rgba(30, 27, 75, 0.35) !important;
+  }
+
+  .att-table tbody tr:hover { background: #fff !important; }
+
+  .att-table tbody td {
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+    font-size: 13px !important;
+    color: #0f172a;
+    white-space: normal !important;
+  }
+
+  .att-table tbody td:nth-child(1) { display: none !important; }
+  .att-table tbody td:nth-child(2) { grid-area: date; font-size: 15px !important; font-weight: 800 !important; letter-spacing: -0.01em; }
+  .att-table tbody td:nth-child(3) { grid-area: shift; color: #64748b !important; font-size: 12.5px !important; }
+  .att-table tbody td:nth-child(4) { grid-area: login; }
+  .att-table tbody td:nth-child(5) { grid-area: logout; }
+  .att-table tbody td:nth-child(6) { grid-area: total; font-weight: 800 !important; }
+  .att-table tbody td:nth-child(7) { grid-area: brk; }
+  .att-table tbody td:nth-child(8) { grid-area: status; align-items: flex-end; }
+  .att-table tbody td:nth-child(9) { grid-area: late; }
+  .att-table tbody td:nth-child(10) { grid-area: actions; align-items: flex-end; }
+
+  .att-table tbody td:nth-child(n + 4):nth-child(-n + 7),
+  .att-table tbody td:nth-child(9) {
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+    background: #f6f7fb !important;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .att-table tbody td:nth-child(4)::before { content: 'Login'; }
+  .att-table tbody td:nth-child(5)::before { content: 'Logout'; }
+  .att-table tbody td:nth-child(6)::before { content: 'Total'; }
+  .att-table tbody td:nth-child(7)::before { content: 'Break'; }
+  .att-table tbody td:nth-child(9)::before { content: 'Late by'; }
+
+  .att-table tbody td:nth-child(n + 4):nth-child(-n + 7)::before,
+  .att-table tbody td:nth-child(9)::before {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+  }
+
+  .att-table tbody td .att-shift-cell {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    gap: 4px 8px !important;
+  }
+
+  .att-table tbody td .att-time-cell {
+    gap: 6px !important;
+    white-space: nowrap;
+  }
+
+  /* Empty state row stays a single full-width block */
+  .att-table tbody tr:has(> td:only-child) {
+    display: block !important;
+  }
+
+  .att-table tbody tr > td:only-child {
+    display: block !important;
+    background: none !important;
+  }
+
+  .att-table tbody tr > td:only-child::before {
+    content: none !important;
+  }
+
+  .att-table-pagination {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 12px 14px 16px !important;
+  }
+
+  .att-page-btn {
+    min-width: 38px !important;
+    height: 38px !important;
+    border-radius: 12px !important;
+  }
+
+  /* ---------- Calendar ---------- */
+  .att-cal-days-grid {
+    gap: 6px 4px !important;
+  }
+
+  .att-cal-day {
+    height: 42px !important;
+    min-height: 0 !important;
+    border-radius: 13px !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+  }
+
+  .att-cal-day.status-weeklyoff,
+  .att-cal-day.status-holiday-off {
+    background: transparent !important;
+    color: #c0c7d4 !important;
+  }
+
+  .att-cal-day.status-weeklyoff .att-cal-day-num { color: #c0c7d4 !important; }
+
+  .att-cal-day.status-present { background: #dcfce7 !important; }
+  .att-cal-day.status-late { background: #fef3c7 !important; }
+  .att-cal-day.status-absent { background: #fee2e2 !important; }
+
+  .att-cal-day.today {
+    background: linear-gradient(135deg, #5b4bf5, #7c3aed) !important;
+    border-color: transparent !important;
+    box-shadow: 0 8px 16px -8px rgba(91, 75, 245, 0.9) !important;
+  }
+
+  .att-cal-day.today .att-cal-day-num { color: #fff !important; font-weight: 800 !important; }
+
+  .att-cal-nav-btn {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 11px !important;
+  }
+
+  /* ---------- Today's status ---------- */
+  .att-today-status-banner {
+    border-radius: 18px !important;
+  }
+
+  .att-today-hours-val {
+    font-family: inherit !important;
+    font-weight: 800 !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .att-view-log-btn {
+    min-height: 44px !important;
+    border-radius: 14px !important;
+  }
+}
+
+/* Tablets: summary in one row, roomier cards */
+@media (min-width: 700px) and (max-width: 1023px) {
+  .att-hero-summary {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+
+  .att-hero-summary-card.total {
+    grid-column: auto;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+
+  .att-hero-summary-card.total > p,
+  .att-hero-summary-card.total > em,
+  .att-hero-summary-card.total > div + * {
+    display: none !important;
+  }
+
+  .att-table tbody {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .att-table tbody tr { margin: 0 !important; }
+
+  .att-table tbody tr:has(> td:only-child) { grid-column: 1 / -1; }
+
+  .att-table-header-actions {
+    grid-template-columns: 1fr auto auto !important;
+  }
+
+  .att-search-input-box { grid-column: auto; }
+}

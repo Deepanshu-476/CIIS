@@ -1,0 +1,1032 @@
+/* =====================================================================
+   User Dashboard — app-style layout for phones and tablets (<= 1023px).
+   Only the .AppDash block uses these styles. It is rendered by
+   UserDashboard.jsx only when the window is 1023px or narrower, so the
+   laptop / Mac / desktop dashboard is untouched.
+   ===================================================================== */
+
+.AppDash {
+  --ad-primary: #5b4bf5;
+  --ad-primary-2: #7c3aed;
+  --ad-primary-soft: #efedff;
+  --ad-ink: #0f172a;
+  --ad-ink-2: #334155;
+  --ad-muted: #64748b;
+  --ad-faint: #94a3b8;
+  --ad-line: #eceef5;
+  --ad-card: #ffffff;
+  --ad-radius: 24px;
+  --ad-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px -18px rgba(30, 27, 75, 0.25);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 4px 2px calc(28px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  color: var(--ad-ink);
+  font-family: 'CIIS Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-align: left;
+}
+
+.dashboard-container:has(.AppDash) {
+  background: #f3f4fa !important;
+}
+
+.AppDash *,
+.AppDash *::before,
+.AppDash *::after {
+  box-sizing: border-box;
+}
+
+.AppDash [hidden] {
+  display: none !important;
+}
+
+.AppDash h3,
+.AppDash p {
+  margin: 0;
+}
+
+.AppDash button {
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.AppDash button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.AppDash svg {
+  flex-shrink: 0;
+}
+
+/* ---------- App bar ---------- */
+.AppDash-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 4px 2px;
+}
+
+.AppDash-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #5b4bf5, #a855f7);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px -8px rgba(91, 75, 245, 0.8);
+}
+
+.AppDash-hello {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.AppDash-hello small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.AppDash-hello strong {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.AppDash-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--ad-line);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ad-muted);
+  white-space: nowrap;
+  box-shadow: 0 4px 12px -8px rgba(15, 23, 42, 0.25);
+}
+
+.AppDash-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.AppDash-status.is-live {
+  color: #15803d;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.AppDash-status.is-live i {
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.18);
+  animation: adPulse 1.6s ease-in-out infinite;
+}
+
+.AppDash-status.is-done {
+  color: #4338ca;
+  background: var(--ad-primary-soft);
+  border-color: #ddd6fe;
+}
+
+.AppDash-status.is-done i {
+  background: var(--ad-primary);
+}
+
+/* ---------- Session hero card ---------- */
+.AppDash-session {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 28px;
+  color: #ffffff;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(192, 132, 252, 0.55) 0%, rgba(192, 132, 252, 0) 55%),
+    radial-gradient(90% 90% at 0% 100%, rgba(56, 189, 248, 0.35) 0%, rgba(56, 189, 248, 0) 60%),
+    linear-gradient(150deg, #1e1b4b 0%, #3b2bb8 45%, #5b3df0 100%);
+  box-shadow: 0 22px 44px -24px rgba(59, 43, 184, 0.9);
+}
+
+.AppDash-session::before {
+  content: '';
+  position: absolute;
+  right: -60px;
+  top: -70px;
+  width: 210px;
+  height: 210px;
+  border-radius: 999px;
+  border: 30px solid rgba(255, 255, 255, 0.05);
+  pointer-events: none;
+}
+
+.AppDash-session > * {
+  position: relative;
+  z-index: 1;
+}
+
+.AppDash-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.AppDash-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.AppDash-chips > span,
+.AppDash-chips > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+
+.AppDash-sessionMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.AppDash-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.AppDash-timer small {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.AppDash-timer strong {
+  font-size: 38px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.AppDash-timer > span {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.AppDash-ring {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex-shrink: 0;
+}
+
+.AppDash-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.AppDash-ringTrack {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 7;
+}
+
+.AppDash-ringBar {
+  fill: none;
+  stroke: #6ee7b7;
+  stroke-width: 7;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(110, 231, 183, 0.6));
+  transition: stroke-dasharray 0.6s ease;
+}
+
+.AppDash-ring > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.AppDash-ring strong {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.AppDash-ring small {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.AppDash-clockBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  border: none;
+  border-radius: 18px;
+  background: #ffffff;
+  color: #3b2bb8;
+  font-size: 15.5px;
+  font-weight: 800;
+  box-shadow: 0 12px 24px -14px rgba(0, 0, 0, 0.6);
+}
+
+.AppDash-clockBtn.is-stop {
+  background: linear-gradient(135deg, #f43f5e, #ef4444);
+  color: #ffffff;
+}
+
+.AppDash-clockBtn.is-done,
+.AppDash-clockBtn:disabled {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.85);
+  box-shadow: none;
+  cursor: default;
+}
+
+/* ---------- Quick actions ---------- */
+.AppDash-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  gap: 12px 2px;
+  padding: 16px 6px;
+  border-radius: var(--ad-radius);
+  background: var(--ad-card);
+  border: 1px solid var(--ad-line);
+  box-shadow: var(--ad-shadow);
+}
+
+.AppDash-quick button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 2px;
+  border: none;
+  background: none;
+  min-width: 0;
+}
+
+.AppDash-quick i {
+  width: 48px;
+  height: 48px;
+  border-radius: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ad-primary-soft);
+  color: var(--ad-primary);
+}
+
+.AppDash-quick i svg {
+  width: 22px;
+  height: 22px;
+}
+
+.AppDash-quick .tone-purple { background: #efedff; color: #5b4bf5; }
+.AppDash-quick .tone-green { background: #dcfce7; color: #16a34a; }
+.AppDash-quick .tone-orange { background: #ffedd5; color: #ea580c; }
+.AppDash-quick .tone-blue { background: #dbeafe; color: #2563eb; }
+.AppDash-quick .tone-red { background: #ffe4e6; color: #e11d48; }
+
+.AppDash-quick span {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ad-ink-2);
+  text-align: center;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: normal;
+}
+
+/* ---------- Cards ---------- */
+.AppDash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--ad-radius);
+  background: var(--ad-card);
+  border: 1px solid var(--ad-line);
+  box-shadow: var(--ad-shadow);
+}
+
+.AppDash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.AppDash-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ad-ink);
+}
+
+.AppDash-head h3 svg {
+  color: var(--ad-primary);
+}
+
+.AppDash-head > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ad-primary-soft);
+  color: var(--ad-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.AppDash-tag {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--ad-primary);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.AppDash-empty {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ad-faint);
+  text-align: center;
+}
+
+/* Tones shared by focus, month and task legend */
+.AppDash .tone-green { --tone: #16a34a; --tone-soft: #dcfce7; }
+.AppDash .tone-amber { --tone: #d97706; --tone-soft: #fef3c7; }
+.AppDash .tone-blue { --tone: #2563eb; --tone-soft: #dbeafe; }
+.AppDash .tone-violet { --tone: #7c3aed; --tone-soft: #ede9fe; }
+.AppDash .tone-red { --tone: #dc2626; --tone-soft: #fee2e2; }
+.AppDash .tone-grey { --tone: #64748b; --tone-soft: #f1f5f9; }
+
+/* ---------- Today's focus ---------- */
+.AppDash-focus {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.AppDash-focus > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 18px;
+  background: var(--tone-soft);
+}
+
+.AppDash-focus i {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  border-radius: 11px;
+  background: #ffffff;
+  color: var(--tone);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.AppDash-focus strong {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ad-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.AppDash-focus small {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ad-ink-2);
+  opacity: 0.8;
+}
+
+/* ---------- This month ---------- */
+.AppDash-month {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.AppDash-month > div {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 4px 10px;
+  border-radius: 16px;
+  background: #f8f9fd;
+  overflow: hidden;
+}
+
+.AppDash-month > div::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: var(--tone);
+}
+
+.AppDash-month strong {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ad-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.AppDash-month small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ad-muted);
+  white-space: nowrap;
+}
+
+/* ---------- Calendar ---------- */
+.AppDash-calNav {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.AppDash-calNav button {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--ad-line);
+  background: #ffffff;
+  color: var(--ad-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.AppDash-calNav button.is-today {
+  padding: 0 12px;
+  background: var(--ad-primary-soft);
+  border-color: transparent;
+  color: var(--ad-primary);
+}
+
+.AppDash-calNav button:disabled {
+  opacity: 0.4;
+}
+
+.AppDash-weekdays,
+.AppDash-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px 4px;
+  text-align: center;
+}
+
+.AppDash-weekdays span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ad-faint);
+}
+
+.AppDash-days span {
+  position: relative;
+  height: 40px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ad-ink-2);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.AppDash-days span.blank {
+  cursor: default;
+}
+
+.AppDash-days span.weekend,
+.AppDash-days span.holiday,
+.AppDash-days span.before-join {
+  color: #c0c7d4;
+}
+
+.AppDash-days span.present { background: #dcfce7; color: #15803d; }
+.AppDash-days span.late { background: #fef3c7; color: #b45309; }
+.AppDash-days span.leave,
+.AppDash-days span.halfday,
+.AppDash-days span.half-day { background: #dbeafe; color: #1d4ed8; }
+.AppDash-days span.absent { background: #fee2e2; color: #b91c1c; }
+
+.AppDash-days span.today {
+  background: linear-gradient(135deg, #5b4bf5, #7c3aed);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 8px 16px -8px rgba(91, 75, 245, 0.9);
+}
+
+.AppDash-days span.day-selected:not(.today) {
+  box-shadow: inset 0 0 0 2px var(--ad-primary);
+}
+
+.AppDash-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f3f8;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.AppDash-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.AppDash-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.AppDash-legend i.present { background: #22c55e; }
+.AppDash-legend i.late { background: #f59e0b; }
+.AppDash-legend i.leave { background: #3b82f6; }
+.AppDash-legend i.absent { background: #ef4444; }
+
+/* ---------- Recent activity timeline ---------- */
+.AppDash-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.AppDash-timeline article {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 0 0 16px;
+}
+
+.AppDash-timeline article:last-child {
+  padding-bottom: 0;
+}
+
+.AppDash-timeline article:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  top: 38px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: #eef0f6;
+}
+
+.AppDash-dot {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--ad-primary-soft);
+  color: var(--ad-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.AppDash-dot svg {
+  width: 17px;
+  height: 17px;
+}
+
+.AppDash-dot.type-attendance { background: #dcfce7; color: #16a34a; }
+.AppDash-dot.type-break { background: #ffedd5; color: #ea580c; }
+.AppDash-dot.type-holiday { background: #fce7f3; color: #db2777; }
+.AppDash-dot.type-leave { background: #dbeafe; color: #2563eb; }
+.AppDash-timeline article.is-missed .AppDash-dot { background: #fee2e2; color: #dc2626; }
+
+.AppDash-timeline article > div {
+  min-width: 0;
+  flex: 1;
+  padding-top: 1px;
+}
+
+.AppDash-timeline strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ad-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.AppDash-timeline p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ad-muted);
+}
+
+.AppDash-timeline em {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.AppDash-timeline em.status-present { background: #dcfce7; color: #15803d; }
+.AppDash-timeline em.status-absent { background: #fee2e2; color: #b91c1c; }
+.AppDash-timeline em.status-halfday { background: #ede9fe; color: #6d28d9; }
+.AppDash-timeline em.status-late { background: #fef3c7; color: #b45309; }
+
+/* ---------- Task overview ---------- */
+.AppDash-taskTotal {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.AppDash-taskTotal strong {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.AppDash-taskTotal span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.AppDash-stack {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #eef0f6;
+}
+
+.AppDash-stack em {
+  flex-basis: 0;
+  min-width: 6px;
+  background: var(--tone);
+}
+
+.AppDash-taskLegend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.AppDash-taskLegend > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f8f9fd;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-ink-2);
+}
+
+.AppDash-taskLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--tone);
+  flex-shrink: 0;
+}
+
+.AppDash-taskLegend span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.AppDash-taskLegend b {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ad-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Projects ---------- */
+.AppDash-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.AppDash-projects article {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 18px;
+  background: #f8f9fd;
+}
+
+.AppDash-projects article > i {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #5b4bf5, #a855f7);
+  color: #ffffff;
+  font-style: normal;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.AppDash-projects article:nth-child(2) > i { background: linear-gradient(135deg, #0ea5e9, #22d3ee); }
+.AppDash-projects article:nth-child(3) > i { background: linear-gradient(135deg, #f97316, #fb7185); }
+
+.AppDash-projects article > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.AppDash-projects p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.AppDash-projects strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.AppDash-projects b {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ad-primary);
+}
+
+.AppDash-progress {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: #e7e9f3;
+  overflow: hidden;
+}
+
+.AppDash-progress em {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5b4bf5, #a855f7);
+}
+
+.AppDash-projects small {
+  font-size: 11.5px;
+  color: var(--ad-muted);
+}
+
+.AppDash-overdue {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+/* Break card from BreakCard.jsx: match the app cards */
+.AppDash .dash-break-card {
+  border-radius: var(--ad-radius) !important;
+  border: 1px solid var(--ad-line) !important;
+  box-shadow: var(--ad-shadow) !important;
+}
+
+.AppDash .dash-break-emptyRefresh {
+  font-family: inherit !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  min-height: 40px;
+  border-radius: 12px !important;
+}
+
+/* ---------- Entrance animation ---------- */
+.AppDash > * {
+  animation: adIn 0.35s ease-out both;
+}
+
+.AppDash > *:nth-child(2) { animation-delay: 40ms; }
+.AppDash > *:nth-child(3) { animation-delay: 80ms; }
+.AppDash > *:nth-child(4) { animation-delay: 120ms; }
+.AppDash > *:nth-child(n + 5) { animation-delay: 160ms; }
+
+@keyframes adIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes adPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ---------- Tablets: same app column, a little roomier ---------- */
+@media (min-width: 700px) {
+  .AppDash {
+    max-width: 720px;
+    gap: 16px;
+    padding-top: 12px;
+  }
+
+  .AppDash-session {
+    padding: 22px;
+  }
+
+  .AppDash-timer strong {
+    font-size: 46px;
+  }
+
+  .AppDash-ring {
+    width: 100px;
+    height: 100px;
+  }
+
+  .AppDash-ring strong {
+    font-size: 20px;
+  }
+
+  .AppDash-card {
+    padding: 20px;
+  }
+
+  .AppDash-days span {
+    height: 46px;
+  }
+}
+
+/* ---------- Small phones ---------- */
+@media (max-width: 360px) {
+  .AppDash-timer strong {
+    font-size: 32px;
+  }
+
+  .AppDash-ring {
+    width: 72px;
+    height: 72px;
+  }
+
+  .AppDash-month strong {
+    font-size: 18px;
+  }
+
+  .AppDash-month small {
+    font-size: 10px;
+  }
+
+  .AppDash-quick i {
+    width: 46px;
+    height: 46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .AppDash > *,
+  .AppDash-status.is-live i {
+    animation: none;
+  }
+}

@@ -344,16 +344,25 @@ export const PageStatusCard = ({ status = 404, reason = "not_found", pathname = 
 
   const is404 = status === 404 || reason === "not_found";
   const isPlanRestricted = reason === "plan";
+  const isCheckError = reason === "error";
 
-  const badgeText = is404 ? "404 • Page Not Found" : isPlanRestricted ? "403 • Feature Not Available" : "403 • Access Restricted";
+  const badgeText = is404
+    ? "404 • Page Not Found"
+    : isCheckError
+      ? "Connection Problem"
+      : isPlanRestricted ? "403 • Feature Not Available" : "403 • Access Restricted";
   const title = is404
     ? "Page Not Found"
-    : isPlanRestricted
+    : isCheckError
+      ? "Couldn't Check Your Access"
+      : isPlanRestricted
       ? "Feature Not Enabled in Company Plan"
       : "You Don't Have Permission to View This Page";
   const description = is404
     ? `The page "${pathname || window.location.pathname}" does not exist or may have been moved.`
-    : isPlanRestricted
+    : isCheckError
+      ? "We could not reach the server to check your page access. Check your internet connection and try again."
+      : isPlanRestricted
       ? "This module is not currently enabled in your organization's subscription plan. Please contact your company administrator to enable this feature."
       : "Your account does not have view access for this page. Please contact your administrator to request access in Page Management.";
 
@@ -416,6 +425,28 @@ export const PageStatusCard = ({ status = 404, reason = "not_found", pathname = 
         >
           {description}
         </p>
+        {isCheckError && (
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "10px 20px",
+              marginRight: "10px",
+              borderRadius: "10px",
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#0f172a",
+              fontSize: "0.9rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Try Again
+          </button>
+        )}
         <button
           type="button"
           onClick={() => navigate(dashboardPath, { replace: true })}
@@ -632,7 +663,12 @@ const PageAccessGate = ({ children }) => {
         (!isCrmPage(pagePath) && isCompanyPageOwner(user)))));
     };
 
-    checkAccess().catch(() => finish(accessDecision(false)));
+    // A real "no access" answer from the server stays a 403. A network/server failure must not
+    // look like lost permission: show a retry screen instead.
+    checkAccess().catch(error => {
+      const status = Number(error?.response?.status || 0);
+      finish(accessDecision(false, status === 401 || status === 403 ? "permission" : "error"));
+    });
     return () => { cancelled = true; };
   }, [pagePath, path, scope, permissionRevision, needsCheck]);
 

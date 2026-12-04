@@ -800,6 +800,9 @@ const CompanyAllTaskTasks = () => {
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceError, setAttendanceError] = useState("");
   const [performanceMetrics, setPerformanceMetrics] = useState(null);
+  const [aiPerformanceReport, setAiPerformanceReport] = useState(null);
+  const [aiPerformanceLoading, setAiPerformanceLoading] = useState(false);
+  const [aiPerformanceError, setAiPerformanceError] = useState('');
 
   // Attendance Calendar State & View Controls
   const [calDate, setCalDate] = useState(new Date());
@@ -1368,6 +1371,35 @@ const CompanyAllTaskTasks = () => {
     }
   }, [effectiveUserId]);
 
+  const generateAiPerformanceReport = useCallback(async () => {
+    if (!effectiveUserId) return;
+    setAiPerformanceLoading(true);
+    setAiPerformanceError('');
+    try {
+      const params = {
+        employeeId: effectiveUserId,
+        period: activeTimeframe === 'custom' ? 'custom' : activeTimeframe,
+        language: currentUser?.aiLanguage || currentUser?.language || 'hinglish',
+        includeNarrative: 'true',
+        ...(activeTimeframe === 'custom' ? {
+          fromDate: startDate || undefined,
+          toDate: endDate || startDate || undefined,
+        } : {}),
+        ...((currentUser?.isSuperAdmin || currentUser?.superAdmin) && (employee?.companyCode || currentUser?.companyCode)
+          ? { companyCode: employee?.companyCode || currentUser.companyCode }
+          : {}),
+      };
+      const response = await axios.get('/ai/performance/report', { params, _skipErrorNotify: true });
+      if (!response.data?.success || !response.data?.report) throw new Error(response.data?.message || 'AI report could not be generated.');
+      setAiPerformanceReport(response.data.report);
+    } catch (error) {
+      setAiPerformanceReport(null);
+      setAiPerformanceError(error.response?.data?.message || error.message || 'AI report could not be generated.');
+    } finally {
+      setAiPerformanceLoading(false);
+    }
+  }, [effectiveUserId, activeTimeframe, currentUser, employee?.companyCode, startDate, endDate]);
+
   const fetchPerfAttendance = useCallback(async (tf, selectedRange = {}) => {
     if (!effectiveUserId) return;
     const requestId = ++perfAttendanceRequestRef.current;
@@ -1608,12 +1640,13 @@ const CompanyAllTaskTasks = () => {
         activeTimeframe,
         { startDate, endDate }
       );
+      generateAiPerformanceReport();
     }
     return () => {
       perfRequestRef.current += 1;
       perfAttendanceRequestRef.current += 1;
     };
-  }, [activeTab, activeTimeframe, startDate, endDate, fetchPerfDataset, fetchPerfAttendance]);
+  }, [activeTab, activeTimeframe, startDate, endDate, fetchPerfDataset, fetchPerfAttendance, generateAiPerformanceReport]);
 
   // Load "Assigned to others" when that tab is open (follows the page's date range).
   useEffect(() => {
@@ -2927,11 +2960,16 @@ const CompanyAllTaskTasks = () => {
         : "Selected Date Range",
     };
 
-    return {
+    const fallbackResult = {
+      isBackendFairScore: false,
+      scoreLabel: totalTasks === 0 && totalWorkingDays === 0 ? "Insufficient data" : "Provisional",
+      provisional: true,
+      availableWeight: 0,
       timeframe: effectivePerfTimeframe,
       timeframeLabel: timeframeLabels[effectivePerfTimeframe] || "Monthly Report",
       total: totalTasks,
       completed: completedTasks,
+      completedInPeriod: completedTasks,
       inProgress: inProgressTasks,
       pending: pendingTasks,
       overdue: overdueTasks,
@@ -2945,9 +2983,16 @@ const CompanyAllTaskTasks = () => {
         halfday: halfdayCount,
         totalWorking: totalWorkingDays,
         disciplineRate,
+        lateMinutes: 0,
+        earlyLeaveMinutes: 0,
+        excluded: { approvedLeaveDays: 0, holidays: 0, weeklyOffs: 0 },
       },
       timeUtilRate,
       trackedHoursLabel: activeWorkSummary?.trackedTaskLabel || "0m",
+      effort: null,
+      quality: null,
+      comparison: null,
+      aiAnalysis: null,
       finalScore,
       tier,
       grade,
@@ -2963,10 +3008,11 @@ const CompanyAllTaskTasks = () => {
         overdueNote,
       },
       pillars: {
-        taskCompletion: { rate: taskCompRate, weight: 40, points: taskCompPts, maxPoints: 40 },
-        onTimeDelivery: { rate: onTimeVal, weight: 25, points: onTimePts, maxPoints: 25 },
+        taskCompletion: { rate: taskCompRate, available: true, weight: 40, points: taskCompPts, maxPoints: 40, sample: `${completedTasks}/${totalTasks} tasks` },
+        onTimeDelivery: { rate: onTimeVal, available: true, weight: 25, points: onTimePts, maxPoints: 25, sample: "Client estimate" },
         attendance: {
           rate: disciplineRate,
+          available: totalWorkingDays > 0,
           weight: 20,
           points: attPts,
           maxPoints: 20,
@@ -2975,12 +3021,145 @@ const CompanyAllTaskTasks = () => {
           absent: absentCount,
           halfday: halfdayCount,
           workingDays: totalWorkingDays,
+          sample: `${totalWorkingDays} day(s)`,
         },
+        quality: { rate: null, available: false, weight: 15, points: 0, maxPoints: 15, sample: "0 review(s)" },
         timeUtilization: { rate: timeUtilRate, weight: 15, points: timeUtilPts, maxPoints: 15 },
-        overduePenalty: { points: overduePenalty },
+        overduePenalty: { points: 0 },
       },
     };
-  }, [activeTimeframe, perfData, perfAttendance, tasks, stats, performanceMetrics, workSummary, onTimeRate, employeeName, startDate, endDate]);
+
+    const backendCur = aiPerformanceReport?.current;
+    if (!backendCur) return fallbackResult;
+
+    const beScoreObj = backendCur.score || {};
+    const beScoreVal = beScoreObj.value ?? 0;
+    const pillarList = Array.isArray(beScoreObj.pillars) ? beScoreObj.pillars : [];
+    const getBePillar = (key, maxWeight) => {
+      const found = pillarList.find(p => p.key === key) || {};
+      const rate = Number.isFinite(found.score) ? found.score : null;
+      return {
+        rate: rate ?? 0,
+        available: Number.isFinite(found.score),
+        weight: found.weight || maxWeight,
+        points: rate !== null ? Number(((rate / 100) * (found.weight || maxWeight)).toFixed(1)) : 0,
+        maxPoints: found.weight || maxWeight,
+        sample: found.sample || "",
+      };
+    };
+
+    const beEffortPillar = getBePillar("effortDelivery", 40);
+    const beDeadlinePillar = getBePillar("deadlineReliability", 25);
+    const beAttPillar = getBePillar("attendance", 20);
+    const beQualityPillar = getBePillar("quality", 15);
+    const beAtt = backendCur.attendance || {};
+    const aiData = aiPerformanceReport.aiAnalysis || null;
+
+    let beTier = "Insufficient Evidence";
+    let beGrade = "—";
+    let beTierColor = "amber";
+    if (beScoreObj.value !== null && beScoreObj.value !== undefined) {
+      if (beScoreVal >= 90) { beTier = "Top Performer"; beGrade = "A+"; beTierColor = "purple"; }
+      else if (beScoreVal >= 75) { beTier = "Strong Performer"; beGrade = "A"; beTierColor = "emerald"; }
+      else if (beScoreVal >= 60) { beTier = "Satisfactory"; beGrade = "B"; beTierColor = "amber"; }
+      else { beTier = "Needs Attention"; beGrade = "C"; beTierColor = "red"; }
+    }
+
+    const aiTrajectory = aiData?.momentum === "Improving"
+      ? "Upward Momentum 📈"
+      : aiData?.momentum === "Declining"
+        ? "Needs Attention ⚠️"
+        : aiData?.momentum === "Steady"
+          ? "Steady Delivery"
+          : (beScoreObj.label || "Provisional");
+
+    const beTotal = Number(backendCur.tasksInScope || 0);
+    const beCompleted = Number(backendCur.completed || 0);
+    const beInProg = Number(backendCur.inProgress || 0);
+    const bePending = Number(backendCur.pending || 0);
+    const beOverdue = Number(backendCur.overdueAtPeriodEnd || 0);
+    const beOnHold = Math.max(0, beTotal - beCompleted - beInProg - bePending - beOverdue);
+
+    const aiStrengths = Array.isArray(aiData?.strengths) && aiData.strengths.length > 0
+      ? aiData.strengths.map(text => ({ title: "AI + Evidence", desc: text }))
+      : (aiPerformanceReport.insights?.positives || []).map(p => ({ title: "Evidence", desc: p.evidence }));
+    const aiImprovements = Array.isArray(aiData?.improvements) && aiData.improvements.length > 0
+      ? aiData.improvements.map(text => ({ title: "Focus Area", desc: text, isWarning: true }))
+      : (aiPerformanceReport.insights?.improvements || []).map(p => ({ title: "Attention Needed", desc: p.evidence, isWarning: true }));
+
+    return {
+      isBackendFairScore: true,
+      scoreLabel: beScoreObj.label || (beScoreObj.provisional ? "Provisional" : "Measured"),
+      provisional: Boolean(beScoreObj.provisional),
+      availableWeight: Number(beScoreObj.availableWeight || 0),
+      scoreAvailable: beScoreObj.value !== null && beScoreObj.value !== undefined,
+      timeframe: effectivePerfTimeframe,
+      timeframeLabel: timeframeLabels[effectivePerfTimeframe] || "Monthly Report",
+      total: beTotal,
+      completed: beCompleted,
+      completedInPeriod: Number(backendCur.completedInPeriod || 0),
+      inProgress: beInProg,
+      pending: bePending,
+      overdue: beOverdue,
+      onHold: beOnHold,
+      completionRate: backendCur.completionRate ?? 0,
+      onTimeRate: backendCur.onTimeRate,
+      averageTurnaroundHours: backendCur.averageTurnaroundHours,
+      attendance: {
+        present: Number(beAtt.present || 0),
+        late: Number(beAtt.late || 0),
+        absent: Number(beAtt.absent || 0),
+        halfday: Number(beAtt.halfDay || 0),
+        totalWorking: Number(beAtt.scheduledDays || 0),
+        disciplineRate: beAtt.score ?? 0,
+        lateMinutes: Number(beAtt.lateMinutes || 0),
+        earlyLeaveMinutes: Number(beAtt.earlyLeaveMinutes || 0),
+        excluded: beAtt.excluded || { approvedLeaveDays: 0, holidays: 0, weeklyOffs: 0 },
+      },
+      timeUtilRate: backendCur.trackedHoursPerCompletedPoint ?? 0,
+      trackedHoursLabel: backendCur.trackedWorkLabel || "0m",
+      trackedWorkHours: backendCur.trackedWorkHours || 0,
+      trackedHoursPerCompletedPoint: backendCur.trackedHoursPerCompletedPoint ?? null,
+      effort: backendCur.effort || null,
+      quality: backendCur.quality || null,
+      sourceBreakdown: backendCur.sourceBreakdown || null,
+      comparison: aiPerformanceReport.comparison || null,
+      previous: aiPerformanceReport.previous || null,
+      coverage: aiPerformanceReport.coverage || null,
+      aiAnalysis: aiData,
+      aiModel: aiPerformanceReport.model || null,
+      narrativeAvailable: Boolean(aiPerformanceReport.narrativeAvailable),
+      finalScore: beScoreObj.value ?? 0,
+      tier: aiData?.qualitativeVerdict || beTier,
+      grade: beGrade,
+      tierColor: beTierColor,
+      trajectory: aiTrajectory,
+      strengths: aiStrengths.length ? aiStrengths : [{ title: "Evaluation Ready", desc: aiPerformanceReport.insights?.note || "Evidence collected for this window." }],
+      improvements: aiImprovements.length ? aiImprovements : [{ title: "Data Coverage", desc: "Review effort estimates and manager quality checks to strengthen accuracy.", isWarning: false }],
+      narrative: {
+        executiveSummary: aiData?.executiveSummary || aiPerformanceReport.narrative || aiPerformanceReport.insights?.note || executiveSummary,
+        headline: aiData?.headline || "",
+        patternInsight: aiData?.patternInsight || "",
+        actionPlan: Array.isArray(aiData?.actionPlan) ? aiData.actionPlan : [],
+        dataLimitations: aiData?.dataLimitations || "",
+      },
+      pillars: {
+        taskCompletion: beEffortPillar,
+        onTimeDelivery: beDeadlinePillar,
+        attendance: {
+          ...beAttPillar,
+          present: Number(beAtt.present || 0),
+          late: Number(beAtt.late || 0),
+          absent: Number(beAtt.absent || 0),
+          halfday: Number(beAtt.halfDay || 0),
+          workingDays: Number(beAtt.scheduledDays || 0),
+        },
+        quality: beQualityPillar,
+        timeUtilization: { rate: 0, weight: 0, points: 0, maxPoints: 0 },
+        overduePenalty: { points: 0 },
+      },
+    };
+  }, [activeTimeframe, perfData, perfAttendance, tasks, stats, performanceMetrics, workSummary, onTimeRate, employeeName, startDate, endDate, aiPerformanceReport]);
 
   // Download Official Performance Evaluation Dossier (Executive Multi-Pillar Assessment)
   const handleDownloadPerformanceReport = () => {
@@ -3102,9 +3281,9 @@ const CompanyAllTaskTasks = () => {
         const metricGap = 9;
         const metricWidth = (contentWidth - (metricGap * 3)) / 4;
         drawMetric(margin, metricY, metricWidth, "Tasks evaluated", detailedPerformance.total, [37, 99, 235]);
-        drawMetric(margin + metricWidth + metricGap, metricY, metricWidth, "Completion", `${detailedPerformance.completionRate}%`, [16, 185, 129]);
-        drawMetric(margin + (metricWidth + metricGap) * 2, metricY, metricWidth, "On-time SLA", `${detailedPerformance.onTimeRate}%`, [14, 165, 233]);
-        drawMetric(margin + (metricWidth + metricGap) * 3, metricY, metricWidth, "Tracked time", detailedPerformance.trackedHoursLabel, [139, 92, 246]);
+        drawMetric(margin + metricWidth + metricGap, metricY, metricWidth, "Effort delivered", detailedPerformance.effort ? `${detailedPerformance.effort.completedDueEffortPoints}/${detailedPerformance.effort.dueEffortPoints} pts` : `${detailedPerformance.completionRate}%`, [16, 185, 129]);
+        drawMetric(margin + (metricWidth + metricGap) * 2, metricY, metricWidth, "On-time SLA", detailedPerformance.onTimeRate == null ? "N/A" : `${detailedPerformance.onTimeRate}%`, [14, 165, 233]);
+        drawMetric(margin + (metricWidth + metricGap) * 3, metricY, metricWidth, "Tracked context", detailedPerformance.trackedHoursLabel, [139, 92, 246]);
 
         const lowerY = 302;
         const leftWidth = 238;
@@ -3113,23 +3292,20 @@ const CompanyAllTaskTasks = () => {
         const rightWidth = contentWidth - leftWidth - 16;
         const rightInnerWidth = rightWidth - 32;
 
-        const primaryFocus = detailedPerformance.overdue > 0
-          ? `${detailedPerformance.overdue} overdue task(s) require immediate resolution.`
-          : detailedPerformance.pending > 0
-            ? `${detailedPerformance.pending} pending task(s) should be prioritized to improve throughput.`
-            : "No overdue tasks are recorded in this evaluation window.";
-        const executiveAssessment = `${employeeDisplayName} is rated ${safeText(detailedPerformance.tier)} with a score of ${score}/100. `
-          + `The employee completed ${detailedPerformance.completed} of ${detailedPerformance.total} tasks (${detailedPerformance.completionRate}%) and achieved ${detailedPerformance.onTimeRate}% on-time delivery. `
-          + primaryFocus;
+        const executiveAssessment = safeText(
+          detailedPerformance.narrative?.executiveSummary
+            || `${employeeDisplayName} is rated ${detailedPerformance.tier} with a score of ${score}/100 (${detailedPerformance.scoreLabel}).`,
+          "Performance summary generated."
+        );
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9.2);
-        const narrativeLines = doc.splitTextToSize(executiveAssessment, rightInnerWidth).slice(0, 5);
+        const narrativeLines = doc.splitTextToSize(executiveAssessment, rightInnerWidth).slice(0, 6);
         const statusY = lowerY + 45 + (Math.max(4, narrativeLines.length) * 12.5) + 14;
         const statusBottomY = statusY + 20 + (4 * 16);
         doc.setFont("helvetica", "italic");
         doc.setFontSize(7.5);
         const disclaimerLines = doc.splitTextToSize(
-          "This assessment reflects available task, delivery, attendance and time-tracking evidence.",
+          "Code + AI Fair Score (Effort 40%, Deadlines 25%, Attendance 20%, Quality 15%). Missing data is Provisional, never zero.",
           rightInnerWidth
         );
         const lowerCardHeight = Math.max(275, (statusBottomY - lowerY) + 46);
@@ -3139,28 +3315,20 @@ const CompanyAllTaskTasks = () => {
         doc.roundedRect(margin, lowerY, leftWidth, lowerCardHeight, 8, 8, "FD");
         doc.roundedRect(rightX, lowerY, rightWidth, lowerCardHeight, 8, 8, "FD");
         drawLabel("Weighted performance pillars", margin + 16, lowerY + 23);
-        drawPillar(margin + 16, lowerY + 48, "Task completion", detailedPerformance.completionRate, detailedPerformance.pillars.taskCompletion.points, 40, [16, 185, 129], pillarBarWidth);
-        drawPillar(margin + 16, lowerY + 89, "On-time delivery", detailedPerformance.onTimeRate, detailedPerformance.pillars.onTimeDelivery.points, 25, [37, 99, 235], pillarBarWidth);
-        drawPillar(margin + 16, lowerY + 130, "Attendance discipline", detailedPerformance.attendance.disciplineRate, detailedPerformance.pillars.attendance.points, 20, [139, 92, 246], pillarBarWidth);
-        drawPillar(margin + 16, lowerY + 171, "Time utilization", detailedPerformance.timeUtilRate, detailedPerformance.pillars.timeUtilization.points, 15, [217, 119, 6], pillarBarWidth);
+        drawPillar(margin + 16, lowerY + 48, "Effort delivery (40%)", detailedPerformance.pillars.taskCompletion.available ? detailedPerformance.pillars.taskCompletion.rate : 0, detailedPerformance.pillars.taskCompletion.points, 40, [16, 185, 129], pillarBarWidth);
+        drawPillar(margin + 16, lowerY + 89, "Deadlines (25%)", detailedPerformance.pillars.onTimeDelivery.available ? detailedPerformance.pillars.onTimeDelivery.rate : 0, detailedPerformance.pillars.onTimeDelivery.points, 25, [37, 99, 235], pillarBarWidth);
+        drawPillar(margin + 16, lowerY + 130, "Attendance (20%)", detailedPerformance.pillars.attendance.available ? detailedPerformance.pillars.attendance.rate : 0, detailedPerformance.pillars.attendance.points, 20, [139, 92, 246], pillarBarWidth);
+        drawPillar(margin + 16, lowerY + 171, "Manager quality (15%)", detailedPerformance.pillars.quality?.available ? detailedPerformance.pillars.quality.rate : 0, detailedPerformance.pillars.quality?.points || 0, 15, [217, 119, 6], pillarBarWidth);
         doc.setFont("helvetica", "bold");
         doc.setFontSize(7.8);
-        if (detailedPerformance.pillars.overduePenalty.points > 0) {
-          const slaLines = doc.splitTextToSize(
-            `SLA deduction: -${detailedPerformance.pillars.overduePenalty.points} pts for ${detailedPerformance.overdue} overdue task(s)`,
-            pillarBarWidth - 18
-          );
-          doc.setFillColor(254, 242, 242);
-          doc.roundedRect(margin + 16, lowerY + 213, pillarBarWidth, 36, 5, 5, "F");
-          doc.setTextColor(185, 28, 28);
-          doc.text(slaLines, margin + 25, slaLines.length > 1 ? lowerY + 227 : lowerY + 234, { lineHeightFactor: 1.25 });
-        } else {
-          const slaLines = doc.splitTextToSize("SLA standing: no overdue task penalty in this window", pillarBarWidth - 18);
-          doc.setFillColor(240, 253, 244);
-          doc.roundedRect(margin + 16, lowerY + 213, pillarBarWidth, 36, 5, 5, "F");
-          doc.setTextColor(21, 128, 61);
-          doc.text(slaLines, margin + 25, slaLines.length > 1 ? lowerY + 227 : lowerY + 234, { lineHeightFactor: 1.25 });
-        }
+        const covLabel = detailedPerformance.provisional
+          ? `Provisional: ${detailedPerformance.availableWeight}% of weighted pillars measured`
+          : `Measured: 100% of all 4 performance pillars covered`;
+        const slaLines = doc.splitTextToSize(covLabel, pillarBarWidth - 18);
+        doc.setFillColor(detailedPerformance.provisional ? 255 : 240, detailedPerformance.provisional ? 247 : 253, detailedPerformance.provisional ? 237 : 244);
+        doc.roundedRect(margin + 16, lowerY + 213, pillarBarWidth, 36, 5, 5, "F");
+        doc.setTextColor(detailedPerformance.provisional ? 154 : 21, detailedPerformance.provisional ? 52 : 128, detailedPerformance.provisional ? 18 : 61);
+        doc.text(slaLines, margin + 25, slaLines.length > 1 ? lowerY + 227 : lowerY + 234, { lineHeightFactor: 1.25 });
 
         drawLabel("Executive assessment", rightX + 16, lowerY + 23);
         doc.setFont("helvetica", "normal");
@@ -5713,6 +5881,16 @@ const CompanyAllTaskTasks = () => {
               <div className="perf-toolbar-actions">
                 <button
                   type="button"
+                  className="btn-ai-perf-report"
+                  onClick={generateAiPerformanceReport}
+                  disabled={aiPerformanceLoading || perfLoading || !effectiveUserId}
+                  title="Generate an evidence-based explanation from the selected employee task report"
+                >
+                  <FiZap size={14} />
+                  <span>{aiPerformanceLoading ? 'Analyzing…' : 'AI Analysis'}</span>
+                </button>
+                <button
+                  type="button"
                   className="btn-download-perf-report"
                   onClick={handleDownloadPerformanceReport}
                   title="Download Executive Performance PDF Report"
@@ -5732,6 +5910,163 @@ const CompanyAllTaskTasks = () => {
                 Loading performance data…
               </div>
             )}
+
+            {aiPerformanceError && (
+              <div className="ai-perf-error" role="alert">{aiPerformanceError}</div>
+            )}
+            {aiPerformanceReport && (() => {
+              const rawSummary = detailedPerformance.aiAnalysis?.executiveSummary || aiPerformanceReport.narrative || '';
+              const looksLikeBrokenJson = typeof rawSummary === 'string' && (/^[\s]*[\[{]/.test(rawSummary) || /"executiveSummary"\s*:|"taskInsights"\s*:/.test(rawSummary));
+              let safeSummary = rawSummary;
+              if (looksLikeBrokenJson) {
+                const execMatch = rawSummary.match(/"executiveSummary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+                safeSummary = execMatch
+                  ? execMatch[1].replace(/\\n/g, ' ').replace(/\\"/g, '"')
+                  : (detailedPerformance.narrative?.executiveSummary || 'Performance metrics have been calculated below.');
+              }
+
+              return (
+              <section className="ai-perf-report-card" aria-live="polite">
+                <div className="ai-perf-report-heading">
+                  <div>
+                    <span className="ai-perf-report-kicker">
+                      AI Performance Coach · {aiPerformanceReport.period}
+                    </span>
+                    <h3>{detailedPerformance.aiAnalysis?.headline || 'AI + Fair Score Executive Analysis'}</h3>
+                    {detailedPerformance.aiAnalysis?.qualitativeVerdict && (
+                      <span className="ai-perf-verdict-sub">{detailedPerformance.aiAnalysis.qualitativeVerdict}</span>
+                    )}
+                  </div>
+                  <div className="ai-perf-badges-row">
+                    {detailedPerformance.aiAnalysis?.momentum && (
+                      <span className={`ai-perf-pill momentum-${String(detailedPerformance.aiAnalysis.momentum).toLowerCase().replace(/\s+/g, '-')}`}>
+                        {detailedPerformance.aiAnalysis.momentum}
+                      </span>
+                    )}
+                    <span className={`ai-perf-pill ${detailedPerformance.provisional ? 'provisional' : 'measured'}`}>
+                      {detailedPerformance.scoreLabel} · {detailedPerformance.availableWeight}% weight
+                    </span>
+                    <span className="ai-perf-timezone">IST · {detailedPerformance.aiModel || 'Fair Engine'}</span>
+                  </div>
+                </div>
+
+                <div className="ai-perf-summary-panel">
+                  <p className="ai-perf-narrative">{safeSummary}</p>
+                  {detailedPerformance.aiAnalysis?.patternInsight && (
+                    <div className="ai-perf-pattern-box">
+                      <span className="ai-perf-pattern-label">Key Pattern</span>
+                      <p>{detailedPerformance.aiAnalysis.patternInsight}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="ai-perf-comparison-grid">
+                  <div className="kpi-tone-indigo">
+                    <span>AI-Weighted Output</span>
+                    <strong>
+                      {aiPerformanceReport.current?.effort?.completedDueEffortPoints ?? 0} / {aiPerformanceReport.current?.effort?.dueEffortPoints ?? 0} pts
+                    </strong>
+                    <small>
+                      Auto-scored by scope &amp; checkpoints
+                      {typeof aiPerformanceReport.comparison?.effortPointsCompleted === 'number'
+                        ? ` (${aiPerformanceReport.comparison.effortPointsCompleted >= 0 ? `+${aiPerformanceReport.comparison.effortPointsCompleted}` : aiPerformanceReport.comparison.effortPointsCompleted} vs prev)`
+                        : ''}
+                    </small>
+                  </div>
+                  <div className="kpi-tone-emerald">
+                    <span>Completed (curr vs prev)</span>
+                    <strong>
+                      {aiPerformanceReport.current?.completedInPeriod ?? 0} vs {aiPerformanceReport.previous?.completedInPeriod ?? 0}
+                    </strong>
+                    <small>Avg turnaround: {aiPerformanceReport.current?.averageTurnaroundHours == null ? 'No data' : `${aiPerformanceReport.current.averageTurnaroundHours} h`}</small>
+                  </div>
+                  <div className="kpi-tone-blue">
+                    <span>Deadline Reliability</span>
+                    <strong>{aiPerformanceReport.current?.onTimeRate == null ? 'No data' : `${aiPerformanceReport.current.onTimeRate}%`}</strong>
+                    <small>
+                      {aiPerformanceReport.current?.onTimeCompleted ?? 0}/{aiPerformanceReport.current?.completedWithDeadline ?? 0} deadlines met
+                    </small>
+                  </div>
+                  <div className="kpi-tone-amber">
+                    <span>Quality &amp; Active Time</span>
+                    <strong>
+                      {aiPerformanceReport.current?.quality?.reviewSamples
+                        ? `${aiPerformanceReport.current.quality.passes}/${aiPerformanceReport.current.quality.reviewSamples} Pass`
+                        : (aiPerformanceReport.current?.trackedWorkLabel || '0m')}
+                    </strong>
+                    <small>
+                      Tracked active work: {aiPerformanceReport.current?.trackedWorkLabel || '0m'}
+                      {aiPerformanceReport.current?.attendance?.totalBreakMinutes > 0
+                        ? ` · ${aiPerformanceReport.current.attendance.totalBreakMinutes}m breaks excluded`
+                        : ''}
+                    </small>
+                  </div>
+                </div>
+
+                {aiPerformanceReport.current?.effort?.bySize && (
+                  <div className="ai-perf-size-mix">
+                    <span className="mix-heading">AI-Detected Task Mix</span>
+                    <span className="mix-chip quick">Quick: <b>{aiPerformanceReport.current.effort.bySize.quick?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.quick?.dueTasks ?? 0} due)</span>
+                    <span className="mix-chip standard">Standard: <b>{aiPerformanceReport.current.effort.bySize.standard?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.standard?.dueTasks ?? 0} due)</span>
+                    <span className="mix-chip complex">Complex: <b>{aiPerformanceReport.current.effort.bySize.complex?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.complex?.dueTasks ?? 0} due)</span>
+                  </div>
+                )}
+
+                {detailedPerformance.aiAnalysis?.taskInsights?.length > 0 && (
+                  <div className="ai-perf-task-insights">
+                    <div className="ai-perf-section-head">
+                      <h4>Task-by-Task Time &amp; Coaching</h4>
+                      <span className="ai-perf-count-pill">{detailedPerformance.aiAnalysis.taskInsights.length} tasks analyzed</span>
+                    </div>
+                    <div className="ai-task-insight-list">
+                      {detailedPerformance.aiAnalysis.taskInsights.map((item, idx) => {
+                        const pacingSlug = String(item.pacing || 'on-track').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                        return (
+                          <div className={`ai-task-insight-card tone-${pacingSlug}`} key={`task-insight-${idx}`}>
+                            <div className="ai-task-insight-top">
+                              <strong>{item.taskTitle}</strong>
+                              <span className={`ai-pacing-badge pacing-${pacingSlug}`}>
+                                {item.pacing}
+                              </span>
+                            </div>
+                            <div className="ai-task-insight-meta">
+                              <span className="meta-chip">Spent: <b>{item.timeSpent}</b></span>
+                              <span className="meta-chip">Normal: <b>{item.aiExpectedNorm}</b></span>
+                              {item.status ? <span className="meta-chip status">Status: <b>{item.status}</b></span> : null}
+                            </div>
+                            <p className="ai-task-insight-tip">{item.coachingTip}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {aiPerformanceReport.coverage?.currentTasksTruncated || aiPerformanceReport.coverage?.previousTasksTruncated ? (
+                  <p className="ai-perf-coverage-warning">Report reached the task-page limit; comparisons may be incomplete.</p>
+                ) : null}
+
+                {detailedPerformance.aiAnalysis?.actionPlan?.length > 0 && (
+                  <div className="ai-perf-action-plan">
+                    <h4>Recommended Next Steps</h4>
+                    <div className="ai-action-steps-list">
+                      {detailedPerformance.aiAnalysis.actionPlan.map((step, index) => (
+                        <div className="ai-action-step-item" key={`action-${index}`}>
+                          <span className="ai-step-num">{String(index + 1).padStart(2, '0')}</span>
+                          <p>{step}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <small className="ai-perf-footnote">
+                  {detailedPerformance.aiAnalysis?.dataLimitations
+                    || 'Turnaround is elapsed time from task creation to completion; it does not mean continuous working time. Missing effort/quality data marks the composite score Provisional without treating missing data as zero.'}
+                </small>
+              </section>
+              );
+            })()}
 
             {/* Executive Hero Performance Scorecard */}
             <div className="perf-hero-card">
@@ -5756,10 +6091,10 @@ const CompanyAllTaskTasks = () => {
                     />
                   </svg>
                   <div className="perf-gauge-center">
-                    <span className="perf-gauge-val">{detailedPerformance.finalScore}</span>
+                    <span className="perf-gauge-val">{detailedPerformance.scoreAvailable === false ? "—" : detailedPerformance.finalScore}</span>
                     <span className="perf-gauge-max">/ 100</span>
                     <span className={`perf-gauge-badge ${detailedPerformance.tierColor}`}>
-                      Grade {detailedPerformance.grade}
+                      {detailedPerformance.scoreLabel || `Grade ${detailedPerformance.grade}`}
                     </span>
                   </div>
                 </div>
@@ -5794,29 +6129,42 @@ const CompanyAllTaskTasks = () => {
                 {/* Quick Snapshot Metrics Strip */}
                 <div className="perf-hero-metrics-strip">
                   <div className="perf-hero-metric-item">
-                    <span className="phm-label">Task Completion</span>
-                    <strong className="phm-val text-emerald">{detailedPerformance.completionRate}%</strong>
-                    <span className="phm-sub">{detailedPerformance.completed} of {detailedPerformance.total} done</span>
+                    <span className="phm-label">Effort Delivery (40%)</span>
+                    <strong className="phm-val text-emerald">
+                      {detailedPerformance.pillars.taskCompletion.available ? `${detailedPerformance.pillars.taskCompletion.rate}%` : "—"}
+                    </strong>
+                    <span className="phm-sub">
+                      {detailedPerformance.effort
+                        ? `${detailedPerformance.effort.completedDueEffortPoints}/${detailedPerformance.effort.dueEffortPoints} pts · ${detailedPerformance.completed} of ${detailedPerformance.total} done`
+                        : `${detailedPerformance.completed} of ${detailedPerformance.total} done`}
+                    </span>
                   </div>
                   <div className="perf-hero-metric-item">
-                    <span className="phm-label">On-Time Rate</span>
+                    <span className="phm-label">Deadlines (25%)</span>
                     <strong className="phm-val text-blue">{Number.isFinite(detailedPerformance.onTimeRate) ? `${detailedPerformance.onTimeRate}%` : "—"}</strong>
-                    <span className="phm-sub">Deadline discipline</span>
+                    <span className="phm-sub">Deadline reliability</span>
                   </div>
                   <div className="perf-hero-metric-item">
-                    <span className="phm-label">Attendance & Discipline</span>
+                    <span className="phm-label">Attendance (20%)</span>
                     <strong className="phm-val text-purple">{detailedPerformance.attendance.disciplineRate}%</strong>
                     <div className="phm-sub-tags">
-                      <span className="phm-badge green">{detailedPerformance.attendance.present} Clock In</span>
+                      <span className="phm-badge green">{detailedPerformance.attendance.present} Present</span>
                       <span className="phm-badge orange">{detailedPerformance.attendance.halfday} Half Day</span>
                       <span className="phm-badge amber">{detailedPerformance.attendance.late} Late</span>
                       <span className="phm-badge red">{detailedPerformance.attendance.absent} Absent</span>
                     </div>
                   </div>
                   <div className="perf-hero-metric-item">
-                    <span className="phm-label">Time Utilization</span>
-                    <strong className="phm-val text-amber">{detailedPerformance.timeUtilRate}%</strong>
-                    <span className="phm-sub">{detailedPerformance.trackedHoursLabel} logged</span>
+                    <span className="phm-label">Quality (15%) · Hours</span>
+                    <strong className="phm-val text-amber">
+                      {detailedPerformance.pillars.quality?.available ? `${detailedPerformance.pillars.quality.rate}%` : "Provisional"}
+                    </strong>
+                    <span className="phm-sub">
+                      {detailedPerformance.quality?.reviewSamples
+                        ? `${detailedPerformance.quality.passes}/${detailedPerformance.quality.reviewSamples} pass · `
+                        : "0 reviews · "}
+                      {detailedPerformance.trackedHoursLabel} context
+                    </span>
                   </div>
                 </div>
               </div>
@@ -5888,96 +6236,118 @@ const CompanyAllTaskTasks = () => {
 
               {/* Dynamic Formula Banner */}
               <div className="perf-formula-banner">
-                <span className="formula-tag">Formula</span>
+                <span className="formula-tag">Fair Engine</span>
                 <span className="formula-text">
-                  Score = (Tasks × 40%) + (On-Time × 25%) + (Attendance × 20%) + (Hours × 15%){detailedPerformance.pillars.overduePenalty.points > 0 ? ` - (Overdue Penalty: -${detailedPerformance.pillars.overduePenalty.points} pts)` : ""}
+                  Normalized Score = (Effort Delivery × 40%) + (Deadlines × 25%) + (Scheduled Attendance × 20%) + (Manager Quality × 15%) · {detailedPerformance.provisional ? `Provisional (${detailedPerformance.availableWeight}% weight measured — missing pillars excluded, not zero)` : "All 4 pillars measured (100%)"}
                 </span>
               </div>
 
               {/* 4 Pillars Grid */}
               <div className="perf-pillars-grid">
-                {/* Pillar 1: Task Completion */}
+                {/* Pillar 1: Effort-Weighted Delivery */}
                 <div className="perf-pillar-card">
                   <div className="pillar-top">
-                    <span className="pillar-name">1. Task Completion</span>
+                    <span className="pillar-name">1. Effort-Weighted Delivery</span>
                     <span className="pillar-weight-badge">Weight 40%</span>
                   </div>
                   <div className="pillar-score-row">
-                    <div className="pillar-points text-emerald">+{detailedPerformance.pillars.taskCompletion.points} <span className="pts-max">/ 40 pts</span></div>
-                    <span className="pillar-rate">{detailedPerformance.pillars.taskCompletion.rate}%</span>
+                    <div className="pillar-points text-emerald">
+                      {detailedPerformance.pillars.taskCompletion.available ? `+${detailedPerformance.pillars.taskCompletion.points}` : "—"} <span className="pts-max">/ 40 pts</span>
+                    </div>
+                    <span className="pillar-rate">
+                      {detailedPerformance.pillars.taskCompletion.available ? `${detailedPerformance.pillars.taskCompletion.rate}%` : "No data"}
+                    </span>
                   </div>
                   <div className="progress-track sm">
-                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.taskCompletion.rate}%`, backgroundColor: '#10b981' }} />
+                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.taskCompletion.available ? detailedPerformance.pillars.taskCompletion.rate : 0}%`, backgroundColor: '#10b981' }} />
                   </div>
-                  <span className="pillar-desc">{detailedPerformance.completed} of {detailedPerformance.total} assigned tasks completed</span>
+                  <span className="pillar-desc">
+                    {detailedPerformance.effort
+                      ? `${detailedPerformance.effort.completedDueEffortPoints}/${detailedPerformance.effort.dueEffortPoints} AI-weighted points delivered (${detailedPerformance.completedInPeriod} tasks done)`
+                      : `${detailedPerformance.completed} of ${detailedPerformance.total} assigned tasks completed`}
+                  </span>
                 </div>
 
-                {/* Pillar 2: On-Time Delivery */}
+                {/* Pillar 2: Deadline Reliability */}
                 <div className="perf-pillar-card">
                   <div className="pillar-top">
-                    <span className="pillar-name">2. On-Time Delivery</span>
+                    <span className="pillar-name">2. Deadline Reliability</span>
                     <span className="pillar-weight-badge">Weight 25%</span>
                   </div>
                   <div className="pillar-score-row">
-                    <div className="pillar-points text-blue">+{detailedPerformance.pillars.onTimeDelivery.points} <span className="pts-max">/ 25 pts</span></div>
-                    <span className="pillar-rate">{detailedPerformance.pillars.onTimeDelivery.rate}%</span>
+                    <div className="pillar-points text-blue">
+                      {detailedPerformance.pillars.onTimeDelivery.available ? `+${detailedPerformance.pillars.onTimeDelivery.points}` : "—"} <span className="pts-max">/ 25 pts</span>
+                    </div>
+                    <span className="pillar-rate">
+                      {detailedPerformance.pillars.onTimeDelivery.available ? `${detailedPerformance.pillars.onTimeDelivery.rate}%` : "No data"}
+                    </span>
                   </div>
                   <div className="progress-track sm">
-                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.onTimeDelivery.rate}%`, backgroundColor: '#2563eb' }} />
+                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.onTimeDelivery.available ? detailedPerformance.pillars.onTimeDelivery.rate : 0}%`, backgroundColor: '#2563eb' }} />
                   </div>
-                  <span className="pillar-desc">Completed on or before deadline</span>
+                  <span className="pillar-desc">{detailedPerformance.pillars.onTimeDelivery.sample || "Completed on or before deadline"}</span>
                 </div>
 
                 {/* Pillar 3: Attendance & Punctuality */}
                 <div className="perf-pillar-card">
                   <div className="pillar-top">
-                    <span className="pillar-name">3. Attendance & Discipline</span>
+                    <span className="pillar-name">3. Scheduled Attendance</span>
                     <span className="pillar-weight-badge">Weight 20%</span>
                   </div>
                   <div className="pillar-score-row">
-                    <div className="pillar-points text-purple">+{detailedPerformance.pillars.attendance.points} <span className="pts-max">/ 20 pts</span></div>
-                    <span className="pillar-rate">{detailedPerformance.attendance.disciplineRate}%</span>
+                    <div className="pillar-points text-purple">
+                      {detailedPerformance.pillars.attendance.available ? `+${detailedPerformance.pillars.attendance.points}` : "—"} <span className="pts-max">/ 20 pts</span>
+                    </div>
+                    <span className="pillar-rate">
+                      {detailedPerformance.pillars.attendance.available ? `${detailedPerformance.attendance.disciplineRate}%` : "No data"}
+                    </span>
                   </div>
                   <div className="progress-track sm">
-                    <div className="progress-fill" style={{ width: `${detailedPerformance.attendance.disciplineRate}%`, backgroundColor: '#8b5cf6' }} />
+                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.attendance.available ? detailedPerformance.attendance.disciplineRate : 0}%`, backgroundColor: '#8b5cf6' }} />
                   </div>
                   <div className="pillar-att-chips">
                     <span className="att-mini-chip present">
-                      <strong>{detailedPerformance.attendance.present}</strong> Present
+                      <strong>{detailedPerformance.attendance.present}</strong> Present (100%)
                     </span>
-                    <span className="att-mini-chip late" title="Late arrival incurs 30% punctuality deduction">
-                      <strong>{detailedPerformance.attendance.late}</strong> Late
+                    <span className="att-mini-chip late" title="Late arrival counts 70% credit">
+                      <strong>{detailedPerformance.attendance.late}</strong> Late (70%)
                     </span>
-                    <span className="att-mini-chip absent" title="Unclocked working days give 0 credit">
-                      <strong>{detailedPerformance.attendance.absent}</strong> Absent
+                    <span className="att-mini-chip halfday">
+                      <strong>{detailedPerformance.attendance.halfday}</strong> Half Day (50%)
                     </span>
-                    {detailedPerformance.attendance.halfday > 0 && (
-                      <span className="att-mini-chip halfday">
-                        <strong>{detailedPerformance.attendance.halfday}</strong> Half Day
-                      </span>
-                    )}
+                    <span className="att-mini-chip absent" title="Unexcused scheduled absence counts 0%">
+                      <strong>{detailedPerformance.attendance.absent}</strong> Absent (0%)
+                    </span>
                   </div>
                   <span className="pillar-desc">
-                    {detailedPerformance.attendance.late > 0 ? `${detailedPerformance.attendance.late} late arrival(s) penalized (-30% each). ` : ""}
-                    {detailedPerformance.attendance.absent > 0 ? `${detailedPerformance.attendance.absent} unclocked absence(s) counted. ` : ""}
-                    {detailedPerformance.attendance.late === 0 && detailedPerformance.attendance.absent === 0 ? "Flawless on-time attendance recorded." : ""}
+                    {detailedPerformance.attendance.excluded
+                      ? `Excluded from denominator: ${detailedPerformance.attendance.excluded.approvedLeaveDays || 0} approved leave, ${detailedPerformance.attendance.excluded.holidays || 0} holiday, ${detailedPerformance.attendance.excluded.weeklyOffs || 0} week-off day(s).`
+                      : "Roster scheduled workdays evaluated."}
                   </span>
                 </div>
 
-                {/* Pillar 4: Time Tracking / Utilization */}
+                {/* Pillar 4: Manager-Reviewed Quality */}
                 <div className="perf-pillar-card">
                   <div className="pillar-top">
-                    <span className="pillar-name">4. Time Utilization</span>
+                    <span className="pillar-name">4. Manager Quality Review</span>
                     <span className="pillar-weight-badge">Weight 15%</span>
                   </div>
                   <div className="pillar-score-row">
-                    <div className="pillar-points text-amber">+{detailedPerformance.pillars.timeUtilization.points} <span className="pts-max">/ 15 pts</span></div>
-                    <span className="pillar-rate">{detailedPerformance.pillars.timeUtilization.rate}%</span>
+                    <div className="pillar-points text-amber">
+                      {detailedPerformance.pillars.quality?.available ? `+${detailedPerformance.pillars.quality.points}` : "—"} <span className="pts-max">/ 15 pts</span>
+                    </div>
+                    <span className="pillar-rate">
+                      {detailedPerformance.pillars.quality?.available ? `${detailedPerformance.pillars.quality.rate}%` : "Not reviewed"}
+                    </span>
                   </div>
                   <div className="progress-track sm">
-                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.timeUtilization.rate}%`, backgroundColor: '#f59e0b' }} />
+                    <div className="progress-fill" style={{ width: `${detailedPerformance.pillars.quality?.available ? detailedPerformance.pillars.quality.rate : 0}%`, backgroundColor: '#f59e0b' }} />
                   </div>
-                  <span className="pillar-desc">{detailedPerformance.trackedHoursLabel} task hours logged</span>
+                  <span className="pillar-desc">
+                    {detailedPerformance.quality?.reviewSamples > 0
+                      ? `${detailedPerformance.quality.passes} Pass · ${detailedPerformance.quality.needsRework} Needs Rework (${detailedPerformance.quality.reviewCoverageRate ?? 0}% of completed reviewed)`
+                      : "Optional manager Pass / Needs Rework reviews pending — excluded from provisional divisor (not penalized as 0)."}
+                  </span>
                 </div>
               </div>
 
@@ -6114,7 +6484,9 @@ const CompanyAllTaskTasks = () => {
                 <div className="perf-status-bottom-strip">
                   <div className="psbs-item">
                     <span className="psbs-label">Timeliness Adherence:</span>
-                    <strong className="psbs-val text-green">{detailedPerformance.onTimeRate}% on-time delivery</strong>
+                    <strong className="psbs-val text-green">
+                      {detailedPerformance.onTimeRate == null ? "No deadline data" : `${detailedPerformance.onTimeRate}% on-time delivery`}
+                    </strong>
                   </div>
                   <div className="psbs-item">
                     <span className="psbs-label">SLA Deductions:</span>
@@ -6938,6 +7310,15 @@ const CompanyAllTaskTasks = () => {
             onStatusChange={handleStatusChangeFromModal}
             onRemarkAdded={handleAddRemarkFromModal}
             onCheckpointToggle={handleCheckpointToggle}
+            onQualityReviewSaved={(reviewedTaskId, review) => {
+              const mergeReview = t => (String(t._id) === String(reviewedTaskId)
+                ? { ...t, qualityReviews: [...(Array.isArray(t.qualityReviews) ? t.qualityReviews : []), review] }
+                : t);
+              setTasks(prev => prev.map(mergeReview));
+              setPerfData(prev => ({ ...prev, tasks: (prev.tasks || []).map(mergeReview) }));
+              setTaskDetailsModal(prev => prev.open && prev.task ? { ...prev, task: mergeReview(prev.task) } : prev);
+              if (activeTab === 'performance') generateAiPerformanceReport();
+            }}
             canEdit={canEditCompanyTasks}
           />
         )}

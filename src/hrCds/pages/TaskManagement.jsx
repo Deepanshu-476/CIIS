@@ -13,9 +13,11 @@ import {
   FiXCircle, FiFilter, FiSearch, FiLogOut, FiMessageCircle,
   FiBarChart2, FiTrendingUp, FiList, FiPause, FiTarget, FiUsers,
   FiSlash, FiImage, FiCamera, FiTrash2, FiZoomIn, FiCheckSquare,
-  FiGlobe, FiSun, FiRotateCcw, FiAlertTriangle, FiFlag, FiArrowDownCircle
+  FiGlobe, FiSun, FiRotateCcw, FiAlertTriangle, FiFlag, FiArrowDownCircle,
+  FiRepeat
 } from 'react-icons/fi';
 import "../Css/TaskManagement.css";
+import "../Css/TaskManagementPolish.css";
 import TaskDetailsModal from '../components/TaskDetailsModal';
 import ExtensionRequestModal from '../components/ExtensionRequestModal';
 import { ExtensionStatusPill, ExtensionStatusNote } from '../components/ExtensionStatusPill';
@@ -1301,6 +1303,24 @@ const UserCreateTask = () => {
   const snackbarTimerRef = useRef(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [isTablet, setIsTablet] = useState(window.innerWidth >= 768 && window.innerWidth < 1024);
+  // The page's own width decides table vs cards (not the window), because the sidebar,
+  // a small Mac window or Windows display scaling eat into it. Laptops (MacBook included)
+  // get the compact table; only really narrow pages fall back to the task cards.
+  const [isNarrowContent, setIsNarrowContent] = useState(false);
+  const pageResizeObserverRef = useRef(null);
+  const pageContainerRef = useCallback((node) => {
+    if (pageResizeObserverRef.current) {
+      pageResizeObserverRef.current.disconnect();
+      pageResizeObserverRef.current = null;
+    }
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width || node.clientWidth;
+      setIsNarrowContent(width < 960);
+    });
+    observer.observe(node);
+    pageResizeObserverRef.current = observer;
+  }, []);
   const selectedTaskFiles = useMemo(() => Array.from(newTask.files || []), [newTask.files]);
   const recurringRepeatDays = [
     { value: 'monday', label: 'Mon' },
@@ -1575,7 +1595,7 @@ const UserCreateTask = () => {
             {/* Recurring interval option */}
             <div className="task-reminder-field-block">
               <label className="task-reminder-field-label">
-                🔁 Repeat Reminder Every (Interval in Minutes):
+                <FiRepeat className="tm-date-icon" size={13} />Repeat Reminder Every (Interval in Minutes):
               </label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -1649,7 +1669,7 @@ const UserCreateTask = () => {
               </div>
               {normalized.repeatIntervalMinutes && (
                 <div className="task-reminder-preview-12h" style={{ marginTop: '6px' }}>
-                  🔁 Repeats every <strong>{normalized.repeatIntervalMinutes} minutes</strong> until due time {dueDateTime ? `(${format12HourTime(dueDateTime)})` : ''}
+                  <FiRepeat className="tm-date-icon" size={13} />Repeats every <strong>{normalized.repeatIntervalMinutes} minutes</strong> until due time {dueDateTime ? `(${format12HourTime(dueDateTime)})` : ''}
                 </div>
               )}
             </div>
@@ -1753,7 +1773,7 @@ const UserCreateTask = () => {
             {/* One-time specific date & time */}
             <div className="task-custom-reminder-block">
               <label className="task-custom-reminder-label">
-                📅 Set One-Time Specific Reminder Date & Time:
+                <FiCalendar className="tm-date-icon" size={13} />Set One-Time Specific Reminder Date & Time:
               </label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
@@ -6126,7 +6146,7 @@ const UserCreateTask = () => {
 
   
   return (
-    <div className="user-create-task-container">
+    <div className="user-create-task-container" ref={pageContainerRef}>
       {snackbar.open && (
         <div className="user-create-task-snackbar-top">
           <div className={`user-create-task-snackbar-content user-create-task-snackbar-${snackbar.severity}`}>
@@ -6726,7 +6746,7 @@ const UserCreateTask = () => {
                     fontWeight: '600',
                     color: '#c62828'
                   }}>
-                    📅 {dateKey} - {overdueTasksForDate.length} overdue task(s)
+                    <FiCalendar className="tm-date-icon" size={14} />{dateKey} - {overdueTasksForDate.length} overdue task(s)
                   </div>
                   <div className="user-create-task-flex user-create-task-flex-column user-create-task-gap-2" style={{ marginTop: '8px' }}>
                     {overdueTasksForDate.map(task => {
@@ -7460,7 +7480,7 @@ const UserCreateTask = () => {
               }
 
               
-              if (isMobile || isTablet) {
+              if (isMobile || isTablet || isNarrowContent) {
                 return Object.entries(tasksToDisplay).map(([dateKey, tasks]) => (
                   <div key={dateKey} style={{ marginTop: '16px' }}>
                     <div style={{ 
@@ -7471,7 +7491,7 @@ const UserCreateTask = () => {
                       fontSize: '14px',
                       fontWeight: 'bold'
                     }}>
-                      📅 {dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
+                      <FiCalendar className="tm-date-icon" size={14} />{dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
                     </div>
                     <div className="user-create-task-responsive-cards-grid">
                       {tasks.map((task) => {
@@ -7730,22 +7750,22 @@ const UserCreateTask = () => {
                     fontSize: isMobile ? '14px' : '16px',
                     fontWeight: 'bold'
                   }}>
-                    📅 {dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
+                    <FiCalendar className="tm-date-icon" size={14} />{dateKey} ({tasks.length} {tasks.length === 1 ? 'task' : 'tasks'})
                   </div>
                   <div className="user-create-task-table-container">
                     <table className="user-create-task-table">
                       <thead>
                         <tr style={{ backgroundColor: '#f5f5f5' }}>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Title</th>
-                          {!isMobile && <th style={{ padding: isMobile ? '8px' : '12px' }}>Description</th>}
-                          <th style={{ padding: isMobile ? '8px' : '10px', width: '150px', minWidth: '145px' }}>Due Date</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Priority</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Status</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Checkpoints</th>
-                          {(taskViewMode === 'client' || taskViewMode === 'project' || taskViewMode === 'all') && <th style={{ padding: isMobile ? '8px' : '12px' }}>Type</th>}
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Files</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px' }}>Actions</th>
-                          <th style={{ padding: isMobile ? '8px' : '12px 14px', width: '152px', minWidth: '148px' }}>Change Status</th>
+                          <th className="tm-col-title" style={{ padding: isMobile ? '8px' : '12px' }}>Title</th>
+                          {!isMobile && <th className="tm-col-desc" style={{ padding: isMobile ? '8px' : '12px' }}>Description</th>}
+                          <th className="tm-col-due" style={{ padding: isMobile ? '8px' : '10px', width: '150px', minWidth: '145px' }}>Due Date</th>
+                          <th className="tm-col-priority" style={{ padding: isMobile ? '8px' : '12px' }}>Priority</th>
+                          <th className="tm-col-status" style={{ padding: isMobile ? '8px' : '12px' }}>Status</th>
+                          <th className="tm-col-checks" style={{ padding: isMobile ? '8px' : '12px' }}>Checkpoints</th>
+                          {(taskViewMode === 'client' || taskViewMode === 'project' || taskViewMode === 'all') && <th className="tm-col-type" style={{ padding: isMobile ? '8px' : '12px' }}>Type</th>}
+                          <th className="tm-col-files" style={{ padding: isMobile ? '8px' : '12px' }}>Files</th>
+                          <th className="tm-col-actions" style={{ padding: isMobile ? '8px' : '12px' }}>Actions</th>
+                          <th className="tm-col-change" style={{ padding: isMobile ? '8px' : '12px 14px', width: '152px', minWidth: '148px' }}>Change Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -7835,7 +7855,7 @@ const UserCreateTask = () => {
                                 )}
                               </td>
                               {!isMobile && (
-                                <td style={{ padding: '12px', maxWidth: '200px' }}>
+                                <td className="tm-col-desc" style={{ padding: '12px', maxWidth: '200px' }}>
                                   <div title={task.description || task.name || '-'} style={{ fontSize: '14px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {task.description || task.name || '-'}
                                   </div>

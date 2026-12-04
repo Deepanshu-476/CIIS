@@ -3,6 +3,7 @@ import axiosInstance, { clearAllCaches } from '../utils/axiosConfig';
 import socketService from '../services/socket';
 import { getSidebarConfigParams } from '../utils/sidebarConfigStore';
 import { accountStorage } from '../utils/authSession';
+import { transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish';
 import useSpeech from './useSpeech';
 import { markTaskIdAsCreated, broadcastTaskCreated, broadcastTaskUpdated, invalidateTaskManagementCache } from './useTaskRealtime';
 import { AI_ENDPOINTS } from '../constants/aiEndpoints';
@@ -182,6 +183,8 @@ export default function useTaskAgentSession({
     }, [propUser]);
 
     const [messages, setMessages] = useState([]);
+    const messagesRef = useRef([]);
+    messagesRef.current = messages;
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -213,6 +216,7 @@ export default function useTaskAgentSession({
     const resultRef = useRef(null);
     const sessionLangRef = useRef('en');
     const currentSessionIdRef = useRef(null);
+    const lastCreatedTaskRef = useRef(null);
     const pendingSpreadsheetRef = useRef(null);
     const pendingBulkNewTaskRef = useRef(null);
     const bulkPreviewRef = useRef(null);
@@ -300,7 +304,11 @@ export default function useTaskAgentSession({
     const pushMsg = useCallback((role, text, extra = {}) => {
         idRef.current += 1;
         const newId = idRef.current;
-        setMessages((m) => [...m, { id: newId, role, text, ...extra }]);
+        setMessages((m) => {
+            const next = [...m, { id: newId, role, text, ...extra }];
+            messagesRef.current = next;
+            return next;
+        });
         return newId;
     }, []);
 
@@ -352,7 +360,7 @@ export default function useTaskAgentSession({
         setSpeakDiag,
     } = useSpeech({
         defaultEngine: 'whisper',
-        defaultLang: 'auto', // Defaults to auto language detection
+        defaultLang: 'auto', // Default to Auto so both English and Hinglish work automatically; users can still toggle HI or EN.
         enableChunking: false,
         maxSttUploads: 12,
         onFinalTranscript: (text) => handleFinalTranscriptRef.current?.(text),
@@ -543,6 +551,7 @@ export default function useTaskAgentSession({
                 status: latestResult?.status || 'open',
                 language: sessionLangRef.current || 'en',
                 entityContext: activeEntityContextRef.current || null,
+                lastCreatedTask: lastCreatedTaskRef.current,
             };
 
             setChatSessions(prev => {
@@ -566,6 +575,7 @@ export default function useTaskAgentSession({
     const startNewChat = useCallback(() => {
         resetFlow();
         currentSessionIdRef.current = null;
+        lastCreatedTaskRef.current = null;
         sessionLangRef.current = 'en';
         const user = getUser();
         const isPrivileged = isPrivilegedRoleUser(user);
@@ -604,6 +614,7 @@ export default function useTaskAgentSession({
     const loadChatSession = useCallback((session) => {
         if (!session) return;
         currentSessionIdRef.current = session.id;
+        lastCreatedTaskRef.current = session.lastCreatedTask || null;
         if (session.language) sessionLangRef.current = session.language;
         if (session.entityContext) activeEntityContextRef.current = session.entityContext;
         if (Array.isArray(session.messages)) {
@@ -784,8 +795,10 @@ export default function useTaskAgentSession({
             const turnSource = source || inputSourceRef.current || 'typed';
             inputSourceRef.current = 'typed';
 
-            const shown = display !== undefined ? display : text;
-            if (!text.trim() && !action && !pick) return;
+            const normalizedText = transliterateDevanagariToHinglish(String(text || ''));
+            const shownRaw = display !== undefined ? transliterateDevanagariToHinglish(String(display)) : normalizedText;
+            const shown = shownRaw;
+            if (!normalizedText.trim() && !action && !pick) return;
             if (shown) {
                 pushMsg('user', shown);
                 setLiveTranscriptText(shown);
@@ -1357,8 +1370,8 @@ export default function useTaskAgentSession({
                     ...(draft || {}),
                     ...(activeEntityContextRef.current?.lastActiveType ? activeEntityContextRef.current : {})
                 };
-                const history = (messages || []).slice(-10).map(m => ({
-                    role: m.role || m.sender || 'user',
+                const history = (messagesRef.current || messages || []).slice(-10).map(m => ({
+                    role: m.role === 'assistant' || m.sender === 'assistant' ? 'assistant' : 'user',
                     content: m.text || m.content || ''
                 }));
 
@@ -1370,6 +1383,7 @@ export default function useTaskAgentSession({
                     language: detectedLanguage,
                     allowedIntents,
                     history,
+                    lastCreatedTask: lastCreatedTaskRef.current,
                 });
                 const { data } = await axiosInstance.post(
                     AI_ENDPOINTS.TASK_AGENT_PARSE,
@@ -1379,6 +1393,21 @@ export default function useTaskAgentSession({
                         timeout: TURN_TIMEOUT_MS,
                     }
                 );
+
+                const pendingToolName = String(enrichedDraft?.pendingToolCall?.name || '').toLowerCase();
+                const agentCreatedTaskId = data?.status === 'created' && data?.taskUpdated
+                    ? (data?.createdTask?._id || data?.createdTask?.id || data?.updatedTask?._id || data?.updatedTask?.id || data?.updatedTaskId)
+                    : null;
+                if (agentCreatedTaskId && pendingToolName.includes('task')) {
+                    const taskType = pendingToolName.includes('client')
+                        ? 'client_task'
+                        : (pendingToolName.includes('project') ? 'project_task' : 'task');
+                    lastCreatedTaskRef.current = {
+                        id: String(agentCreatedTaskId),
+                        taskType,
+                        title: String(data?.createdTask?.title || data?.createdTask?.name || data?.updatedTask?.title || data?.updatedTask?.name || enrichedDraft?.title || '').slice(0, 200),
+                    };
+                }
 
                 if (data?.draft?.lastClientId) {
                     activeEntityContextRef.current = {
@@ -1414,7 +1443,7 @@ export default function useTaskAgentSession({
                 let assistantMsgId = null;
                 if (data.reply) {
                     const extra = (data.status === 'ready' && data.preview) ? { preview: data.preview, payload: data.payload } : {};
-                    assistantMsgId = pushMsg('assistant', data.reply, extra);
+                    assistantMsgId = pushMsg('assistant', transliterateDevanagariToHinglish(data.reply), extra);
                 }
 
                 if (data.language) {
@@ -1580,7 +1609,7 @@ export default function useTaskAgentSession({
             // Check if user spoke Hindi/Hinglish while mic mode was set to English
             if (lang && lang.toLowerCase().startsWith('en')) {
                 if (/\b(?:karo|karna|kar\s*do|bana\s*do|hai|hoon|baje|kal|subah|aaj|shaam|mera|meri|naam|baaki|baki|theek|nahi|chahiye|aur|kisko|kiska)\b/i.test(clean)) {
-                    setEnHindiHint('Hindi bol rahe hain? हि mode chunein');
+                    setEnHindiHint('Hindi bol rahe hain? HI ya Auto mode chunein');
                 } else {
                     setEnHindiHint(null);
                 }
@@ -2205,6 +2234,14 @@ export default function useTaskAgentSession({
             const isCreatingClientTask = payload.endpoint?.includes('/tasks/client-tasks') || currentDraft?.intent === 'create_client_task';
             if (isCreatingClientTask) {
                 const createdTask = response?.data?.data || response?.data?.task || response?.data || null;
+                const clientTaskId = createdTask?._id || createdTask?.id || response?.data?._id || response?.data?.id;
+                if (clientTaskId) {
+                    lastCreatedTaskRef.current = {
+                        id: String(clientTaskId),
+                        taskType: 'client_task',
+                        title: String(createdTask?.name || payload.fields?.name || currentDraft?.title || '').slice(0, 200),
+                    };
+                }
                 const taskTitle = createdTask?.name || payload.fields?.name || currentDraft?.title || 'Client Task';
                 const serviceName = currentDraft?.service || 'service';
                 const clientName = currentDraft?.client || 'Client';
@@ -2342,6 +2379,11 @@ export default function useTaskAgentSession({
             invalidateTaskManagementCache();
 
             const isProject = Boolean(payload.endpoint?.includes('/projects/') || payload.fields?.projectId || currentDraft.projectId);
+            lastCreatedTaskRef.current = {
+                id: String(newTaskId),
+                taskType: isProject ? 'project_task' : 'task',
+                title: String(createdTask?.title || payload.fields?.title || currentDraft?.title || '').slice(0, 200),
+            };
             const source = isProject ? 'project' : (payload.endpoint?.includes('others') ? 'assigned' : 'self');
 
             broadcastTaskCreated(createdTask || { _id: newTaskId, ...payload.fields }, {
@@ -2442,6 +2484,7 @@ export default function useTaskAgentSession({
         resetFlow();
         sessionLangRef.current = 'en';
         currentSessionIdRef.current = null;
+        lastCreatedTaskRef.current = null;
 
         const currentUser = getUser();
         const currentSidebarConfig = getSidebarConfig();
@@ -2640,6 +2683,7 @@ export default function useTaskAgentSession({
             resetFlow();
             sessionLangRef.current = 'en';
             currentSessionIdRef.current = null;
+            lastCreatedTaskRef.current = null;
             const currentUser = getUser();
             const currentSidebarConfig = getSidebarConfig();
             const allowed = filterWelcomeButtonsByPermissions(currentUser, { sidebarConfig: currentSidebarConfig, pagePermissions: getStoredPagePermissions(), companyDetails: getCompanyDetails(), language: 'en' });

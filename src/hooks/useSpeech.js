@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import axiosInstance from '../utils/axiosConfig';
+import { transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish';
 import {
     isSilenceHallucination,
     isSelfEcho,
@@ -8,6 +9,7 @@ import {
     selectPreferredVoice,
     waitForVoices,
     isMaleVoice,
+    evaluateVadSilenceFrame,
 } from './taskAgentPureLogic';
 
 const getSR = () =>
@@ -167,6 +169,7 @@ export default function useSpeech({
     const sumRmsRef = useRef(0);
     const countRmsRef = useRef(0);
     const silenceStartTimeRef = useRef(null);
+    const activeVoiceFramesRef = useRef(0);
 
     // Live VAD statistics for Dev overlay & tuning inspection
     const [vadStats, setVadStats] = useState({
@@ -235,7 +238,9 @@ export default function useSpeech({
             return;
         }
 
-        const clean = collapseRepeatedUtterance(String(text || '').trim());
+        const clean = transliterateDevanagariToHinglish(
+            collapseRepeatedUtterance(String(text || '').trim())
+        );
         if (!clean) {
             updateTranscriptDiag({ text: '', dropped: true, reason: 'too short', durationMs: speechDur });
             autoRearm();
@@ -435,6 +440,7 @@ export default function useSpeech({
         inactivityPhaseRef.current = 0;
         lastSpeechOrListenStartRef.current = 0;
         silenceStartTimeRef.current = null;
+        activeVoiceFramesRef.current = 0;
         chunkCutPendingRef.current = false;
     }, []);
 
@@ -531,6 +537,7 @@ export default function useSpeech({
             sumRmsRef.current = 0;
             countRmsRef.current = 0;
             silenceStartTimeRef.current = null;
+            activeVoiceFramesRef.current = 0;
             chunkCutPendingRef.current = false;
 
             const checkAudio = () => {
@@ -634,41 +641,45 @@ export default function useSpeech({
                     lastDiagRef.current.firstSpeechTime = now;
                     segmentSpeechDetectedRef.current = true;
                     silenceStartTimeRef.current = null;
+                    activeVoiceFramesRef.current = 0;
                     lastSpeechOrListenStartRef.current = now;
                     inactivityPhaseRef.current = 0;
                 } else if (speechDetectedRef.current) {
-                    // Speech was detected: check if user is STILL speaking or now SILENT
-                    const peakRms = peakRmsRef.current || 20;
-                    // Cap relative drop floor so an early loud syllable/noise burst does not clip softer Hindi/English words mid-sentence
-                    const relativeDropThresh = Math.max(silenceThreshold, Math.min(peakRms * 0.3, silenceThreshold + 8));
-                    const isVoiceActive = (curSmoothed > silenceThreshold && curSmoothed > relativeDropThresh);
-
-                    if (isVoiceActive) {
-                        // User is still vocalizing
+                    const vadEval = evaluateVadSilenceFrame({
+                        now,
+                        curSmoothed,
+                        voicePeak,
+                        floor,
+                        peakRms: peakRmsRef.current || 20,
+                        firstSpeechTime: lastDiagRef.current.firstSpeechTime,
+                        silenceStartTime: silenceStartTimeRef.current,
+                        activeVoiceFrames: activeVoiceFramesRef.current,
+                    });
+                    silenceThresholdRef.current = vadEval.silenceThreshold;
+                    activeVoiceFramesRef.current = vadEval.activeVoiceFrames;
+                    if (!vadEval.silenceStartTime) {
                         silenceStartTimeRef.current = null;
-                        lastSpeechOrListenStartRef.current = now;
-                    } else {
-                        // User has stopped speaking: silence timer accumulates
-                        if (!silenceStartTimeRef.current) {
-                            silenceStartTimeRef.current = now;
-                            lastDiagRef.current.silenceTimerStarted = true;
-                        } else {
-                            const silenceMs = now - silenceStartTimeRef.current;
-                            const speechDurationMs = lastDiagRef.current.firstSpeechTime ? (now - lastDiagRef.current.firstSpeechTime) : 0;
-
-                            // Utterance end: 3.0 seconds (3.0s) of natural silence after speech -> send transcript!
-                            if (silenceMs >= 3000 && speechDurationMs >= 80) {
-                                if (onSilenceExceeded) {
-                                    onSilenceExceeded('silence');
-                                    return;
-                                }
-                            } else if (silenceMs >= 3000 && speechDurationMs < 80) {
-                                // False onset (mic transient < 80ms): reset speech detection and keep listening
-                                speechDetectedRef.current = false;
-                                silenceStartTimeRef.current = null;
-                                lastDiagRef.current.firstSpeechTime = null;
-                            }
+                        if (vadEval.isFrameVoiceActive) {
+                            lastSpeechOrListenStartRef.current = now;
                         }
+                    } else {
+                        if (!silenceStartTimeRef.current) {
+                            lastDiagRef.current.silenceTimerStarted = true;
+                        }
+                        silenceStartTimeRef.current = vadEval.silenceStartTime;
+                    }
+
+                    if (vadEval.shouldStopForSilence) {
+                        if (onSilenceExceeded) {
+                            onSilenceExceeded('silence');
+                            return;
+                        }
+                    } else if (vadEval.isFalseOnsetReset) {
+                        // False onset (mic transient < 100ms): reset speech detection and keep listening
+                        speechDetectedRef.current = false;
+                        silenceStartTimeRef.current = null;
+                        activeVoiceFramesRef.current = 0;
+                        lastDiagRef.current.firstSpeechTime = null;
                     }
                 } else if (onSilenceExceeded) {
                     // Speech NOT yet detected: prompt at 3.5s, auto-close at 5.5s
@@ -734,10 +745,10 @@ export default function useSpeech({
             if (browserSilenceTimerRef.current) {
                 clearTimeout(browserSilenceTimerRef.current);
             }
-            // 3.0 seconds silence pause for natural speech completion
+            // 1.8 seconds silence pause for snappy hands-free turn completion
             browserSilenceTimerRef.current = setTimeout(() => {
                 stop('silence');
-            }, 3000);
+            }, 1800);
         };
 
         const createAndStart = () => {
@@ -770,20 +781,23 @@ export default function useSpeech({
                 for (let i = e.resultIndex; i < e.results.length; i += 1) {
                     const r = e.results[i];
                     if (r.isFinal) {
-                        const chunk = r[0].transcript.trim();
+                        const chunk = transliterateDevanagariToHinglish(r[0].transcript.trim());
                         if (chunk) {
                             accumulatedTextRef.current = (
                                 accumulatedTextRef.current ? accumulatedTextRef.current + ' ' + chunk : chunk
                             ).trim();
                         }
                     } else {
+                        const interimChunk = transliterateDevanagariToHinglish(r[0].transcript.trim());
                         currentInterim = (
-                            currentInterim ? currentInterim + ' ' + r[0].transcript.trim() : r[0].transcript.trim()
+                            currentInterim ? currentInterim + ' ' + interimChunk : interimChunk
                         ).trim();
                     }
                 }
                 uncommittedInterimRef.current = currentInterim;
-                const display = (accumulatedTextRef.current + (currentInterim ? ' ' + currentInterim : '')).trim();
+                const display = transliterateDevanagariToHinglish(
+                    (accumulatedTextRef.current + (currentInterim ? ' ' + currentInterim : '')).trim()
+                );
                 setInterim(display);
 
                 // Detect immediate finish/control keywords in interim text

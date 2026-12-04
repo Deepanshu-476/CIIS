@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AI_ENDPOINTS } from '../constants/aiEndpoints.js';
+import { DEVANAGARI_RE, transliterateDevanagariToHinglish } from '../utils/devanagariToHinglish.js';
 import {
     isConfirmationIntent,
     isRefusalOrEditIntent,
@@ -57,6 +58,7 @@ import {
     isMaleVoice,
     MALE_VOICE_EXCLUSIONS,
     PREFERRED_FEMALE_VOICE_NAMES,
+    evaluateVadSilenceFrame,
 } from './taskAgentPureLogic.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1945,6 +1947,16 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
         });
         assert.equal('description' in body2.draft, false);
         assert.equal('startDate' in body2.draft, false);
+
+        const body3 = buildParseRequestBody({
+            text: 'task bana diya?',
+            lastCreatedTask: { id: '64b000000000000000000002', taskType: 'task', title: 'QA task' },
+        });
+        assert.deepEqual(body3.lastCreatedTask, {
+            id: '64b000000000000000000002',
+            taskType: 'task',
+            title: 'QA task',
+        });
     });
 
     test('37. collapseRepeatedUtterance collapses duplicate sentences, repeated clauses, and halves without altering single utterances', () => {
@@ -3298,6 +3310,90 @@ describe('Task Agent Pure Decision Logic & Route Contract', () => {
         });
         assert.equal(restrictedChips.length, 1);
         assert.equal(restrictedChips[0].action.intent, 'self_task');
+    });
+
+    test('66. VAD silence cutoff stops at 1500ms without being reset by single-frame ambient spikes', () => {
+        // User finished speaking at t=1000 (firstSpeechTime=200 -> 800ms speech)
+        const s1 = evaluateVadSilenceFrame({
+            now: 1000,
+            curSmoothed: 4,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: null,
+            activeVoiceFrames: 0,
+        });
+        assert.equal(s1.silenceStartTime, 1000);
+        assert.equal(s1.shouldStopForSilence, false);
+
+        // Single brief ambient noise spike at t=1600 must NOT wipe out silenceStartTime
+        const spike1 = evaluateVadSilenceFrame({
+            now: 1600,
+            curSmoothed: 18,
+            voicePeak: 22,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: s1.silenceStartTime,
+            activeVoiceFrames: s1.activeVoiceFrames,
+        });
+        assert.equal(spike1.silenceStartTime, 1000);
+        assert.equal(spike1.activeVoiceFrames, 1);
+
+        // Quiet again up to t=2550 (1550ms elapsed) -> triggers clean auto-stop
+        const sEnd = evaluateVadSilenceFrame({
+            now: 2550,
+            curSmoothed: 5,
+            floor: 4,
+            peakRms: 35,
+            firstSpeechTime: 200,
+            silenceStartTime: spike1.silenceStartTime,
+            activeVoiceFrames: spike1.activeVoiceFrames,
+        });
+        assert.equal(sEnd.shouldStopForSilence, true);
+
+        // Real sustained speech (3+ active frames) DOES reset silenceStartTime cleanly
+        let active = 0;
+        let silStart = 1000;
+        for (let i = 0; i < 3; i += 1) {
+            const res = evaluateVadSilenceFrame({
+                now: 1200 + i * 20,
+                curSmoothed: 22,
+                voicePeak: 30,
+                floor: 4,
+                peakRms: 35,
+                firstSpeechTime: 200,
+                silenceStartTime: silStart,
+                activeVoiceFrames: active,
+            });
+            silStart = res.silenceStartTime;
+            active = res.activeVoiceFrames;
+        }
+        assert.equal(silStart, null);
+    });
+
+    test('67. Devanagari-to-Hinglish converts Hindi & CRM words cleanly while preserving English', () => {
+        const spoken = 'मेरा टास्क बना दो प्रायोरिटी हाई स्टेटस पेंडिंग है';
+        const out = transliterateDevanagariToHinglish(spoken);
+        assert.equal(DEVANAGARI_RE.test(out), false, `Expected no Devanagari in "${out}"`);
+        assert.equal(out, 'mera task bana do priority high status pending hai');
+
+        // Pure English and already-Hinglish text passes through untouched
+        const ascii = 'Create task "Audit GST" Priority: High at 6:00 PM';
+        assert.equal(transliterateDevanagariToHinglish(ascii), ascii);
+    });
+
+    test('68. Devanagari-to-Hinglish handles digits, danda punctuation, conjuncts, and mixed bubbles', () => {
+        const mixed = '• **Priority**: हाई\nकल सुबह ९:३० बजे क्लाइंट मीटिंग रखो।';
+        const out = transliterateDevanagariToHinglish(mixed);
+        assert.equal(DEVANAGARI_RE.test(out), false, `Expected no Devanagari in "${out}"`);
+        assert.match(out, /\*\*Priority\*\*: high/);
+        assert.match(out, /kal subah 9:30 baje client meeting rakho\./);
+
+        // Phonetic fallback on non-dictionary Hindi words still removes Devanagari completely
+        const unknown = transliterateDevanagariToHinglish('अक्षय का परीक्षा परिणाम');
+        assert.equal(DEVANAGARI_RE.test(unknown), false);
+        assert.ok(unknown.length > 5);
     });
 
 });

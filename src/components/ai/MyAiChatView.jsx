@@ -735,7 +735,7 @@ export default function MyAiChatView({ onBack, onClose }) {
                 onClick={cycleLanguage}
                 title={`Language: ${lang === 'hi-IN' ? 'Hindi/Hinglish (hi-IN)' : lang === 'en-IN' ? 'English (en-IN)' : 'Auto-detect'}`}
               >
-                {lang === 'hi-IN' ? 'हिं' : lang === 'en-IN' ? 'EN' : 'Auto'}
+                {lang === 'hi-IN' ? 'HI' : lang === 'en-IN' ? 'EN' : 'Auto'}
               </button>
             </>
           )}

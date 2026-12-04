@@ -1410,7 +1410,7 @@ export const sanitizeDraftForTransport = (draftObj) => {
     return Object.keys(clean).length > 0 ? clean : undefined;
 };
 
-export const buildParseRequestBody = ({ text = '', action, pick, draft, language = 'hinglish', allowedIntents, history } = {}) => {
+export const buildParseRequestBody = ({ text = '', action, pick, draft, language = 'hinglish', allowedIntents, history, lastCreatedTask } = {}) => {
     return {
         message: text || undefined,
         action: action || undefined,
@@ -1419,6 +1419,11 @@ export const buildParseRequestBody = ({ text = '', action, pick, draft, language
         draft: sanitizeDraftForTransport(draft),
         allowedIntents: Array.isArray(allowedIntents) && allowedIntents.length > 0 ? allowedIntents : undefined,
         history: Array.isArray(history) && history.length > 0 ? history : undefined,
+        lastCreatedTask: lastCreatedTask?.id && lastCreatedTask?.taskType ? {
+            id: String(lastCreatedTask.id),
+            taskType: lastCreatedTask.taskType,
+            ...(lastCreatedTask.title ? { title: String(lastCreatedTask.title).slice(0, 200) } : {}),
+        } : undefined,
     };
 };
 
@@ -2141,6 +2146,84 @@ export const removeTaskFromBulk = (tasks = [], text = '') => {
         targetLabel: targetLabel || `"${removedTask.title}"`,
         isEmpty: nextTasks.length === 0,
         message: `Task "${removedTask.title || `Row ${targetIdx + 1}`}" remove ho gaya hai.`,
+    };
+};
+
+export const VAD_POST_SPEECH_SILENCE_MS = 1500;
+export const VAD_ACTIVE_VOICE_DEBOUNCE_FRAMES = 3;
+
+/**
+ * Evaluates a single analyser frame after speech onset using consecutive-frame debounce
+ * so single ambient noise/fan spikes never reset the post-speech silence timer.
+ */
+export const evaluateVadSilenceFrame = ({
+    now,
+    curSmoothed,
+    voicePeak = 0,
+    floor = 4,
+    peakRms = 20,
+    firstSpeechTime = null,
+    silenceStartTime = null,
+    activeVoiceFrames = 0,
+    silenceTimeoutMs = VAD_POST_SPEECH_SILENCE_MS,
+    requiredActiveFrames = VAD_ACTIVE_VOICE_DEBOUNCE_FRAMES,
+}) => {
+    const silenceThreshold = Math.max(floor + 2.5, 5.5);
+    const relativeDropThresh = Math.max(silenceThreshold, Math.min(peakRms * 0.3, silenceThreshold + 8));
+    const isStrongPeak = voicePeak >= Math.max(12, floor + 5);
+    const isFrameVoiceActive = (curSmoothed > silenceThreshold && curSmoothed > relativeDropThresh) ||
+        (curSmoothed > silenceThreshold && isStrongPeak);
+
+    if (isFrameVoiceActive) {
+        const nextActiveFrames = activeVoiceFrames + 1;
+        const shouldResetSilence = !silenceStartTime || nextActiveFrames >= requiredActiveFrames;
+        return {
+            isFrameVoiceActive: true,
+            silenceThreshold,
+            activeVoiceFrames: nextActiveFrames,
+            silenceStartTime: shouldResetSilence ? null : silenceStartTime,
+            silenceMs: shouldResetSilence || !silenceStartTime ? 0 : now - silenceStartTime,
+            shouldStopForSilence: false,
+            isFalseOnsetReset: false,
+        };
+    }
+
+    const nextSilenceStart = silenceStartTime || now;
+    const silenceMs = now - nextSilenceStart;
+    const speechDurationMs = firstSpeechTime ? (now - firstSpeechTime) : 0;
+
+    if (silenceMs >= silenceTimeoutMs && speechDurationMs >= 100) {
+        return {
+            isFrameVoiceActive: false,
+            silenceThreshold,
+            activeVoiceFrames: 0,
+            silenceStartTime: nextSilenceStart,
+            silenceMs,
+            shouldStopForSilence: true,
+            isFalseOnsetReset: false,
+        };
+    }
+
+    if (silenceMs >= silenceTimeoutMs && speechDurationMs < 100) {
+        return {
+            isFrameVoiceActive: false,
+            silenceThreshold,
+            activeVoiceFrames: 0,
+            silenceStartTime: null,
+            silenceMs: 0,
+            shouldStopForSilence: false,
+            isFalseOnsetReset: true,
+        };
+    }
+
+    return {
+        isFrameVoiceActive: false,
+        silenceThreshold,
+        activeVoiceFrames: 0,
+        silenceStartTime: nextSilenceStart,
+        silenceMs,
+        shouldStopForSilence: false,
+        isFalseOnsetReset: false,
     };
 };
 

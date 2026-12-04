@@ -1397,7 +1397,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
 
     const rejoinCall = async (callInfo = {}) => {
         const callId = callInfo.callId?.toString();
-        if (!callId) return;
+        if (!callId || !callInfo.isGroupCall) return;
 
         const callType = callInfo.callType === "video" ? "video" : "audio";
         const isGroupCall = Boolean(callInfo.isGroupCall);
@@ -2064,12 +2064,12 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     useEffect(() => {
         if (!socket) return undefined;
         const upsert = info => {
-            if (!info?.callId) return;
+            if (!info?.callId || !info.isGroupCall) return;
             setRejoinableCalls(prev => [info, ...prev.filter(item => String(item.callId) !== String(info.callId))]);
         };
         const drop = data => setRejoinableCalls(prev => prev.filter(item => String(item.callId) !== String(data?.callId)));
         const refresh = () => socket.emit("call:get-ongoing", {}, res => {
-            setRejoinableCalls(Array.isArray(res?.calls) ? res.calls : []);
+            setRejoinableCalls(Array.isArray(res?.calls) ? res.calls.filter(info => info?.isGroupCall) : []);
         });
         const onStatus = data => {
             if (data?.active === false) drop(data);

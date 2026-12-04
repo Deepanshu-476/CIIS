@@ -376,7 +376,42 @@
   .erm-dialog {
     max-width: none;
     max-height: 92vh;
-    border-radius: 14px 14px 0 0;
+    border-radius: 22px 22px 0 0;
+    animation: erm-sheet-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .erm-dialog::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: #cbd5e1;
+    flex-shrink: 0;
+  }
+
+  .erm-segment {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .erm-segment-item {
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .erm-input {
+    min-height: 44px;
+    font-size: 16px; /* stops iOS zooming into the field */
+  }
+
+  .erm-footer {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .erm-btn {
+    min-height: 46px;
   }
 
   .erm-header,
@@ -389,6 +424,11 @@
   .erm-footer .erm-btn {
     flex: 1;
   }
+}
+
+@keyframes erm-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {

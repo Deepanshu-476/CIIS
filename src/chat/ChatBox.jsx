@@ -617,7 +617,7 @@ const ChatBox = ({
 
         // Query active ongoing call for this conversation
         socket.emit("call:get-ongoing", { conversationId: currentConversationId }, (res) => {
-            if (res?.active) {
+            if (res?.active && res.isGroupCall) {
                 setOngoingCall(res);
             } else {
                 setOngoingCall(null);
@@ -626,7 +626,7 @@ const ChatBox = ({
 
         const handleOngoingStatus = (data) => {
             if (String(data?.conversationId || "") !== String(currentConversationId || "")) return;
-            if (data?.active) {
+            if (data?.active && data.isGroupCall) {
                 setOngoingCall(data);
             } else {
                 setOngoingCall(null);
@@ -2399,7 +2399,7 @@ useEffect(() => {
     };
 
     const handleRejoinOngoingCall = () => {
-        if (!ongoingCall) return;
+        if (!ongoingCall?.isGroupCall) return;
         rejoinCall({
             callId: ongoingCall.callId,
             callType: ongoingCall.callType,

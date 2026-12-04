@@ -893,7 +893,14 @@ const ProjectDetailsPage = () => {
       return;
     }
     if (action.key === "ask-time") {
-      setActionDialog({ type: "ask-time", task, days: 3, reason: "" });
+      // Same request flow as every other task: goes to Company All Task approvers + project managers.
+      setExtensionModal({
+        entityType: "project_task",
+        taskId: task._id,
+        projectId,
+        title: task.title || "Project Task",
+        currentDueDate: getTaskDueDate(task),
+      });
       return;
     }
     if (action.key === "extend") {
@@ -4333,7 +4340,7 @@ const ProjectDetailsPage = () => {
             }
             loadMyExtensions();
             loadProjectDetails(projectId);
-            showSnackbar("Extension request sent to Company All Task approvers!", "success");
+            showSnackbar("Extension request sent for approval.", "success");
           }}
         />
       )}

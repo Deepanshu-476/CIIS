@@ -7,6 +7,7 @@ import autoTable from "jspdf-autotable";
 import { downloadBackendReport } from "../../../utils/exportUtils";
 import TaskDetailsModal from "../../components/TaskDetailsModal";
 import { useSocket } from '../../../context/SocketContext';
+import { createConversation, sendMessage } from "../../../services/chatService";
 import {
   FiArrowLeft,
   FiSearch,
@@ -48,7 +49,11 @@ import {
   FiGrid,
   FiPlay,
   FiPause,
-  FiEdit2
+  FiEdit2,
+  FiVolume2,
+  FiSquare,
+  FiCopy,
+  FiSend
 } from "react-icons/fi";
 import {
   getCurrentUserId,
@@ -736,6 +741,104 @@ const CompanyAllTaskTasks = () => {
   const [aiPerformanceReport, setAiPerformanceReport] = useState(null);
   const [aiPerformanceLoading, setAiPerformanceLoading] = useState(false);
   const [aiPerformanceError, setAiPerformanceError] = useState('');
+  const [aiSpeakingTarget, setAiSpeakingTarget] = useState(null);
+  const [chatRecDraft, setChatRecDraft] = useState('');
+  const [chatRecLabel, setChatRecLabel] = useState('');
+  const [chatRecSending, setChatRecSending] = useState(false);
+  const [chatRecSent, setChatRecSent] = useState(false);
+  const [chatRecError, setChatRecError] = useState('');
+
+  const stopAiSpeech = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+    setAiSpeakingTarget(null);
+  }, []);
+
+  const toggleAiSpeech = useCallback((speechInput, target = 'summary') => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      const wasSameTarget = aiSpeakingTarget === target && window.speechSynthesis.speaking;
+      if (window.speechSynthesis.speaking || aiSpeakingTarget) {
+        window.speechSynthesis.cancel();
+        if (wasSameTarget) {
+          setAiSpeakingTarget(null);
+          return;
+        }
+      }
+
+      const payload = typeof speechInput === 'string'
+        ? { fallbackText: speechInput }
+        : (speechInput || {});
+      const voices = window.speechSynthesis.getVoices() || [];
+      const isMaleVoice = (v) => /\b(ravi|prabhat|hemant|madhur|rishi|dev|david|mark|george|daniel|james|male)\b/i.test(v?.name || '');
+      const hiFemaleNames = /\b(swara|kalpana|lekha|priya|kavya|asha|isha|ananya)\b|google\s*हिन्दी|hindi/i;
+      const enFemaleIndianNames = /\b(neerja|heera|veena|priya|kavya|asha|isha|ananya)\b/i;
+      const femaleGlobalNames = /\b(female|woman|zira|aria|jenny|sonia|libby|hazel|samantha|victoria|karen|susan)\b/i;
+
+      const hiFemale =
+        voices.find(v => !isMaleVoice(v) && /hi[-_]?in/i.test(v.lang || '') && hiFemaleNames.test(v.name || ''))
+        || voices.find(v => !isMaleVoice(v) && /^hi/i.test(v.lang || ''));
+
+      const enFemale =
+        voices.find(v => !isMaleVoice(v) && /en[-_]?in/i.test(v.lang || '') && enFemaleIndianNames.test(v.name || ''))
+        || voices.find(v => !isMaleVoice(v) && /en[-_]?in/i.test(v.lang || ''))
+        || voices.find(v => !isMaleVoice(v) && /^en/i.test(v.lang || '') && femaleGlobalNames.test(v.name || ''))
+        || voices.find(v => !isMaleVoice(v) && /^en/i.test(v.lang || ''))
+        || voices.find(v => !isMaleVoice(v));
+
+      // Pair Devanagari+English spoken Hinglish strictly with a Hindi female voice,
+      // and clean English speech strictly with an English female voice so nothing gets mangled.
+      const useHindiVoice = Boolean(hiFemale && payload.voiceSummaryHi);
+      const chosenVoice = useHindiVoice ? hiFemale : (enFemale || hiFemale || null);
+      const rawText = String(
+        useHindiVoice
+          ? payload.voiceSummaryHi
+          : (payload.voiceSummaryEn || payload.fallbackText || payload.voiceSummaryHi || '')
+      ).trim();
+      if (!rawText) {
+        setAiSpeakingTarget(null);
+        return;
+      }
+
+      const cleanText = rawText
+        .replace(/(\d+(?:\.\d+)?)\s*h\b/gi, '$1 hours')
+        .replace(/(\d+(?:\.\d+)?)\s*m\b/gi, '$1 minutes')
+        .replace(/(\d+)\s*\/\s*(\d+)/g, '$1 out of $2')
+        .replace(/\bpts\b/gi, 'points');
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang || (useHindiVoice ? 'hi-IN' : 'en-IN');
+      } else {
+        utterance.lang = useHindiVoice ? 'hi-IN' : 'en-IN';
+      }
+      utterance.rate = 0.96;
+      utterance.pitch = 1.02;
+      utterance.onend = () => setAiSpeakingTarget(prev => (prev === target ? null : prev));
+      utterance.onerror = () => setAiSpeakingTarget(prev => (prev === target ? null : prev));
+      setAiSpeakingTarget(target);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setAiSpeakingTarget(null);
+    }
+  }, [aiSpeakingTarget]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.getVoices();
+      const warmVoices = () => window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.('voiceschanged', warmVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', warmVoices);
+        stopAiSpeech();
+      };
+    }
+    return () => stopAiSpeech();
+  }, [stopAiSpeech]);
 
   // Attendance Calendar State & View Controls
   const [calDate, setCalDate] = useState(new Date());
@@ -867,6 +970,93 @@ const CompanyAllTaskTasks = () => {
       setToast({ open: false, message: "", type: "success" });
     }, 3500);
   }, []);
+
+  const isSelfProfile = useMemo(
+    () => Boolean(effectiveUserId && String(effectiveUserId) === String(getCurrentUserId() || '')),
+    [effectiveUserId]
+  );
+
+  const isSameCompanyChat = useMemo(() => {
+    const empCompanyCode = employee?.companyCode;
+    const curCompanyCode = currentUser?.companyCode;
+    if (empCompanyCode && curCompanyCode && empCompanyCode !== curCompanyCode) return false;
+    const empCompanyId = String(employee?.company?._id || employee?.company || '');
+    const curCompanyId = String(currentUser?.company?._id || currentUser?.company || '');
+    if (empCompanyId && curCompanyId && empCompanyId !== curCompanyId) return false;
+    return true;
+  }, [employee?.companyCode, employee?.company, currentUser?.companyCode, currentUser?.company]);
+
+  const canSendPortalChat = Boolean(effectiveUserId && !isSelfProfile && isSameCompanyChat);
+
+  const copyRecommendationToChat = useCallback((rawText, sourceLabel = 'Recommendation') => {
+    const cleaned = String(rawText || '').trim();
+    if (!cleaned) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(cleaned).catch(() => {});
+      }
+    } catch {}
+    setChatRecDraft(cleaned);
+    setChatRecLabel(sourceLabel);
+    setChatRecSent(false);
+    setChatRecError('');
+    showToast(
+      canSendPortalChat
+        ? 'Copied! Ready below to send in Portal Chat.'
+        : 'Copied to clipboard.',
+      'success'
+    );
+  }, [canSendPortalChat, showToast]);
+
+  const handleSectionCopy = useCallback((event) => {
+    if (event.target?.closest?.('.ai-chat-send-bar')) return;
+    try {
+      const selected = typeof window !== 'undefined'
+        ? String(window.getSelection?.()?.toString() || '').trim()
+        : '';
+      if (selected.length >= 6) {
+        setChatRecDraft(selected);
+        setChatRecLabel('Selected Report Text');
+        setChatRecSent(false);
+        setChatRecError('');
+      }
+    } catch {}
+  }, []);
+
+  const sendRecommendationToPortalChat = useCallback(async () => {
+    const messageText = String(chatRecDraft || '').trim();
+    if (!messageText) {
+      setChatRecError('Please enter or copy a recommendation first.');
+      return;
+    }
+    if (!canSendPortalChat || !effectiveUserId) {
+      setChatRecError('Direct Portal Chat is only available for employees in your own company.');
+      return;
+    }
+
+    setChatRecSending(true);
+    setChatRecError('');
+    try {
+      const convRes = await createConversation(effectiveUserId);
+      const conversationObj = convRes?.data?.conversation || convRes?.data?.data || convRes?.data || null;
+      const conversationId = conversationObj?._id || convRes?.data?.conversationId;
+      if (!conversationId) {
+        throw new Error('Could not open a direct chat with this employee.');
+      }
+      const formData = new FormData();
+      formData.append('conversationId', conversationId);
+      formData.append('text', messageText);
+      await sendMessage(formData);
+      setChatRecSent(true);
+      showToast(`Sent to ${employee?.name || 'employee'} in Portal Chat!`, 'success');
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to send message in Portal Chat.';
+      setChatRecError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setChatRecSending(false);
+    }
+  }, [chatRecDraft, canSendPortalChat, effectiveUserId, employee?.name, showToast]);
 
   const fetchRequestIdRef = useRef(0);
   const tasksRef = useRef(tasks);
@@ -1255,34 +1445,56 @@ const CompanyAllTaskTasks = () => {
     }
   }, [effectiveUserId]);
 
-  const generateAiPerformanceReport = useCallback(async () => {
+  const getAiReportParams = useCallback((extra = {}) => ({
+    employeeId: effectiveUserId,
+    period: activeTimeframe === 'custom' ? 'custom' : activeTimeframe,
+    language: currentUser?.aiLanguage || currentUser?.language || 'hinglish',
+    audience: 'admin',
+    ...(activeTimeframe === 'custom' ? {
+      fromDate: startDate || undefined,
+      toDate: endDate || startDate || undefined,
+    } : {}),
+    ...((currentUser?.isSuperAdmin || currentUser?.superAdmin) && (employee?.companyCode || currentUser?.companyCode)
+      ? { companyCode: employee?.companyCode || currentUser.companyCode }
+      : {}),
+    ...extra,
+  }), [effectiveUserId, activeTimeframe, currentUser, employee?.companyCode, startDate, endDate]);
+
+  const loadSavedAiPerformanceReport = useCallback(async () => {
+    if (!effectiveUserId) return;
+    try {
+      const response = await axios.get('/ai/performance/report', {
+        params: getAiReportParams({ cacheOnly: 'true' }),
+        _skipErrorNotify: true,
+      });
+      if (response.data?.success && response.data?.report) {
+        setAiPerformanceReport(response.data.report);
+      } else {
+        setAiPerformanceReport(null);
+      }
+    } catch {
+      setAiPerformanceReport(null);
+    }
+  }, [effectiveUserId, getAiReportParams]);
+
+  const generateAiPerformanceReport = useCallback(async (forceRefresh = false) => {
     if (!effectiveUserId) return;
     setAiPerformanceLoading(true);
     setAiPerformanceError('');
     try {
-      const params = {
-        employeeId: effectiveUserId,
-        period: activeTimeframe === 'custom' ? 'custom' : activeTimeframe,
-        language: currentUser?.aiLanguage || currentUser?.language || 'hinglish',
+      const params = getAiReportParams({
         includeNarrative: 'true',
-        ...(activeTimeframe === 'custom' ? {
-          fromDate: startDate || undefined,
-          toDate: endDate || startDate || undefined,
-        } : {}),
-        ...((currentUser?.isSuperAdmin || currentUser?.superAdmin) && (employee?.companyCode || currentUser?.companyCode)
-          ? { companyCode: employee?.companyCode || currentUser.companyCode }
-          : {}),
-      };
+        ...(forceRefresh ? { refresh: 'true' } : {}),
+      });
       const response = await axios.get('/ai/performance/report', { params, _skipErrorNotify: true });
       if (!response.data?.success || !response.data?.report) throw new Error(response.data?.message || 'AI report could not be generated.');
       setAiPerformanceReport(response.data.report);
     } catch (error) {
-      setAiPerformanceReport(null);
       setAiPerformanceError(error.response?.data?.message || error.message || 'AI report could not be generated.');
     } finally {
       setAiPerformanceLoading(false);
     }
-  }, [effectiveUserId, activeTimeframe, currentUser, employee?.companyCode, startDate, endDate]);
+  }, [effectiveUserId, getAiReportParams]);
 
   const fetchPerfAttendance = useCallback(async (tf, selectedRange = {}) => {
     if (!effectiveUserId) return;
@@ -1503,10 +1715,14 @@ const CompanyAllTaskTasks = () => {
   }, [attendanceRecords.length, fetchAttendance]);
 
   useEffect(() => {
+    // Load code-formula metrics + any previously saved AI report snapshot (0 extra LLM tokens) until Admin triggers refresh.
+    stopAiSpeech();
+    setAiPerformanceError('');
+    setChatRecDraft('');
+    setChatRecLabel('');
+    setChatRecSent(false);
+    setChatRecError('');
     if (activeTab === "performance") {
-      // Keep performance aligned with the date range that opened/filters this employee page.
-      // The task list already honours these values, so using a separate monthly window here
-      // produced conflicting totals and scores.
       fetchPerfDataset(
         activeTimeframe,
         { startDate, endDate }
@@ -1515,9 +1731,11 @@ const CompanyAllTaskTasks = () => {
         activeTimeframe,
         { startDate, endDate }
       );
-      generateAiPerformanceReport();
+      loadSavedAiPerformanceReport();
+    } else {
+      setAiPerformanceReport(null);
     }
-  }, [activeTab, activeTimeframe, startDate, endDate, fetchPerfDataset, fetchPerfAttendance, generateAiPerformanceReport]);
+  }, [activeTab, activeTimeframe, startDate, endDate, effectiveUserId, fetchPerfDataset, fetchPerfAttendance, loadSavedAiPerformanceReport, stopAiSpeech]);
 
   const fetchTaskDetails = useCallback(async (task, activityOnly = false) => {
     if (!task?._id) return { remarks: [], activityLogs: [] };
@@ -2781,42 +2999,43 @@ const CompanyAllTaskTasks = () => {
     else if (finalScore >= 50) trajectory = "Moderate / Attention Needed ⚠️";
     else trajectory = "Immediate Support Required 🛑";
 
-    // Dynamic Strengths
+    const empDisplay = employeeName || "The employee";
+
+    // Dynamic Strengths (Admin Advisor Framing)
     const strengths = [];
-    if (onTimeVal >= 80) strengths.push({ title: "High Deadline Reliability", desc: `${onTimeVal}% on-time completion on assigned deliverables.` });
-    if (taskCompRate >= 70) strengths.push({ title: "Strong Task Throughput", desc: `${completedTasks} tasks resolved successfully in this window.` });
+    if (onTimeVal >= 80) strengths.push({ title: "Deadline Reliability", desc: `${empDisplay} delivered ${onTimeVal}% of tracked deliverables on time.` });
+    if (taskCompRate >= 70) strengths.push({ title: "Strong Task Throughput", desc: `${empDisplay} completed ${completedTasks} task(s) cleanly in this period.` });
     if (absentCount === 0 && lateCount === 0 && presentCount > 0) {
-      strengths.push({ title: "100% Punctuality & Zero Absents", desc: `Perfect attendance with 0 late arrivals and 0 unexcused absences.` });
+      strengths.push({ title: "100% Shift Punctuality", desc: `${empDisplay} maintained 0 late arrivals and 0 unexcused absences.` });
     } else if (absentCount === 0 && presentCount > 0) {
-      strengths.push({ title: "Full Attendance Consistency", desc: `100% attendance recorded across all scheduled working days.` });
+      strengths.push({ title: "Attendance Consistency", desc: `${empDisplay} recorded full presence across scheduled workdays.` });
     }
     if (strengths.length === 0) {
-      strengths.push({ title: "Steady Work Output", desc: `Active task progression and logged time updates recorded.` });
+      strengths.push({ title: "Active Work Logged", desc: `${empDisplay} has active task updates and time tracking in progress.` });
     }
 
-    // Dynamic Improvements & Focus Areas
+    // Dynamic Admin Attention & Growth Areas
     const improvements = [];
     if (overdueTasks > 0) {
-      improvements.push({ title: "Resolve Overdue Tasks", desc: `${overdueTasks} overdue task(s) past deadline causing -${overduePenalty} pts deduction. Priority resolution required.`, isWarning: true });
+      improvements.push({ title: "Overdue Follow-Up", desc: `Check in with ${empDisplay} on ${overdueTasks} overdue task(s) (-${overduePenalty} pts impact) to clear blockers.`, isWarning: true });
     }
     if (lateCount > 0) {
-      improvements.push({ title: "Punctuality Improvement", desc: `${lateCount} late arrival(s) incurred -30% penalty per incident. Timely Clock In advised.`, isWarning: true });
+      improvements.push({ title: "Shift Timing Alignment", desc: `${empDisplay} had ${lateCount} late arrival(s). A brief morning schedule check-in is recommended.`, isWarning: true });
     }
     if (absentCount > 0) {
-      improvements.push({ title: "Unexcused Absence Alert", desc: `${absentCount} day(s) without Clock In logged. Reduces discipline reliability score to ${disciplineRate}%.`, isWarning: true });
+      improvements.push({ title: "Absence Review", desc: `${empDisplay} logged ${absentCount} unclocked absence(s), bringing attendance discipline to ${disciplineRate}%.`, isWarning: true });
     }
     if (halfdayCount > 0) {
-      improvements.push({ title: "Half-Day Shifts Tracked", desc: `${halfdayCount} half-day session(s) logged (50% discipline credit). Ensure full shift coverage when possible.`, isWarning: false });
+      improvements.push({ title: "Half-Day Attendance", desc: `${empDisplay} logged ${halfdayCount} half-day session(s) (50% attendance credit) in this window.`, isWarning: false });
     }
     if (inProgressTasks > 3) {
-      improvements.push({ title: "Active WIP Overload", desc: `${inProgressTasks} tasks simultaneously in-progress. Focus on finishing active tasks first.`, isWarning: false });
+      improvements.push({ title: "Multiple Active Tasks", desc: `${empDisplay} currently has ${inProgressTasks} in-progress items — consider helping prioritize the top task first.`, isWarning: false });
     }
     if (improvements.length === 0) {
-      improvements.push({ title: "Optimal Execution Standards", desc: `All key performance indicators within benchmark SLA thresholds.`, isWarning: false });
+      improvements.push({ title: "No Critical Blockers", desc: `${empDisplay} is on benchmark pace across attendance and deadlines; optional manager review can complete the quality pillar.`, isWarning: false });
     }
 
     // Dynamic Performance Narrative Synthesis
-    const empDisplay = employeeName || "The employee";
     let velocityText = "";
     if (taskCompRate >= 85) {
       velocityText = `${empDisplay} demonstrated outstanding execution velocity with a ${taskCompRate}% completion rate (${completedTasks} out of ${totalTasks} tasks resolved). Work streams are delivered promptly with minimal backlog.`;
@@ -3036,8 +3255,8 @@ const CompanyAllTaskTasks = () => {
       grade: beGrade,
       tierColor: beTierColor,
       trajectory: aiTrajectory,
-      strengths: aiStrengths.length ? aiStrengths : [{ title: "Evaluation Ready", desc: aiPerformanceReport.insights?.note || "Evidence collected for this window." }],
-      improvements: aiImprovements.length ? aiImprovements : [{ title: "Data Coverage", desc: "Review effort estimates and manager quality checks to strengthen accuracy.", isWarning: false }],
+      strengths: aiStrengths.length ? aiStrengths : [{ title: "Observation", desc: `${employeeName || "Employee"} has active evidence recorded for this window.` }],
+      improvements: aiImprovements.length ? aiImprovements : [{ title: "No Critical Blockers", desc: `Optional manager quality review on ${employeeName || "this employee"}'s completed work can unlock the remaining 15% pillar.`, isWarning: false }],
       narrative: {
         executiveSummary: aiData?.executiveSummary || aiPerformanceReport.narrative || aiPerformanceReport.insights?.note || executiveSummary,
         headline: aiData?.headline || "",
@@ -5506,13 +5725,13 @@ const CompanyAllTaskTasks = () => {
               <div className="perf-toolbar-actions">
                 <button
                   type="button"
-                  className="btn-ai-perf-report"
-                  onClick={generateAiPerformanceReport}
+                  className={`btn-ai-perf-report ${aiPerformanceReport ? 'active' : ''}`}
+                  onClick={() => generateAiPerformanceReport(Boolean(aiPerformanceReport))}
                   disabled={aiPerformanceLoading || perfLoading || !effectiveUserId}
-                  title="Generate an evidence-based explanation from the selected employee task report"
+                  title={aiPerformanceReport ? 'Re-run AI analysis with latest tasks and attendance updates' : 'Generate and save AI advisor report for this employee'}
                 >
-                  <FiZap size={14} />
-                  <span>{aiPerformanceLoading ? 'Analyzing…' : 'AI Analysis'}</span>
+                  {aiPerformanceReport ? <FiRefreshCw size={14} /> : <FiZap size={14} />}
+                  <span>{aiPerformanceLoading ? 'Analyzing…' : (aiPerformanceReport ? 'Refresh AI Analysis' : 'AI Analysis')}</span>
                 </button>
                 <button
                   type="button"
@@ -5564,62 +5783,64 @@ const CompanyAllTaskTasks = () => {
                     <span className={`ai-perf-pill ${detailedPerformance.provisional ? 'provisional' : 'measured'}`}>
                       {detailedPerformance.scoreLabel} · {detailedPerformance.availableWeight}% weight
                     </span>
-                    <span className="ai-perf-timezone">IST · {detailedPerformance.aiModel || 'Fair Engine'}</span>
+                    <span className="ai-perf-timezone">
+                      IST · {detailedPerformance.aiModel || 'Fair Engine'}
+                      {Number(aiPerformanceReport.tokens) > 0 ? ` · ${Number(aiPerformanceReport.tokens).toLocaleString()} tokens` : ''}
+                      {aiPerformanceReport.generatedAt
+                        ? ` · Saved ${new Date(aiPerformanceReport.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ai-refresh-inline"
+                      onClick={() => {
+                        stopAiSpeech();
+                        setAiPerformanceReport(null);
+                      }}
+                      title="Hide AI view temporarily"
+                    >
+                      <FiX size={12} />
+                      <span>Hide</span>
+                    </button>
                   </div>
                 </div>
 
                 <div className="ai-perf-summary-panel">
+                  <div className="ai-perf-summary-top">
+                    <span className="ai-summary-label">Admin Advisor Summary</span>
+                    <button
+                      type="button"
+                      className={`btn-ai-speak ${aiSpeakingTarget === 'summary' ? 'speaking' : ''}`}
+                      onClick={() => toggleAiSpeech({
+                        voiceSummaryHi: detailedPerformance.aiAnalysis?.voiceSummaryHi,
+                        voiceSummaryEn: detailedPerformance.aiAnalysis?.voiceSummaryEn,
+                        fallbackText: [
+                          detailedPerformance.aiAnalysis?.headline,
+                          safeSummary,
+                        ].filter(Boolean).join('. '),
+                      }, 'summary')}
+                      title={aiSpeakingTarget === 'summary' ? 'Stop audio summary' : 'Listen to summary aloud'}
+                    >
+                      {aiSpeakingTarget === 'summary' ? <><FiSquare size={12} /> <span>Stop</span></> : <><FiVolume2 size={14} /> <span>Listen Summary</span></>}
+                    </button>
+                  </div>
                   <p className="ai-perf-narrative">{safeSummary}</p>
-                  {detailedPerformance.aiAnalysis?.patternInsight && (
-                    <div className="ai-perf-pattern-box">
-                      <span className="ai-perf-pattern-label">Key Pattern</span>
-                      <p>{detailedPerformance.aiAnalysis.patternInsight}</p>
-                    </div>
-                  )}
                 </div>
 
-                <div className="ai-perf-comparison-grid">
-                  <div className="kpi-tone-indigo">
-                    <span>AI-Weighted Output</span>
-                    <strong>
-                      {aiPerformanceReport.current?.effort?.completedDueEffortPoints ?? 0} / {aiPerformanceReport.current?.effort?.dueEffortPoints ?? 0} pts
-                    </strong>
-                    <small>
-                      Auto-scored by scope &amp; checkpoints
-                      {typeof aiPerformanceReport.comparison?.effortPointsCompleted === 'number'
-                        ? ` (${aiPerformanceReport.comparison.effortPointsCompleted >= 0 ? `+${aiPerformanceReport.comparison.effortPointsCompleted}` : aiPerformanceReport.comparison.effortPointsCompleted} vs prev)`
-                        : ''}
-                    </small>
+                {(aiPerformanceReport.employeeProfile?.role || aiPerformanceReport.employeeProfile?.department) && (
+                  <div className="ai-work-profile-strip">
+                    {aiPerformanceReport.employeeProfile?.role && (
+                      <span className="ai-profile-pill role">
+                        Role: <b>{aiPerformanceReport.employeeProfile.role}</b>
+                      </span>
+                    )}
+                    {aiPerformanceReport.employeeProfile?.department && (
+                      <span className="ai-profile-pill dept">
+                        Dept: <b>{aiPerformanceReport.employeeProfile.department}</b>
+                      </span>
+                    )}
                   </div>
-                  <div className="kpi-tone-emerald">
-                    <span>Completed (curr vs prev)</span>
-                    <strong>
-                      {aiPerformanceReport.current?.completedInPeriod ?? 0} vs {aiPerformanceReport.previous?.completedInPeriod ?? 0}
-                    </strong>
-                    <small>Avg turnaround: {aiPerformanceReport.current?.averageTurnaroundHours == null ? 'No data' : `${aiPerformanceReport.current.averageTurnaroundHours} h`}</small>
-                  </div>
-                  <div className="kpi-tone-blue">
-                    <span>Deadline Reliability</span>
-                    <strong>{aiPerformanceReport.current?.onTimeRate == null ? 'No data' : `${aiPerformanceReport.current.onTimeRate}%`}</strong>
-                    <small>
-                      {aiPerformanceReport.current?.onTimeCompleted ?? 0}/{aiPerformanceReport.current?.completedWithDeadline ?? 0} deadlines met
-                    </small>
-                  </div>
-                  <div className="kpi-tone-amber">
-                    <span>Quality &amp; Active Time</span>
-                    <strong>
-                      {aiPerformanceReport.current?.quality?.reviewSamples
-                        ? `${aiPerformanceReport.current.quality.passes}/${aiPerformanceReport.current.quality.reviewSamples} Pass`
-                        : (aiPerformanceReport.current?.trackedWorkLabel || '0m')}
-                    </strong>
-                    <small>
-                      Tracked active work: {aiPerformanceReport.current?.trackedWorkLabel || '0m'}
-                      {aiPerformanceReport.current?.attendance?.totalBreakMinutes > 0
-                        ? ` · ${aiPerformanceReport.current.attendance.totalBreakMinutes}m breaks excluded`
-                        : ''}
-                    </small>
-                  </div>
-                </div>
+                )}
 
                 {aiPerformanceReport.current?.effort?.bySize && (
                   <div className="ai-perf-size-mix">
@@ -5664,19 +5885,177 @@ const CompanyAllTaskTasks = () => {
                   <p className="ai-perf-coverage-warning">Report reached the task-page limit; comparisons may be incomplete.</p>
                 ) : null}
 
-                {detailedPerformance.aiAnalysis?.actionPlan?.length > 0 && (
-                  <div className="ai-perf-action-plan">
-                    <h4>Recommended Next Steps</h4>
-                    <div className="ai-action-steps-list">
-                      {detailedPerformance.aiAnalysis.actionPlan.map((step, index) => (
-                        <div className="ai-action-step-item" key={`action-${index}`}>
-                          <span className="ai-step-num">{String(index + 1).padStart(2, '0')}</span>
-                          <p>{step}</p>
+                {(() => {
+                  const strategicRecs = Array.isArray(detailedPerformance.aiAnalysis?.strategicRecommendations)
+                    && detailedPerformance.aiAnalysis.strategicRecommendations.length > 0
+                    ? detailedPerformance.aiAnalysis.strategicRecommendations.slice(0, 5)
+                    : (Array.isArray(detailedPerformance.aiAnalysis?.actionPlan)
+                      ? detailedPerformance.aiAnalysis.actionPlan.slice(0, 5).map((step, i) => ({
+                          tag: 'Recommendation',
+                          title: `Recommendation ${i + 1}`,
+                          detail: step,
+                          copyText: step,
+                        }))
+                      : []);
+                  if (!strategicRecs.length) return null;
+                  return (
+                    <div className="ai-perf-action-plan" onCopy={handleSectionCopy}>
+                      <div className="ai-perf-section-head">
+                        <h4>AI Strategic Recommendations</h4>
+                        <div className="ai-rec-header-actions">
+                          <button
+                            type="button"
+                            className={`btn-ai-speak ${aiSpeakingTarget === 'recommendations' ? 'speaking' : ''}`}
+                            onClick={() => toggleAiSpeech({
+                              voiceSummaryHi: detailedPerformance.aiAnalysis?.recommendationsVoiceHi,
+                              voiceSummaryEn: detailedPerformance.aiAnalysis?.recommendationsVoiceEn,
+                              fallbackText: strategicRecs.map((r) => `${r.title}. ${r.detail}`).join(' '),
+                            }, 'recommendations')}
+                            title={aiSpeakingTarget === 'recommendations' ? 'Stop recommendations audio' : 'Listen to recommendations in Hindi'}
+                          >
+                            {aiSpeakingTarget === 'recommendations'
+                              ? <><FiSquare size={12} /> <span>Stop</span></>
+                              : <><FiVolume2 size={14} /> <span>Listen</span></>}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ai-copy-mini"
+                            onClick={() => copyRecommendationToChat(
+                              strategicRecs.map((r) => `• ${r.title}: ${r.copyText || r.detail}`).join('\n'),
+                              'AI Strategic Recommendations'
+                            )}
+                            title="Copy all recommendations & send in Portal Chat"
+                          >
+                            <FiCopy size={12} />
+                            <span>Copy All</span>
+                          </button>
                         </div>
-                      ))}
+                      </div>
+                      <div className="ai-action-steps-list">
+                        {strategicRecs.map((rec, index) => {
+                          const slug = String(rec.tag || 'insight').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                          return (
+                            <div className="ai-action-step-item" key={`rec-${index}`}>
+                              <span className="ai-step-num">{String(index + 1).padStart(2, '0')}</span>
+                              <div className="ai-rec-body">
+                                <div className="ai-rec-meta">
+                                  {rec.tag && <span className={`ai-rec-tag tag-${slug}`}>{rec.tag}</span>}
+                                  {rec.title && <strong>{rec.title}</strong>}
+                                </div>
+                                <p>{rec.detail}</p>
+                                {Array.isArray(rec.resources) && rec.resources.length > 0 && (
+                                  <div className="ai-rec-resources">
+                                    {rec.resources.map((res, rIdx) => (
+                                      <a
+                                        key={`rec-${index}-res-${rIdx}`}
+                                        href={res.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={`ai-rec-res-link ${res.type === 'youtube' ? 'youtube' : 'google'}`}
+                                        title={`Open ${res.label}`}
+                                      >
+                                        <span>{res.type === 'youtube' ? '▶' : '🔍'}</span>
+                                        <span>{res.label}</span>
+                                        <FiExternalLink size={11} />
+                                      </a>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className="btn-ai-copy-icon"
+                                onClick={() => copyRecommendationToChat(
+                                  rec.copyText || rec.detail,
+                                  rec.title || `Recommendation #${index + 1}`
+                                )}
+                                title="Copy & send in Portal Chat"
+                              >
+                                <FiCopy size={13} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="ai-chat-send-bar" role="region" aria-label="Send quick message to Portal Chat">
+                  <div className="ai-chat-send-head">
+                    <div className="ai-chat-send-title">
+                      <FiMessageSquare size={15} />
+                      <span>
+                        Send Quick Message to <strong>{employee?.name || 'Employee'}</strong> in CIIS Portal Chat
+                        {chatRecLabel ? ` (${chatRecLabel})` : ''}
+                      </span>
+                    </div>
+                    {(chatRecDraft || chatRecLabel) && (
+                      <button
+                        type="button"
+                        className="btn-ai-chat-dismiss"
+                        onClick={() => {
+                          setChatRecDraft('');
+                          setChatRecLabel('');
+                          setChatRecSent(false);
+                          setChatRecError('');
+                        }}
+                        title="Clear message text"
+                      >
+                        <FiX size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    className="ai-chat-send-textarea"
+                    rows={3}
+                    value={chatRecDraft}
+                    onChange={(e) => {
+                      setChatRecDraft(e.target.value);
+                      setChatRecSent(false);
+                      setChatRecError('');
+                    }}
+                    placeholder={`Type a quick message to ${employee?.name || 'employee'} or click Copy on any recommendation above...`}
+                  />
+                  <div className="ai-chat-send-footer">
+                    <div className="ai-chat-send-status">
+                      {chatRecError && <span className="ai-chat-err">{chatRecError}</span>}
+                      {chatRecSent && !chatRecError && (
+                        <span className="ai-chat-ok">
+                          Sent to {employee?.name || 'employee'} in Portal Chat!
+                        </span>
+                      )}
+                      {!canSendPortalChat && !chatRecError && (
+                        <span className="ai-chat-disabled-hint">
+                          {isSelfProfile
+                            ? 'Viewing your own profile — copied text can be used as personal notes.'
+                            : 'Direct Portal Chat is available only for employees in your own company.'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="ai-chat-send-actions">
+                      {chatRecSent && (
+                        <button
+                          type="button"
+                          className="btn-ai-open-chat"
+                          onClick={() => navigate('/ciisUser/chat')}
+                        >
+                          <FiExternalLink size={13} />
+                          <span>Open Chat</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ai-send-chat"
+                        disabled={chatRecSending || !canSendPortalChat || !chatRecDraft.trim()}
+                        onClick={sendRecommendationToPortalChat}
+                      >
+                        <FiSend size={13} />
+                        <span>{chatRecSending ? 'Sending…' : 'Send in Portal Chat'}</span>
+                      </button>
                     </div>
                   </div>
-                )}
+                </div>
 
                 <small className="ai-perf-footnote">
                   {detailedPerformance.aiAnalysis?.dataLimitations
@@ -5785,53 +6164,6 @@ const CompanyAllTaskTasks = () => {
                     </span>
                   </div>
                 </div>
-              </div>
-            </div>
-
-            {/* Strengths & Growth Areas Insights */}
-            <div className="perf-insights-grid">
-              <div className="perf-insight-card strengths">
-                <div className="perf-insight-header">
-                  <span className="perf-insight-icon-bubble green">
-                    <FiCheckCircle size={16} />
-                  </span>
-                  <div>
-                    <h4>Demonstrated Strengths</h4>
-                    <span className="perf-insight-sub">What is working well in this period</span>
-                  </div>
-                </div>
-                <ul className="perf-insight-list">
-                  {detailedPerformance.strengths.map((s, idx) => (
-                    <li key={`str-${idx}`}>
-                      <FiCheck size={14} className="text-emerald" />
-                      <span><strong>{s.title}:</strong> {s.desc}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="perf-insight-card focus">
-                <div className="perf-insight-header">
-                  <span className="perf-insight-icon-bubble amber">
-                    <FiZap size={16} />
-                  </span>
-                  <div>
-                    <h4>Critical Focus & Growth Areas</h4>
-                    <span className="perf-insight-sub">Targeted areas needing improvement</span>
-                  </div>
-                </div>
-                <ul className="perf-insight-list">
-                  {detailedPerformance.improvements.map((imp, idx) => (
-                    <li key={`imp-${idx}`} className={imp.isWarning ? "warning-item" : ""}>
-                      {imp.isWarning ? (
-                        <FiAlertTriangle size={14} className="text-red" />
-                      ) : (
-                        <FiClock size={14} className="text-blue" />
-                      )}
-                      <span><strong>{imp.title}:</strong> {imp.desc}</span>
-                    </li>
-                  ))}
-                </ul>
               </div>
             </div>
 
@@ -6935,7 +7267,7 @@ const CompanyAllTaskTasks = () => {
               setTasks(prev => prev.map(mergeReview));
               setPerfData(prev => ({ ...prev, tasks: (prev.tasks || []).map(mergeReview) }));
               setTaskDetailsModal(prev => prev.open && prev.task ? { ...prev, task: mergeReview(prev.task) } : prev);
-              if (activeTab === 'performance') generateAiPerformanceReport();
+              if (activeTab === 'performance' && aiPerformanceReport) generateAiPerformanceReport(true);
             }}
             canEdit={canEditCompanyTasks}
           />

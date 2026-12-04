@@ -34,7 +34,7 @@ export default function AiChatReview({ onReviewPhrase }) {
     let active = true;
     axiosInstance.get('/ai/superadmin/analytics')
       .then(response => { if (active) setCompanies(response.data?.companies || []); })
-      .catch(() => { if (active) setError('Companies load nahi ho sakin. Super Admin access check karein.'); });
+      .catch(() => { if (active) setError('Could not load companies. Please verify Super Admin access.'); });
     return () => { active = false; };
   }, []);
 
@@ -44,7 +44,7 @@ export default function AiChatReview({ onReviewPhrase }) {
     setLoading(true); setError(''); setEmployee(null); setSessions([]); setSessionId('');
     axiosInstance.get('/ai/superadmin/chat-review/employees', { params: { companyId } })
       .then(response => { if (active) setEmployees(response.data?.employees || []); })
-      .catch(err => { if (active) setError(err.response?.data?.message || 'Employees load nahi ho sake.'); })
+      .catch(err => { if (active) setError(err.response?.data?.message || 'Could not load employees.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [companyId]);
@@ -60,7 +60,7 @@ export default function AiChatReview({ onReviewPhrase }) {
         setSessions(rows);
         setSessionId(rows[0]?.id || '');
       })
-      .catch(err => { if (active) setError(err.response?.data?.message || 'Chat history load nahi ho saki.'); })
+      .catch(err => { if (active) setError(err.response?.data?.message || 'Could not load chat history.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [companyId, employee?.id]);
@@ -69,18 +69,14 @@ export default function AiChatReview({ onReviewPhrase }) {
   const selectedCompany = companies.find(company => company.id === companyId);
 
   return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1500, mx: 'auto' }}>
-    <Typography variant="h4" fontWeight={700}>CIIS AI Chat Review</Typography>
-    <Typography color="text.secondary" sx={{ mb: 2 }}>Company chunein, phir employee aur uski saved chats dekhein. Ye view read-only hai.</Typography>
-    <Alert severity="info" sx={{ mb: 2 }}>
-      Sirf account mein saved chats yahan dikhengi (har employee ke aakhri 30 sessions tak). Peeli highlighting wale words current shortcut vocabulary se bahar hain; ye review candidates hain, pakka code gap nahi. Puri chat Super Admin ko visible hogi.
-    </Alert>
+    <Typography variant="h4" fontWeight={700} sx={{ mb: 2 }}>CIIS AI Chat Review</Typography>
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
     <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
       <FormControl fullWidth>
         <InputLabel>Company</InputLabel>
         <Select value={companyId} label="Company" onChange={event => setCompanyId(event.target.value)}>
-          <MenuItem value="">Company select karein</MenuItem>
+          <MenuItem value="">Select a company</MenuItem>
           {companies.map(company => <MenuItem key={company.id} value={company.id}>{company.name}{company.code ? ` (${company.code})` : ''}</MenuItem>)}
         </Select>
       </FormControl>
@@ -92,15 +88,15 @@ export default function AiChatReview({ onReviewPhrase }) {
         getOptionLabel={option => `${option.name}${option.email ? ` — ${option.email}` : ''}${option.active ? '' : ' (Inactive)'}`}
         isOptionEqualToValue={(option, value) => option.id === value.id}
         disabled={!companyId || loading}
-        renderInput={params => <TextField {...params} label="Employee" placeholder="Name ya email search karein" />}
+        renderInput={params => <TextField {...params} label="Employee" placeholder="Search by name or email" />}
       />
     </Stack>
     {selectedCompany && employee && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{selectedCompany.name} · {employee.name} · {sessions.length} saved chats</Typography>}
 
-    {!companyId && <Card sx={{ p: 3, color: 'text.secondary' }}>Pehle company select karein.</Card>}
-    {companyId && !employee && !loading && <Card sx={{ p: 3, color: 'text.secondary' }}>{employees.length ? 'Ab employee select karein.' : 'Is company mein employees nahi mile.'}</Card>}
+    {!companyId && <Card sx={{ p: 3, color: 'text.secondary' }}>Please select a company first.</Card>}
+    {companyId && !employee && !loading && <Card sx={{ p: 3, color: 'text.secondary' }}>{employees.length ? 'Now select an employee.' : 'No employees found in this company.'}</Card>}
     {loading && <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}><CircularProgress /></Box>}
-    {employee && !loading && !sessions.length && <Card sx={{ p: 3, color: 'text.secondary' }}>Is employee ki saved chat history nahi mili. Nayi chats save hone ke baad yahan dikhengi.</Card>}
+    {employee && !loading && !sessions.length && <Card sx={{ p: 3, color: 'text.secondary' }}>No saved chat history found for this employee. New chats will appear here once saved.</Card>}
 
     {sessions.length > 0 && <Stack direction={{ xs: 'column', lg: 'row' }} spacing={2} alignItems="stretch">
       <Card sx={{ width: { xs: '100%', lg: 330 }, maxHeight: { lg: 690 }, overflowY: 'auto', flexShrink: 0 }}>

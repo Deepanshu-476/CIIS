@@ -5532,14 +5532,28 @@ const CompanyAllTaskTasks = () => {
             {aiPerformanceError && (
               <div className="ai-perf-error" role="alert">{aiPerformanceError}</div>
             )}
-            {aiPerformanceReport && (
+            {aiPerformanceReport && (() => {
+              const rawSummary = detailedPerformance.aiAnalysis?.executiveSummary || aiPerformanceReport.narrative || '';
+              const looksLikeBrokenJson = typeof rawSummary === 'string' && (/^[\s]*[\[{]/.test(rawSummary) || /"executiveSummary"\s*:|"taskInsights"\s*:/.test(rawSummary));
+              let safeSummary = rawSummary;
+              if (looksLikeBrokenJson) {
+                const execMatch = rawSummary.match(/"executiveSummary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+                safeSummary = execMatch
+                  ? execMatch[1].replace(/\\n/g, ' ').replace(/\\"/g, '"')
+                  : (detailedPerformance.narrative?.executiveSummary || 'Performance metrics have been calculated below.');
+              }
+
+              return (
               <section className="ai-perf-report-card" aria-live="polite">
                 <div className="ai-perf-report-heading">
                   <div>
                     <span className="ai-perf-report-kicker">
-                      Code + AI Dual-Brain Performance Report · {aiPerformanceReport.period}
+                      AI Performance Coach · {aiPerformanceReport.period}
                     </span>
                     <h3>{detailedPerformance.aiAnalysis?.headline || 'AI + Fair Score Executive Analysis'}</h3>
+                    {detailedPerformance.aiAnalysis?.qualitativeVerdict && (
+                      <span className="ai-perf-verdict-sub">{detailedPerformance.aiAnalysis.qualitativeVerdict}</span>
+                    )}
                   </div>
                   <div className="ai-perf-badges-row">
                     {detailedPerformance.aiAnalysis?.momentum && (
@@ -5548,132 +5562,129 @@ const CompanyAllTaskTasks = () => {
                       </span>
                     )}
                     <span className={`ai-perf-pill ${detailedPerformance.provisional ? 'provisional' : 'measured'}`}>
-                      {detailedPerformance.scoreLabel} ({detailedPerformance.availableWeight}% weight)
+                      {detailedPerformance.scoreLabel} · {detailedPerformance.availableWeight}% weight
                     </span>
-                    <span className="ai-perf-timezone">IST · {detailedPerformance.aiModel || 'Deterministic Fallback'}</span>
+                    <span className="ai-perf-timezone">IST · {detailedPerformance.aiModel || 'Fair Engine'}</span>
                   </div>
                 </div>
-                <p className="ai-perf-narrative">
-                  {detailedPerformance.aiAnalysis?.executiveSummary || aiPerformanceReport.narrative}
-                </p>
-                {detailedPerformance.aiAnalysis?.patternInsight && (
-                  <div className="ai-perf-pattern-box">
-                    <strong>Cross-Pillar Pattern Analysis:</strong> {detailedPerformance.aiAnalysis.patternInsight}
-                  </div>
-                )}
+
+                <div className="ai-perf-summary-panel">
+                  <p className="ai-perf-narrative">{safeSummary}</p>
+                  {detailedPerformance.aiAnalysis?.patternInsight && (
+                    <div className="ai-perf-pattern-box">
+                      <span className="ai-perf-pattern-label">Key Pattern</span>
+                      <p>{detailedPerformance.aiAnalysis.patternInsight}</p>
+                    </div>
+                  )}
+                </div>
+
                 <div className="ai-perf-comparison-grid">
-                  <div>
+                  <div className="kpi-tone-indigo">
                     <span>AI-Weighted Output</span>
                     <strong>
                       {aiPerformanceReport.current?.effort?.completedDueEffortPoints ?? 0} / {aiPerformanceReport.current?.effort?.dueEffortPoints ?? 0} pts
                     </strong>
                     <small>
-                      Auto-scored by task scope &amp; checkpoints
+                      Auto-scored by scope &amp; checkpoints
                       {typeof aiPerformanceReport.comparison?.effortPointsCompleted === 'number'
                         ? ` (${aiPerformanceReport.comparison.effortPointsCompleted >= 0 ? `+${aiPerformanceReport.comparison.effortPointsCompleted}` : aiPerformanceReport.comparison.effortPointsCompleted} vs prev)`
                         : ''}
                     </small>
                   </div>
-                  <div>
+                  <div className="kpi-tone-emerald">
                     <span>Completed (curr vs prev)</span>
                     <strong>
                       {aiPerformanceReport.current?.completedInPeriod ?? 0} vs {aiPerformanceReport.previous?.completedInPeriod ?? 0}
                     </strong>
                     <small>Avg turnaround: {aiPerformanceReport.current?.averageTurnaroundHours == null ? 'No data' : `${aiPerformanceReport.current.averageTurnaroundHours} h`}</small>
                   </div>
-                  <div>
-                    <span>Deadline reliability</span>
+                  <div className="kpi-tone-blue">
+                    <span>Deadline Reliability</span>
                     <strong>{aiPerformanceReport.current?.onTimeRate == null ? 'No data' : `${aiPerformanceReport.current.onTimeRate}%`}</strong>
                     <small>
                       {aiPerformanceReport.current?.onTimeCompleted ?? 0}/{aiPerformanceReport.current?.completedWithDeadline ?? 0} deadlines met
                     </small>
                   </div>
-                  <div>
-                    <span>Quality &amp; Active time</span>
+                  <div className="kpi-tone-amber">
+                    <span>Quality &amp; Active Time</span>
                     <strong>
                       {aiPerformanceReport.current?.quality?.reviewSamples
                         ? `${aiPerformanceReport.current.quality.passes}/${aiPerformanceReport.current.quality.reviewSamples} Pass`
                         : (aiPerformanceReport.current?.trackedWorkLabel || '0m')}
                     </strong>
                     <small>
-                      Tracked work: {aiPerformanceReport.current?.trackedWorkLabel || '0m'}
+                      Tracked active work: {aiPerformanceReport.current?.trackedWorkLabel || '0m'}
+                      {aiPerformanceReport.current?.attendance?.totalBreakMinutes > 0
+                        ? ` · ${aiPerformanceReport.current.attendance.totalBreakMinutes}m breaks excluded`
+                        : ''}
                     </small>
                   </div>
                 </div>
+
                 {aiPerformanceReport.current?.effort?.bySize && (
                   <div className="ai-perf-size-mix">
-                    <span>AI-Detected Task Mix:</span>
-                    <strong>Quick: {aiPerformanceReport.current.effort.bySize.quick?.completedInPeriod ?? 0} done ({aiPerformanceReport.current.effort.bySize.quick?.dueTasks ?? 0} due)</strong>
-                    <strong>Standard: {aiPerformanceReport.current.effort.bySize.standard?.completedInPeriod ?? 0} done ({aiPerformanceReport.current.effort.bySize.standard?.dueTasks ?? 0} due)</strong>
-                    <strong>Complex: {aiPerformanceReport.current.effort.bySize.complex?.completedInPeriod ?? 0} done ({aiPerformanceReport.current.effort.bySize.complex?.dueTasks ?? 0} due)</strong>
+                    <span className="mix-heading">AI-Detected Task Mix</span>
+                    <span className="mix-chip quick">Quick: <b>{aiPerformanceReport.current.effort.bySize.quick?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.quick?.dueTasks ?? 0} due)</span>
+                    <span className="mix-chip standard">Standard: <b>{aiPerformanceReport.current.effort.bySize.standard?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.standard?.dueTasks ?? 0} due)</span>
+                    <span className="mix-chip complex">Complex: <b>{aiPerformanceReport.current.effort.bySize.complex?.completedInPeriod ?? 0}</b> done ({aiPerformanceReport.current.effort.bySize.complex?.dueTasks ?? 0} due)</span>
                   </div>
                 )}
+
                 {detailedPerformance.aiAnalysis?.taskInsights?.length > 0 && (
                   <div className="ai-perf-task-insights">
-                    <h4>AI Task-by-Task Time &amp; Coaching Analysis</h4>
+                    <div className="ai-perf-section-head">
+                      <h4>Task-by-Task Time &amp; Coaching</h4>
+                      <span className="ai-perf-count-pill">{detailedPerformance.aiAnalysis.taskInsights.length} tasks analyzed</span>
+                    </div>
                     <div className="ai-task-insight-list">
-                      {detailedPerformance.aiAnalysis.taskInsights.map((item, idx) => (
-                        <div className="ai-task-insight-card" key={`task-insight-${idx}`}>
-                          <div className="ai-task-insight-top">
-                            <strong>{item.taskTitle}</strong>
-                            <span className={`ai-pacing-badge pacing-${String(item.pacing || 'on-track').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>
-                              {item.pacing}
-                            </span>
+                      {detailedPerformance.aiAnalysis.taskInsights.map((item, idx) => {
+                        const pacingSlug = String(item.pacing || 'on-track').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                        return (
+                          <div className={`ai-task-insight-card tone-${pacingSlug}`} key={`task-insight-${idx}`}>
+                            <div className="ai-task-insight-top">
+                              <strong>{item.taskTitle}</strong>
+                              <span className={`ai-pacing-badge pacing-${pacingSlug}`}>
+                                {item.pacing}
+                              </span>
+                            </div>
+                            <div className="ai-task-insight-meta">
+                              <span className="meta-chip">Spent: <b>{item.timeSpent}</b></span>
+                              <span className="meta-chip">Normal: <b>{item.aiExpectedNorm}</b></span>
+                              {item.status ? <span className="meta-chip status">Status: <b>{item.status}</b></span> : null}
+                            </div>
+                            <p className="ai-task-insight-tip">{item.coachingTip}</p>
                           </div>
-                          <div className="ai-task-insight-meta">
-                            <span>Spent: <b>{item.timeSpent}</b></span>
-                            <span>Normal benchmark: <b>{item.aiExpectedNorm}</b></span>
-                            {item.status ? <span>Status: <b>{item.status}</b></span> : null}
-                          </div>
-                          <p className="ai-task-insight-tip">{item.coachingTip}</p>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {aiPerformanceReport.coverage?.currentTasksTruncated || aiPerformanceReport.coverage?.previousTasksTruncated ? (
+                  <p className="ai-perf-coverage-warning">Report reached the task-page limit; comparisons may be incomplete.</p>
+                ) : null}
+
+                {detailedPerformance.aiAnalysis?.actionPlan?.length > 0 && (
+                  <div className="ai-perf-action-plan">
+                    <h4>Recommended Next Steps</h4>
+                    <div className="ai-action-steps-list">
+                      {detailedPerformance.aiAnalysis.actionPlan.map((step, index) => (
+                        <div className="ai-action-step-item" key={`action-${index}`}>
+                          <span className="ai-step-num">{String(index + 1).padStart(2, '0')}</span>
+                          <p>{step}</p>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
-                {aiPerformanceReport.coverage?.currentTasksTruncated || aiPerformanceReport.coverage?.previousTasksTruncated ? (
-                  <p className="ai-perf-coverage-warning">Report reached the task-page limit; comparisons may be incomplete.</p>
-                ) : null}
-                <div className="ai-perf-points-grid">
-                  <div>
-                    <h4>AI + Evidence Strengths</h4>
-                    {(detailedPerformance.aiAnalysis?.strengths?.length || aiPerformanceReport.insights?.positives?.length) ? (
-                      <ul>
-                        {(detailedPerformance.aiAnalysis?.strengths?.length
-                          ? detailedPerformance.aiAnalysis.strengths
-                          : aiPerformanceReport.insights.positives.map(p => p.evidence)
-                        ).slice(0, 5).map((text, index) => <li key={`positive-${index}`}>{text}</li>)}
-                      </ul>
-                    ) : <p>No positive point has enough evidence in this period.</p>}
-                  </div>
-                  <div>
-                    <h4>AI + Evidence Improvements</h4>
-                    {(detailedPerformance.aiAnalysis?.improvements?.length || aiPerformanceReport.insights?.improvements?.length) ? (
-                      <ul>
-                        {(detailedPerformance.aiAnalysis?.improvements?.length
-                          ? detailedPerformance.aiAnalysis.improvements
-                          : aiPerformanceReport.insights.improvements.map(p => p.evidence)
-                        ).slice(0, 5).map((text, index) => <li key={`improvement-${index}`}>{text}</li>)}
-                      </ul>
-                    ) : <p>No specific improvement point has enough evidence in this period.</p>}
-                  </div>
-                </div>
-                {detailedPerformance.aiAnalysis?.actionPlan?.length > 0 && (
-                  <div className="ai-perf-action-plan">
-                    <h4>AI Action Plan</h4>
-                    <ul>
-                      {detailedPerformance.aiAnalysis.actionPlan.map((step, index) => (
-                        <li key={`action-${index}`}>{step}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <small>
+
+                <small className="ai-perf-footnote">
                   {detailedPerformance.aiAnalysis?.dataLimitations
                     || 'Turnaround is elapsed time from task creation to completion; it does not mean continuous working time. Missing effort/quality data marks the composite score Provisional without treating missing data as zero.'}
                 </small>
               </section>
-            )}
+              );
+            })()}
 
             {/* Executive Hero Performance Scorecard */}
             <div className="perf-hero-card">

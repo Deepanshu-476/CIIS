@@ -4784,8 +4784,31 @@ const CompanyAllTaskTasks = () => {
                                 : 0;
                         const isCPExpanded = Boolean(expandedCheckpoints[task._id]);
 
+                        // Retrospective tasks can arrive with a page-level workTime value copied to
+                        // every task.  Their status history is the authoritative per-task interval,
+                        // so prefer it instead of showing the same duration on every card.
+                        const isRetrospectiveAllocation = /retrospective estimated time allocation/i.test(
+                          String(task.description || '')
+                        );
+                        const retrospectiveHistory = Array.isArray(task.statusHistory)
+                          ? task.statusHistory
+                          : [];
+                        const retrospectiveStart = retrospectiveHistory.find(entry =>
+                          String(entry.status || '').toLowerCase().replace(/[\s_-]/g, '') === 'inprogress'
+                        );
+                        const retrospectiveEnd = [...retrospectiveHistory].reverse().find(entry =>
+                          String(entry.status || '').toLowerCase() === 'completed'
+                        );
+                        const retrospectiveStartAt = retrospectiveStart?.changedAt || retrospectiveStart?.createdAt;
+                        const retrospectiveEndAt = retrospectiveEnd?.changedAt || retrospectiveEnd?.createdAt || task.completionDate;
+                        const retrospectiveSeconds = retrospectiveStartAt && retrospectiveEndAt
+                          ? Math.max(0, Math.floor((new Date(retrospectiveEndAt) - new Date(retrospectiveStartAt)) / 1000))
+                          : 0;
+
                         // Dynamic calculation of time spent (from task.workTime, task.timeSpent, task.timeTracking, or activityLogs/completionDate)
-                        let rawSeconds = Number(task.workTime?.seconds ?? (task.timeSpent || task.timeTracking?.totalSeconds || 0));
+                        let rawSeconds = isRetrospectiveAllocation && retrospectiveSeconds > 0
+                          ? retrospectiveSeconds
+                          : Number(task.workTime?.seconds ?? (task.timeSpent || task.timeTracking?.totalSeconds || 0));
                         if (task.workTime?.seconds == null && rawSeconds === 0 && (dispStatus === 'completed' || task.status === 'completed' || task.completionDate)) {
                           const compDate = task.completionDate ? new Date(task.completionDate) : (task.completedAt ? new Date(task.completedAt) : null);
                           if (compDate && !isNaN(compDate.getTime())) {

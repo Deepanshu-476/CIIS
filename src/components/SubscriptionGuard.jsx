@@ -1,10 +1,12 @@
 import { accountStorage } from '../utils/authSession';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useAuth} from '../context/AuthContext';
 import api from '../utils/axiosConfig';
 import {isPlatformAccount, isSubscriptionExpired, isWriteAction} from '../utils/subscriptionPolicy';
 import {setSubscriptionCompany, subscriptionIsReadOnly, showExpiredPlan} from '../utils/subscriptionRuntime';
 import './SubscriptionGuard.css';
+
+const SUBSCRIPTION_MIN_GAP_MS = 15 * 60 * 1000;
 
 export default function SubscriptionGuard() {
   const {token, user} = useAuth();
@@ -15,32 +17,43 @@ export default function SubscriptionGuard() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [, tick] = useState(0);
+  const lastFetchAt = useRef(0);
+  const userRef = useRef(user);
+  userRef.current = user;
+  // The user object gets a new identity on many renders, which re-ran this effect and re-fetched
+  // the subscription on every route change. Key the effect on the user's id instead.
+  const userKey = user?._id || user?.id || user?.email || '';
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({force = false} = {}) => {
     if (!token) return;
+    // Subscription status changes rarely: at most one request per SUBSCRIPTION_MIN_GAP_MS unless forced.
+    if (!force && Date.now() - lastFetchAt.current < SUBSCRIPTION_MIN_GAP_MS) return;
+    lastFetchAt.current = Date.now();
     try {
       const {data} = await api.get('/company/subscription/current', {noCache: true, cache: false, _skipErrorNotify: true});
       if (accountStorage.getItem('token') !== token) return;
       setCompany(data.company);
-      setSubscriptionCompany(data.company, user);
+      setSubscriptionCompany(data.company, userRef.current);
       accountStorage.setItem('companyDetails', JSON.stringify(data.company));
       accountStorage.setItem('company', JSON.stringify(data.company));
       window.dispatchEvent(new window.CustomEvent('ciis-company-subscription-changed', {detail: data.company}));
     } catch { /* Keep the last known subscription during a connection failure. */ }
-  }, [token, user]);
+  }, [token]);
 
   useEffect(() => {
     setOpen(false);
     setCompany(null);
     let stored = null;
     try { stored = JSON.parse(accountStorage.getItem('companyDetails') || accountStorage.getItem('company') || 'null'); } catch {}
-    setSubscriptionCompany(token ? stored : null, user);
+    setSubscriptionCompany(token ? stored : null, userRef.current);
     if (token) setCompany(stored);
-    void refresh();
+    void refresh({force: true});
+    // Re-check the expiry date locally every 30 s; ask the server at most every 15 minutes.
     const interval = setInterval(() => { tick(n => n + 1); void refresh(); }, 30000);
-    window.addEventListener('focus', refresh);
-    return () => { clearInterval(interval); window.removeEventListener('focus', refresh); setSubscriptionCompany(null, null); };
-  }, [refresh, token, user]);
+    const onFocus = () => { void refresh(); };
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(interval); window.removeEventListener('focus', onFocus); setSubscriptionCompany(null, null); };
+  }, [refresh, token, userKey]);
 
   useEffect(() => {
     const expired = () => { if (token && !isPlatformAccount(user)) { setReason('expired'); setOpen(true); } };
@@ -89,7 +102,7 @@ export default function SubscriptionGuard() {
           {plan.features?.length > 0 && <ul>{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>}
         </article>)}</div> : <p>No active plans available. Please contact the platform administrator.</p>}
         <p>Contact the platform administrator to renew or assign one of these plans.</p>
-        <button onClick={() => { void refresh().then(() => setOpen(false)); }}>Check renewal status</button>
+        <button onClick={() => { void refresh({force: true}).then(() => setOpen(false)); }}>Check renewal status</button>
         <button onClick={() => setOpen(false)}>Continue viewing</button>
       </section>
     </div>}

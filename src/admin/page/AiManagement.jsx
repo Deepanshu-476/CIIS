@@ -57,9 +57,10 @@ const PERFORMANCE_MODELS_BY_PROVIDER = {
     { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B Versatile" },
   ],
   gemini: [
-    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash (Recommended Free Tier)" },
-    { id: "gemini-2.5-flash-lite", name: "Gemini 2.5 Flash-Lite (Ultra Fast Free)" },
-    { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash" },
+    { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash (Recommended Free Tier)" },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite (Ultra Fast Free)" },
+    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
+    { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
   ],
   openai: [
     { id: "gpt-4.1-mini", name: "GPT-4.1 Mini (Fast & Low Cost)" },

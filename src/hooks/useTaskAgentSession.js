@@ -304,8 +304,21 @@ export default function useTaskAgentSession({
     const pushMsg = useCallback((role, text, extra = {}) => {
         idRef.current += 1;
         const newId = idRef.current;
+        const normalizedExtra = {
+            ...extra,
+            timestamp: extra.timestamp || Date.now(),
+        };
+        if (role === 'assistant' && !normalizedExtra.execution) {
+            normalizedExtra.execution = {
+                executionSource: 'code',
+                llmUsed: false,
+                llmCalls: 0,
+                totalTokens: 0,
+                phases: [normalizedExtra.isError ? 'local_guard' : 'local_code'],
+            };
+        }
         setMessages((m) => {
-            const next = [...m, { id: newId, role, text, ...extra }];
+            const next = [...m, { id: newId, role, text, ...normalizedExtra }];
             messagesRef.current = next;
             return next;
         });
@@ -598,7 +611,13 @@ export default function useTaskAgentSession({
         const sidebarConfig = getSidebarConfig();
         const welcomeText = getRoleAwareGreeting(user, new Date(), 'en');
         const allowed = filterWelcomeButtonsByPermissions(user, { sidebarConfig, pagePermissions: getStoredPagePermissions(), companyDetails: getCompanyDetails(), language: 'en' });
-        setMessages([{ role: 'assistant', text: welcomeText, id: 'msg_' + Date.now() }]);
+        setMessages([{
+            role: 'assistant',
+            text: welcomeText,
+            id: 'msg_' + Date.now(),
+            timestamp: Date.now(),
+            execution: { executionSource: 'code', llmUsed: false, llmCalls: 0, totalTokens: 0, phases: ['local_code'] },
+        }]);
         setResult({
             status: 'open',
             field: 'welcome',
@@ -1442,7 +1461,18 @@ export default function useTaskAgentSession({
 
                 let assistantMsgId = null;
                 if (data.reply) {
-                    const extra = (data.status === 'ready' && data.preview) ? { preview: data.preview, payload: data.payload } : {};
+                    const executionMeta = data.meta ? {
+                        executionSource: data.meta.executionSource || (data.meta.llmUsed ? 'llm' : 'code'),
+                        llmUsed: Boolean(data.meta.llmUsed),
+                        llmCalls: Number(data.meta.llmCalls || 0),
+                        totalTokens: Number(data.meta.totalTokens || 0),
+                        ...(data.meta.model ? { model: data.meta.model } : {}),
+                        ...(Array.isArray(data.meta.phases) ? { phases: data.meta.phases } : {}),
+                    } : null;
+                    const extra = {
+                        ...((data.status === 'ready' && data.preview) ? { preview: data.preview, payload: data.payload } : {}),
+                        ...(executionMeta ? { execution: executionMeta } : {}),
+                    };
                     assistantMsgId = pushMsg('assistant', transliterateDevanagariToHinglish(data.reply), extra);
                 }
 

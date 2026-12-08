@@ -96,25 +96,25 @@ function AiUsageInsights({ initialCompanyId = '', initialPhrase = '', initialSam
       <Card sx={{ flex: 1 }}><CardContent><Typography color="text.secondary">Tracked chat tokens</Typography><Typography variant="h4">{(data?.totals?.tokens || 0).toLocaleString()}</Typography></CardContent></Card>
       <Card sx={{ flex: 1 }}><CardContent><Typography color="text.secondary">Voice transcription audio</Typography><Typography variant="h4">{Math.round(data?.totals?.audioSeconds || 0)} sec</Typography></CardContent></Card>
     </Stack>
-    <Card sx={{ mb: 3 }}><CardContent>
-      <Typography variant="h6" fontWeight={700} sx={{ mb: 0.5 }}>Possible missing word candidates</Typography>
-      <Typography color="text.secondary" sx={{ mb: 1.5 }}>Words outside the analytics vocabulary may point to parser gaps. Counts are company-wide; email addresses, phone numbers, known employee/client/project names, common filler words, and full messages are excluded. A candidate appears after 3 total uses.</Typography>
-      <Table size="small"><TableHead><TableRow><TableCell>Company</TableCell><TableCell>Word not in vocabulary</TableCell><TableCell align="right">Times used</TableCell><TableCell>Last seen</TableCell><TableCell>Action</TableCell></TableRow></TableHead>
-        <TableBody>{(data?.unknownTerms || []).map((row, i) => <TableRow key={`${row.companyId}-${row.term}-${i}`}><TableCell>{row.company}{row.companyCode ? ` (${row.companyCode})` : ''}</TableCell><TableCell>{row.term}</TableCell><TableCell align="right">{row.count}</TableCell><TableCell>{row.lastSeen ? new Date(row.lastSeen).toLocaleDateString() : '—'}</TableCell><TableCell><Button size="small" onClick={() => { setCompanyId(row.companyId); setPhrase(`create task ${row.term}`); setSample(`create task ${row.term}`); setTested(false); setIntent('self_task'); }}>Add to rule</Button></TableCell></TableRow>)}{!data?.unknownTerms?.length && <TableRow><TableCell colSpan={5}>No new word with 3+ uses found yet. Candidates will appear here after new AI requests.</TableCell></TableRow>}</TableBody>
-      </Table>
-    </CardContent></Card>
     <Card sx={{ mb: 3 }}><CardContent><Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Test and approve a phrase rule</Typography>
       <Typography color="text.secondary" sx={{ mb: 2 }}>Only tested phrases are mapped to an intent. A candidate word can be used after it appears 3 times; select that company first. Ambiguous requests continue to the LLM, and rule matches still require preview confirmation.</Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <TextField label="Phrase" value={phrase} onChange={e => { setPhrase(e.target.value); setTested(false); }} fullWidth inputProps={{ maxLength: 120 }} />
         <FormControl sx={{ minWidth: 190 }}><InputLabel>Intent</InputLabel><Select value={intent} label="Intent" onChange={e => { setIntent(e.target.value); setTested(false); }}>{INTENTS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}</Select></FormControl>
         <TextField label="Sample to test" value={sample} onChange={e => { setSample(e.target.value); setTested(false); }} fullWidth inputProps={{ maxLength: 300 }} />
-        <Button variant="outlined" onClick={testPhrase} disabled={busy || !phrase.trim() || !sample.trim()}>Test</Button>
-        <Button variant="contained" onClick={saveRule} disabled={busy || !tested}>Approve & Enable</Button>
+        <Button variant="outlined" onClick={testPhrase} disabled={busy || !phrase.trim() || !sample.trim()} sx={{ flexShrink: 0 }}>Test</Button>
+        <Button variant="contained" onClick={saveRule} disabled={busy || !tested} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>Approve &amp; Enable</Button>
       </Stack>
     </CardContent></Card>
-    <Card><CardContent><Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Approved rules</Typography>
+    <Card sx={{ mb: 3 }}><CardContent><Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Approved rules</Typography>
       <Table size="small"><TableHead><TableRow><TableCell>Phrase</TableCell><TableCell>Intent</TableCell><TableCell>Status</TableCell><TableCell align="right">Actions</TableCell></TableRow></TableHead><TableBody>{rules.map(rule => <TableRow key={rule._id}><TableCell>{rule.phrase}</TableCell><TableCell>{rule.intent}</TableCell><TableCell>{rule.enabled ? 'Enabled' : 'Disabled'}</TableCell><TableCell align="right"><Button size="small" onClick={() => toggleRule(rule)} disabled={busy}>{rule.enabled ? 'Disable' : 'Enable'}</Button><Button size="small" color="error" onClick={() => deleteRule(rule._id)} disabled={busy}>Delete</Button></TableCell></TableRow>)}{!rules.length && <TableRow><TableCell colSpan={4}>No phrase rules added yet.</TableCell></TableRow>}</TableBody></Table>
+    </CardContent></Card>
+    <Card><CardContent>
+      <Typography variant="h6" fontWeight={700} sx={{ mb: 0.5 }}>Possible missing word candidates</Typography>
+      <Typography color="text.secondary" sx={{ mb: 1.5 }}>Words outside the analytics vocabulary may point to parser gaps. Counts are company-wide; email addresses, phone numbers, known employee/client/project names, common filler words, and full messages are excluded. A candidate appears after 3 total uses.</Typography>
+      <Table size="small"><TableHead><TableRow><TableCell>Company</TableCell><TableCell>Word not in vocabulary</TableCell><TableCell align="right">Times used</TableCell><TableCell>Last seen</TableCell><TableCell>Action</TableCell></TableRow></TableHead>
+        <TableBody>{(data?.unknownTerms || []).map((row, i) => <TableRow key={`${row.companyId}-${row.term}-${i}`}><TableCell>{row.company}{row.companyCode ? ` (${row.companyCode})` : ''}</TableCell><TableCell>{row.term}</TableCell><TableCell align="right">{row.count}</TableCell><TableCell>{row.lastSeen ? new Date(row.lastSeen).toLocaleDateString() : '—'}</TableCell><TableCell><Button size="small" onClick={() => { setCompanyId(row.companyId); setPhrase(`create task ${row.term}`); setSample(`create task ${row.term}`); setTested(false); setIntent('self_task'); }}>Add to rule</Button></TableCell></TableRow>)}{!data?.unknownTerms?.length && <TableRow><TableCell colSpan={5}>No new word with 3+ uses found yet. Candidates will appear here after new AI requests.</TableCell></TableRow>}</TableBody>
+      </Table>
     </CardContent></Card>
   </Box>;
 }

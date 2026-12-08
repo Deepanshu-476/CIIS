@@ -43,6 +43,35 @@ const STT_MODELS = [
   { id: "whisper-large-v3", name: "Whisper Large V3 Standard" },
 ];
 
+const PROVIDER_OPTIONS = [
+  { id: "groq", name: "Groq LPU (Free Tier - gsk_...)", prefixes: ["gsk_"], placeholder: "gsk_..." },
+  { id: "gemini", name: "Google Gemini (Free AI Studio - AQ. / AIza...)", prefixes: ["AIza", "AQ."], placeholder: "AQ.Ab... or AIzaSy..." },
+  { id: "openai", name: "OpenAI GPT (Prepaid Credit - sk-...)", prefixes: ["sk-"], placeholder: "sk-..." },
+  { id: "openrouter", name: "OpenRouter (Free/Paid - sk-or-...)", prefixes: ["sk-or-"], placeholder: "sk-or-v1-..." },
+];
+
+const PERFORMANCE_MODELS_BY_PROVIDER = {
+  groq: [
+    { id: "qwen/qwen3.8-27b", name: "Qwen 3.8 27B (Default Balanced)" },
+    { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B (High Reasoning)" },
+    { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B Versatile" },
+  ],
+  gemini: [
+    { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash (Recommended Free Tier)" },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite (Ultra Fast Free)" },
+    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
+    { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
+  ],
+  openai: [
+    { id: "gpt-4.1-mini", name: "GPT-4.1 Mini (Fast & Low Cost)" },
+    { id: "gpt-4o-mini", name: "GPT-4o Mini" },
+  ],
+  openrouter: [
+    { id: "deepseek/deepseek-chat-v3-0324:free", name: "DeepSeek V3 (Free Tier)" },
+    { id: "qwen/qwen-2.5-72b-instruct:free", name: "Qwen 2.5 72B Instruct (Free)" },
+  ],
+};
+
 export default function AiManagement() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -52,11 +81,17 @@ export default function AiManagement() {
   const [settings, setSettings] = useState({
     primaryApiKeyMasked: "",
     secondaryApiKeyMasked: "",
+    performanceApiKeyMasked: "",
     hasPrimaryApiKey: false,
     hasSecondaryApiKey: false,
+    hasPerformanceApiKey: false,
     primaryVaultId: null,
     secondaryVaultId: null,
+    performanceVaultId: null,
     primaryLabel: "",
+    performanceLabel: "",
+    performanceProvider: "groq",
+    performanceModel: "qwen/qwen3.8-27b",
     keyVault: [],
     deletedVault: [],
     selectedModel: "qwen/qwen3.8-27b",
@@ -70,6 +105,7 @@ export default function AiManagement() {
   const [form, setForm] = useState({
     selectedModel: "qwen/qwen3.8-27b",
     selectedSttModel: "whisper-large-v3-turbo",
+    performanceModel: "qwen/qwen3.8-27b",
     isEnabled: true,
   });
 
@@ -80,9 +116,11 @@ export default function AiManagement() {
   const [modalNotice, setModalNotice] = useState(null);
   const [newVaultKey, setNewVaultKey] = useState({
     label: "",
+    provider: "groq",
     apiKey: "",
     setAsPrimary: false,
     setAsSecondary: false,
+    setAsPerformance: false,
   });
   const [showNewVaultKey, setShowNewVaultKey] = useState(false);
   const [addingToVault, setAddingToVault] = useState(false);
@@ -97,6 +135,7 @@ export default function AiManagement() {
         setForm({
           selectedModel: s.selectedModel || "qwen/qwen3.8-27b",
           selectedSttModel: s.selectedSttModel || "whisper-large-v3-turbo",
+          performanceModel: s.performanceModel || "qwen/qwen3.8-27b",
           isEnabled: s.isEnabled !== false,
         });
       }
@@ -132,6 +171,10 @@ export default function AiManagement() {
         });
         if (res.data.settings) {
           setSettings(res.data.settings);
+          setForm((prev) => ({
+            ...prev,
+            performanceModel: res.data.settings.performanceModel || prev.performanceModel,
+          }));
         }
       }
     } catch (err) {
@@ -225,12 +268,15 @@ export default function AiManagement() {
     e.preventDefault();
     setModalNotice(null);
 
+    const selectedProviderMeta = PROVIDER_OPTIONS.find((p) => p.id === newVaultKey.provider) || PROVIDER_OPTIONS[0];
+    const cleanInputKey = newVaultKey.apiKey.trim();
     if (!newVaultKey.label.trim()) {
       setModalNotice("Please provide a nickname/label for this key.");
       return;
     }
-    if (!newVaultKey.apiKey.trim().startsWith("gsk_")) {
-      setModalNotice("Groq API key must start with 'gsk_'.");
+    const allowedPrefixes = selectedProviderMeta.prefixes || [];
+    if (!allowedPrefixes.some((p) => cleanInputKey.startsWith(p))) {
+      setModalNotice(`${selectedProviderMeta.name} API key must start with '${allowedPrefixes.join("' or '")}'.`);
       return;
     }
 
@@ -239,9 +285,11 @@ export default function AiManagement() {
       setNotice(null);
       const res = await axiosInstance.post("/ai-settings/vault/add", {
         label: newVaultKey.label.trim(),
+        provider: newVaultKey.provider,
         apiKey: newVaultKey.apiKey.trim(),
-        setAsPrimary: newVaultKey.setAsPrimary,
-        setAsSecondary: newVaultKey.setAsSecondary,
+        setAsPrimary: newVaultKey.provider === "groq" ? newVaultKey.setAsPrimary : false,
+        setAsSecondary: newVaultKey.provider === "groq" ? newVaultKey.setAsSecondary : false,
+        setAsPerformance: newVaultKey.setAsPerformance,
       });
 
       if (res.data?.success) {
@@ -251,14 +299,20 @@ export default function AiManagement() {
         });
         if (res.data.settings) {
           setSettings(res.data.settings);
+          setForm((prev) => ({
+            ...prev,
+            performanceModel: res.data.settings.performanceModel || prev.performanceModel,
+          }));
         }
         setIsAddModalOpen(false);
         setModalNotice(null);
         setNewVaultKey({
           label: "",
+          provider: "groq",
           apiKey: "",
           setAsPrimary: false,
           setAsSecondary: false,
+          setAsPerformance: false,
         });
       }
     } catch (err) {
@@ -279,6 +333,7 @@ export default function AiManagement() {
       const payload = {
         selectedModel: form.selectedModel,
         selectedSttModel: form.selectedSttModel,
+        performanceModel: form.performanceModel,
         isEnabled: form.isEnabled,
       };
 
@@ -444,6 +499,39 @@ export default function AiManagement() {
             </div>
           </div>
         </div>
+
+        {/* Dedicated Performance Report AI Engine Card */}
+        <div className="JobRoleManagement-stat-card" style={{ backgroundColor: "#f5f3ff", border: "1px solid #ddd6fe" }}>
+          <div className="JobRoleManagement-stat-content">
+            <div className="JobRoleManagement-stat-icon-box" style={{ backgroundColor: "#ede9fe", color: "#6d28d9" }}>
+              <AiIcon className="JobRoleManagement-stat-icon" />
+            </div>
+            <div className="JobRoleManagement-stat-info">
+              <span className="JobRoleManagement-stat-label" style={{ color: "#5b21b6" }}>Performance Reports Key</span>
+              <div className="JobRoleManagement-stat-value-wrapper">
+                <span className="JobRoleManagement-stat-value" style={{ fontSize: "14px", fontFamily: "monospace", color: "#4c1d95" }}>
+                  {settings.performanceApiKeyMasked || "Shared w/ Primary"}
+                </span>
+                <span
+                  className="JobRoleManagement-stat-chip"
+                  style={{
+                    backgroundColor: settings.hasPerformanceApiKey ? "#dcfce7" : "#f1f5f9",
+                    color: settings.hasPerformanceApiKey ? "#15803d" : "#64748b",
+                  }}
+                >
+                  {settings.hasPerformanceApiKey ? String(settings.performanceProvider || "groq").toUpperCase() : "Default"}
+                </span>
+              </div>
+              <div style={{ marginTop: 4 }}>
+                <span style={{ fontSize: "11px", color: "#6d28d9" }}>
+                  {settings.hasPerformanceApiKey
+                    ? `${settings.performanceLabel || "Dedicated"} · Quota isolated from Chat`
+                    : "Assign a separate Groq/Gemini key below"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* SECTION 1: GROQ API KEY VAULT (STORED POOL) */}
@@ -498,6 +586,9 @@ export default function AiManagement() {
                 vaultKeys.map((item) => {
                   const isPrimary = item.isPrimary;
                   const isSecondary = item.isSecondary;
+                  const isPerformance = item.isPerformance;
+                  const itemProvider = item.provider || "groq";
+                  const isGroqKey = itemProvider === "groq";
                   const isItemValid = item.status === "valid";
                   const isItemInvalid = item.status === "invalid";
 
@@ -506,16 +597,28 @@ export default function AiManagement() {
                       key={item.id}
                       className="JobRoleManagement-table-row"
                       style={{
-                        backgroundColor: isPrimary ? "rgba(37, 99, 235, 0.03)" : isSecondary ? "rgba(245, 158, 11, 0.03)" : undefined,
+                        backgroundColor: isPrimary ? "rgba(37, 99, 235, 0.03)" : isPerformance ? "rgba(109, 40, 217, 0.03)" : isSecondary ? "rgba(245, 158, 11, 0.03)" : undefined,
                       }}
                     >
                       {/* Nickname */}
                       <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <KeyIcon style={{ fontSize: 18, color: isPrimary ? "#2563eb" : isSecondary ? "#d97706" : "#94a3b8" }} />
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <KeyIcon style={{ fontSize: 18, color: isPrimary ? "#2563eb" : isPerformance ? "#6d28d9" : isSecondary ? "#d97706" : "#94a3b8" }} />
                           <strong style={{ fontSize: "13.5px", color: isPrimary ? "#1e40af" : "#1e293b" }}>
                             {item.label}
                           </strong>
+                          <span style={{
+                            fontSize: "10px",
+                            fontWeight: 700,
+                            padding: "2px 6px",
+                            borderRadius: 6,
+                            backgroundColor: itemProvider === "gemini" ? "#ecfeff" : "#f1f5f9",
+                            color: itemProvider === "gemini" ? "#0e7490" : "#475569",
+                            border: "1px solid #cbd5e1",
+                            textTransform: "uppercase",
+                          }}>
+                            {itemProvider}
+                          </span>
                         </div>
                       </td>
 
@@ -528,7 +631,7 @@ export default function AiManagement() {
 
                       {/* Role Badge */}
                       <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           {isPrimary && (
                             <span style={{
                               display: "inline-flex",
@@ -561,7 +664,23 @@ export default function AiManagement() {
                               SECONDARY FALLBACK
                             </span>
                           )}
-                          {!isPrimary && !isSecondary && (
+                          {isPerformance && (
+                            <span style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              backgroundColor: "#ede9fe",
+                              color: "#6d28d9",
+                              padding: "3px 8px",
+                              borderRadius: 12,
+                            }}>
+                              <AiIcon style={{ fontSize: 13 }} />
+                              PERFORMANCE AI
+                            </span>
+                          )}
+                          {!isPrimary && !isSecondary && !isPerformance && (
                             <span style={{
                               fontSize: "11px",
                               color: "#64748b",
@@ -597,13 +716,14 @@ export default function AiManagement() {
 
                       {/* Actions */}
                       <td style={{ textAlign: "right" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
                           {/* Set as Primary */}
                           <button
                             type="button"
                             className="JobRoleManagement-btn-outline"
                             onClick={() => handleSetActive(item.id, "primary")}
-                            disabled={isPrimary || actionKeyId !== null}
+                            disabled={!isGroqKey || isPrimary || actionKeyId !== null}
+                            title={!isGroqKey ? "Primary Chat/STT requires a Groq key" : "Set as Active Primary key"}
                             style={{
                               fontSize: "11.5px",
                               padding: "4px 10px",
@@ -611,9 +731,10 @@ export default function AiManagement() {
                               borderColor: isPrimary ? "#93c5fd" : "#cbd5e1",
                               backgroundColor: isPrimary ? "#eff6ff" : "#ffffff",
                               color: isPrimary ? "#3b82f6" : "#1e293b",
+                              opacity: !isGroqKey ? 0.45 : 1,
                             }}
                           >
-                            {actionKeyId === `${item.id}_primary` ? "Switching..." : isPrimary ? "✓ Active Primary" : "Set Primary"}
+                            {actionKeyId === `${item.id}_primary` ? "Switching..." : isPrimary ? "✓ Primary" : "Set Primary"}
                           </button>
 
                           {/* Set as Secondary */}
@@ -621,7 +742,8 @@ export default function AiManagement() {
                             type="button"
                             className="JobRoleManagement-btn-outline"
                             onClick={() => handleSetActive(item.id, "secondary")}
-                            disabled={isPrimary || isSecondary || actionKeyId !== null}
+                            disabled={!isGroqKey || isPrimary || isSecondary || actionKeyId !== null}
+                            title={!isGroqKey ? "Secondary Fallback requires a Groq key" : "Set as Secondary 429 fallback"}
                             style={{
                               fontSize: "11.5px",
                               padding: "4px 10px",
@@ -629,9 +751,29 @@ export default function AiManagement() {
                               borderColor: isSecondary ? "#fde68a" : "#cbd5e1",
                               backgroundColor: isSecondary ? "#fffbeb" : "#ffffff",
                               color: isSecondary ? "#d97706" : "#475569",
+                              opacity: !isGroqKey ? 0.45 : 1,
                             }}
                           >
-                            {actionKeyId === `${item.id}_secondary` ? "Setting..." : isSecondary ? "✓ Active Fallback" : "Set Fallback"}
+                            {actionKeyId === `${item.id}_secondary` ? "Setting..." : isSecondary ? "✓ Fallback" : "Set Fallback"}
+                          </button>
+
+                          {/* Set for Performance Reports */}
+                          <button
+                            type="button"
+                            className="JobRoleManagement-btn-outline"
+                            onClick={() => handleSetActive(item.id, "performance")}
+                            disabled={isPerformance || actionKeyId !== null}
+                            title="Use this dedicated key/provider for Employee Performance Reports"
+                            style={{
+                              fontSize: "11.5px",
+                              padding: "4px 10px",
+                              fontWeight: 600,
+                              borderColor: isPerformance ? "#c4b5fd" : "#cbd5e1",
+                              backgroundColor: isPerformance ? "#f5f3ff" : "#ffffff",
+                              color: isPerformance ? "#6d28d9" : "#475569",
+                            }}
+                          >
+                            {actionKeyId === `${item.id}_performance` ? "Setting..." : isPerformance ? "✓ Performance" : "Set Performance"}
                           </button>
 
                           {/* Test Key */}
@@ -812,6 +954,29 @@ export default function AiManagement() {
                 </small>
               </div>
             </Grid>
+
+            {/* Performance Report AI Model */}
+            <Grid item xs={12} md={6}>
+              <div className="JobRoleManagement-form-group">
+                <label className="JobRoleManagement-form-label">
+                  Performance Report Model ({String(settings.performanceProvider || "groq").toUpperCase()})
+                </label>
+                <select
+                  className="JobRoleManagement-form-input"
+                  value={form.performanceModel}
+                  onChange={(e) => setForm({ ...form, performanceModel: e.target.value })}
+                >
+                  {(PERFORMANCE_MODELS_BY_PROVIDER[settings.performanceProvider || "groq"] || PERFORMANCE_MODELS_BY_PROVIDER.groq).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+                <small style={{ color: "#64748b", fontSize: "11.5px", marginTop: 4, display: "block" }}>
+                  Dedicated model used for Employee Performance Coach &amp; Strategic Insights. Assign a Performance key above to keep AI Assistant quota separate.
+                </small>
+              </div>
+            </Grid>
           </Grid>
 
           {/* Zero-Downtime Banner */}
@@ -858,9 +1023,9 @@ export default function AiManagement() {
                   <VaultIcon />
                 </div>
                 <div>
-                  <h3 className="JobRoleManagement-modal-title">Add Groq Key to Vault</h3>
+                  <h3 className="JobRoleManagement-modal-title">Add AI API Key to Vault</h3>
                   <span className="JobRoleManagement-modal-subtitle">
-                    Save a new key into your storage pool for 1-click switching
+                    Add a Groq, Google Gemini (Free), OpenAI, or OpenRouter key for 1-click switching
                   </span>
                 </div>
               </div>
@@ -881,13 +1046,36 @@ export default function AiManagement() {
                   </Alert>
                 )}
 
+                {/* AI Provider */}
+                <div className="JobRoleManagement-form-group" style={{ marginBottom: 18 }}>
+                  <label className="JobRoleManagement-form-label">AI Provider *</label>
+                  <select
+                    className="JobRoleManagement-form-input"
+                    value={newVaultKey.provider}
+                    onChange={(e) => {
+                      const nextProvider = e.target.value;
+                      setNewVaultKey({
+                        ...newVaultKey,
+                        provider: nextProvider,
+                        setAsPrimary: nextProvider === "groq" ? newVaultKey.setAsPrimary : false,
+                        setAsSecondary: nextProvider === "groq" ? newVaultKey.setAsSecondary : false,
+                        setAsPerformance: nextProvider !== "groq" ? true : newVaultKey.setAsPerformance,
+                      });
+                    }}
+                  >
+                    {PROVIDER_OPTIONS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Key Nickname / Label */}
                 <div className="JobRoleManagement-form-group" style={{ marginBottom: 18 }}>
                   <label className="JobRoleManagement-form-label">Key Nickname / Label *</label>
                   <input
                     type="text"
                     className="JobRoleManagement-form-input"
-                    placeholder="e.g. Main Production Account, Backup 429, Dev Account"
+                    placeholder="e.g. Gemini Free Perf Key, 2nd Groq Org, OpenAI Mini"
                     value={newVaultKey.label}
                     onChange={(e) => setNewVaultKey({ ...newVaultKey, label: e.target.value })}
                     required
@@ -896,12 +1084,12 @@ export default function AiManagement() {
 
                 {/* API Key */}
                 <div className="JobRoleManagement-form-group" style={{ marginBottom: 18 }}>
-                  <label className="JobRoleManagement-form-label">Groq API Key *</label>
+                  <label className="JobRoleManagement-form-label">API Key *</label>
                   <div style={{ position: "relative" }}>
                     <input
                       type={showNewVaultKey ? "text" : "password"}
                       className="JobRoleManagement-form-input"
-                      placeholder="gsk_..."
+                      placeholder={(PROVIDER_OPTIONS.find((p) => p.id === newVaultKey.provider) || PROVIDER_OPTIONS[0]).placeholder}
                       value={newVaultKey.apiKey}
                       onChange={(e) => setNewVaultKey({ ...newVaultKey, apiKey: e.target.value })}
                       required
@@ -916,35 +1104,50 @@ export default function AiManagement() {
                     </IconButton>
                   </div>
                   <small style={{ color: "#64748b", fontSize: "11.5px", marginTop: 4, display: "block" }}>
-                    Key will be securely stored and tested against Groq's live API.
+                    Key will be securely stored and tested live against the provider API.
                   </small>
                 </div>
 
                 {/* Instant Activation Options */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, backgroundColor: "#f8fafc", borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                  {newVaultKey.provider === "groq" && (
+                    <>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "13px", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={newVaultKey.setAsPrimary}
+                          onChange={(e) => setNewVaultKey({
+                            ...newVaultKey,
+                            setAsPrimary: e.target.checked,
+                            setAsSecondary: e.target.checked ? false : newVaultKey.setAsSecondary,
+                          })}
+                        />
+                        <span><strong>Set as Active Primary Key immediately</strong> (Chat &amp; STT)</span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "13px", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={newVaultKey.setAsSecondary}
+                          onChange={(e) => setNewVaultKey({
+                            ...newVaultKey,
+                            setAsSecondary: e.target.checked,
+                            setAsPrimary: e.target.checked ? false : newVaultKey.setAsPrimary,
+                          })}
+                        />
+                        <span>Set as Secondary Fallback Key (for 429 auto-failover)</span>
+                      </label>
+                    </>
+                  )}
                   <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "13px", cursor: "pointer" }}>
                     <input
                       type="checkbox"
-                      checked={newVaultKey.setAsPrimary}
+                      checked={newVaultKey.setAsPerformance}
                       onChange={(e) => setNewVaultKey({
                         ...newVaultKey,
-                        setAsPrimary: e.target.checked,
-                        setAsSecondary: e.target.checked ? false : newVaultKey.setAsSecondary,
+                        setAsPerformance: e.target.checked,
                       })}
                     />
-                    <span><strong>Set as Active Primary Key immediately</strong> (starts using it now)</span>
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "13px", cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={newVaultKey.setAsSecondary}
-                      onChange={(e) => setNewVaultKey({
-                        ...newVaultKey,
-                        setAsSecondary: e.target.checked,
-                        setAsPrimary: e.target.checked ? false : newVaultKey.setAsPrimary,
-                      })}
-                    />
-                    <span>Set as Secondary Fallback Key (for 429 auto-failover)</span>
+                    <span><strong>Set for Employee Performance Reports</strong> (isolates quota from AI Assistant)</span>
                   </label>
                 </div>
               </div>

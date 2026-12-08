@@ -108,8 +108,9 @@ function TelecallerSession({ slug }) {
       setAccess(results.filter(({ permission }) => hasPageAccess(permission, userId, 'view')).map(({ page }) => page.slug));
       const current = results.find(({ page }) => page.slug === slug);
       const workspace = results.find(({ page }) => page.slug === 'call-workspace');
-      const targetPermission = slug === 'lead-detail' ? (workspace?.permission || current?.permission) : current?.permission;
-      setEditAllowed(Boolean(hasPageAccess(targetPermission, userId, 'edit')));
+      const canEditCurrent = hasPageAccess(current?.permission, userId, 'edit');
+      const canEditWorkspace = slug === 'lead-detail' && workspace && hasPageAccess(workspace.permission, userId, 'edit');
+      setEditAllowed(Boolean(canEditCurrent || canEditWorkspace));
     }).catch(() => { if (active) setEditAllowed(false); });
     return () => { active = false; };
   }, [slug]);
@@ -231,74 +232,76 @@ function TelecallerSession({ slug }) {
   };
   const callingDeskHub = TELECALLER_HUBS.find((h) => h.key === 'calling-desk');
   const firstAccessibleQueueTab = callingDeskHub?.tabs.find((tab) => can(tab.slug)) || callingDeskHub?.tabs[0];
-  const visibleHubTabs = currentHub?.tabs.filter((tab) => can(tab.slug) || tab.slug === slug) || [];
+  const visibleHubTabs = currentHub?.tabs.filter((tab) => can(tab.slug)) || [];
   const isDetailOrWorkspace = slug === 'call-workspace' || slug === 'lead-detail';
 
   return (
     <TelecallerContext.Provider value={value}>
       <main className="haps-page-wrapper">
-        <div className={`haps-top-header${currentHub?.key === "calling-desk" ? " tc-calling-desk-hero" : ""}`}>
-          <div className="tc-header-title-block">
-            <div className="tc-header-eyebrow-row">
-              {currentHub?.name && (
-                <span className="tc-hub-pill">{currentHub.name}</span>
-              )}
-              <div className="haps-breadcrumbs">
-                {slug === "converted-leads" ? (
-                  <>
-                    <Link to={`${BASE}/dashboard`}>Call Workspace</Link>
-                    <span>&gt;</span>
-                    <span className="haps-crumb-current">Converted Leads</span>
-                  </>
-                ) : slug === "follow-ups" ? (
-                  <>
-                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                    <span>&gt;</span>
-                    <span className="haps-crumb-current">Follow-Up Center</span>
-                  </>
-                ) : isSubPage ? (
-                  <>
-                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                    <span>&gt;</span>
-                    <Link to={`${BASE}/call-dashboard`}>Call Management</Link>
-                    <span>&gt;</span>
-                    <span className="haps-crumb-current">{pageTitle}</span>
-                  </>
-                ) : (
-                  <>
-                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                    <span>&gt;</span>
-                    <span className="haps-crumb-current">Call Management</span>
-                  </>
+        {!isDetailOrWorkspace && (
+          <div className={`haps-top-header${currentHub?.key === "calling-desk" ? " tc-calling-desk-hero" : ""}`}>
+            <div className="tc-header-title-block">
+              <div className="tc-header-eyebrow-row">
+                {currentHub?.name && (
+                  <span className="tc-hub-pill">{currentHub.name}</span>
                 )}
+                <div className="haps-breadcrumbs">
+                  {slug === "converted-leads" ? (
+                    <>
+                      <Link to={`${BASE}/dashboard`}>Call Workspace</Link>
+                      <span>&gt;</span>
+                      <span className="haps-crumb-current">Converted Leads</span>
+                    </>
+                  ) : slug === "follow-ups" ? (
+                    <>
+                      <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                      <span>&gt;</span>
+                      <span className="haps-crumb-current">Follow-Up Center</span>
+                    </>
+                  ) : isSubPage ? (
+                    <>
+                      <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                      <span>&gt;</span>
+                      <Link to={`${BASE}/call-dashboard`}>Call Management</Link>
+                      <span>&gt;</span>
+                      <span className="haps-crumb-current">{pageTitle}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                      <span>&gt;</span>
+                      <span className="haps-crumb-current">Call Management</span>
+                    </>
+                  )}
+                </div>
               </div>
+              <h1 className="haps-page-title">{pageTitle}</h1>
+              <p className="tc-page-subtitle">{pageSubtitle}</p>
             </div>
-            <h1 className="haps-page-title">{pageTitle}</h1>
-            <p className="tc-page-subtitle">{pageSubtitle}</p>
-          </div>
-          <div className="tc-header-right">
-            {slug !== "lead-detail" && <button
-              type="button"
-              className="tc-refresh-leads"
-              disabled={loading}
-              aria-busy={loading}
-              aria-label={loading ? "Refreshing leads" : "Refresh leads"}
-              title={loading ? "Refreshing leads" : "Refresh leads"}
-              onClick={() => setVersion(v => v + 1)}
-            >
-              <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" />
-            </button>}
-            {slug !== "add-lead" && can("add-lead") && (
+            <div className="tc-header-right">
               <button
                 type="button"
-                className="tc-add-lead-btn"
-                onClick={() => setAddLeadDrawerOpen(true)}
+                className="tc-refresh-leads"
+                disabled={loading}
+                aria-busy={loading}
+                aria-label={loading ? "Refreshing leads" : "Refresh leads"}
+                title={loading ? "Refreshing leads" : "Refresh leads"}
+                onClick={() => setVersion(v => v + 1)}
               >
-                <UserPlus size={15} aria-hidden="true" /> Add Lead
+                <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
-            )}
+              {slug !== "add-lead" && can("add-lead") && (
+                <button
+                  type="button"
+                  className="tc-add-lead-btn"
+                  onClick={() => setAddLeadDrawerOpen(true)}
+                >
+                  <UserPlus size={15} aria-hidden="true" /> Add Lead
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {slug !== "add-lead" && isDetailOrWorkspace && (
           <div className="tc-hub-bar">
@@ -337,6 +340,19 @@ function TelecallerSession({ slug }) {
                   </button>
                 )}
               </nav>
+            )}
+            {slug !== "lead-detail" && (
+              <button
+                type="button"
+                className="tc-refresh-leads"
+                disabled={loading}
+                aria-busy={loading}
+                aria-label={loading ? "Refreshing leads" : "Refresh leads"}
+                title={loading ? "Refreshing leads" : "Refresh leads"}
+                onClick={() => setVersion(v => v + 1)}
+              >
+                <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" />
+              </button>
             )}
           </div>
         )}

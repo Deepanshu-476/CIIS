@@ -80,38 +80,30 @@ export default function AdminCrmHubLayout({ hubKey }) {
 
     const checkTabAccess = (tab, accessType = 'view') => {
       if (!hasCompanyAccessForTab(tab, companyAllowedPages)) return false;
-      if (!catalog || !accessPages.length) return true;
+      if (!catalog || !accessPages.length) return false;
       const checkPath = tab.permissionPath || tab.path;
       const resolvedPath = getManagedPermissionPath(resolveCrmPermissionPath(checkPath));
       const page = pageByPath.get(resolvedPath);
-      if (!page) return true;
+      if (!page) return false;
       return hasPageAccess(page, userId, accessType);
     };
 
     const filteredTabs = hub.tabs.filter(
-      (tab) => checkTabAccess(tab, 'view') || isHubTabActive(tab, location.pathname)
+      (tab) => checkTabAccess(tab, 'view')
     );
 
     const addLeadTab = hub.tabs.find((tab) => tab.id === 'admin-crm-add-lead');
     const allowQuickAdd = Boolean(
       hubKey === 'leads' &&
         addLeadTab &&
-        hasCompanyAccessForTab(addLeadTab, companyAllowedPages) &&
-        (!catalog ||
-          !accessPages.length ||
-          (() => {
-            const addPage = pageByPath.get(
-              getManagedPermissionPath(resolveCrmPermissionPath(addLeadTab.path))
-            );
-            return !addPage || hasPageAccess(addPage, userId, 'edit');
-          })())
+        checkTabAccess(addLeadTab, 'edit')
     );
 
     return {
       visibleTabs: filteredTabs,
       canAddLead: allowQuickAdd,
     };
-  }, [hub, hubKey, catalog, userId, companyAllowedPages, location.pathname]);
+  }, [hub, hubKey, catalog, userId, companyAllowedPages]);
 
   if (!hub) {
     return <Outlet />;

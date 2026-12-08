@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import axios from "../../utils/axiosConfig";
 import { invalidateGetCache } from "../../utils/axiosConfig";
 import { invalidatePagePermissionCache } from "../../utils/pageAccess";
+import { getCrmManagementGroup } from "../../config/crmHubs";
 import CIISLoader from "../../Loader/CIISLoader";
 import {
   AssignmentIndOutlined,
@@ -580,7 +581,12 @@ const PageManagement = () => {
     } catch (error) {
       console.error("Failed to load page management data:", error);
       setPages([]);
-      setMessage({ type: "error", text: error.response?.data?.error || "Failed to load page permissions." });
+      setMessage({
+        type: "error",
+        retryLoad: true,
+        text: error.response?.data?.error || error.response?.data?.message ||
+          (error.response ? "Failed to load page permissions." : "Cannot reach the API. Retry when the connection is available."),
+      });
     } finally {
       setLoading(false);
     }
@@ -708,7 +714,7 @@ const PageManagement = () => {
   const filteredPages = useMemo(() => {
     const query = pageSearch.trim().toLowerCase();
     return pages.filter((page) => {
-      const searchMatch = !query || `${page.name} ${page.path} ${page.pageKey}`.toLowerCase().includes(query);
+      const searchMatch = !query || `${page.name} ${page.path} ${page.pageKey} ${getCrmManagementGroup(page)}`.toLowerCase().includes(query);
       const permissionMatch = permissionTypeFilter === "all" || page.permissionPattern === permissionTypeFilter;
       const accessScopeKey = accessScopeFilter === "all-users" ? "all" : accessScopeFilter;
       const accessScopeMatch = accessScopeFilter === "all" || getPageAccessScopeCategory(page) === accessScopeKey;
@@ -717,7 +723,6 @@ const PageManagement = () => {
     });
   }, [accessScopeFilter, pageSearch, pages, permissionTypeFilter, statusFilter]);
 
-  const visiblePages = filteredPages;
 
   const jobRoleNameById = useMemo(() => {
     const map = new Map();
@@ -1240,6 +1245,7 @@ const PageManagement = () => {
         {message && (
           <div className={`pm-message pm-message-${message.type}`}>
             {message.text}
+            {message.retryLoad && <button type="button" className="pm-outline-btn" onClick={loadData} disabled={loading}>Retry</button>}
           </div>
         )}
 
@@ -1350,8 +1356,8 @@ const PageManagement = () => {
                 </tr>
               </thead>
               <tbody>
-                {visiblePages.length ? (
-                  visiblePages.map((page) => {
+                {filteredPages.length ? (
+                  filteredPages.map((page) => {
                     const Icon = getPageTitleIcon(page.pageKey);
                     const metrics = getPagePermissionMetric(page);
                     const isSelected = selectedPageKey === page.pageKey;
@@ -1372,7 +1378,7 @@ const PageManagement = () => {
                             </span>
                             <div>
                               <strong>{page.name}</strong>
-                              <span>{page.pageKey}</span>
+                              <span>{getCrmManagementGroup(page) || page.pageKey}</span>
                             </div>
                           </div>
                         </td>

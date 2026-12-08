@@ -81,8 +81,10 @@
 .crm-hub-tabs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
   scrollbar-width: thin;
   padding-bottom: 10px;
   margin-bottom: -1px;
@@ -160,7 +162,7 @@
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  margin-left: auto;
+  margin-left: 0;
   flex-shrink: 0;
   transition: background-color 0.15s ease;
 }

@@ -45,6 +45,7 @@ import {
 } from "@mui/icons-material";
 import axiosInstance from "../../utils/axiosConfig";
 import { CRM_PAGES } from "../../config/crmPages";
+import { getCrmManagementGroup } from "../../config/crmHubs";
 import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
 import "./JobRoleManagement.css";
 
@@ -479,10 +480,11 @@ export default function CompanyAccessManagement() {
     const cleanSearch = search.trim().toLowerCase();
     return APP_ROUTES.filter(route => {
       if (!cleanSearch) return true;
-      return `${route.name} ${route.path} ${route.category}`.toLowerCase().includes(cleanSearch);
+      return `${route.name} ${route.path} ${route.category} ${getCrmManagementGroup(route)}`.toLowerCase().includes(cleanSearch);
     }).reduce((groups, route) => {
-      if (!groups[route.category]) groups[route.category] = [];
-      groups[route.category].push(route);
+      const group = getCrmManagementGroup(route) || route.category;
+      if (!groups[group]) groups[group] = [];
+      groups[group].push(route);
       return groups;
     }, {});
   }, [search]);
@@ -1011,6 +1013,8 @@ export default function CompanyAccessManagement() {
                     </button>
                   </div>
 
+                  <details open={!category.includes(' · ') || undefined}>
+                  <summary style={{ cursor: 'pointer', marginBottom: 10, color: '#475569', fontSize: 13 }}>Pages and access</summary>
                   <Grid container spacing={1.2}>
                     {routes.map(route => {
                       const selected = selectedPages.includes(route.id);
@@ -1096,6 +1100,7 @@ export default function CompanyAccessManagement() {
                       );
                     })}
                   </Grid>
+                  </details>
 
                   {category === "main" && isDashboardSelected && (
                     <div

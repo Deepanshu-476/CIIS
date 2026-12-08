@@ -1,5 +1,6 @@
 import { accountStorage } from '../../utils/authSession';
 import { CRM_PAGES } from '../../config/crmPages';
+import { getCrmManagementGroup } from '../../config/crmHubs';
 import React, { useState, useEffect } from 'react';
 import axios from "../../utils/axiosConfig";
 import axiosInstance from "../../utils/axiosConfig";
@@ -7,7 +8,7 @@ import Swal from 'sweetalert2';
 import './SidebarManagement.css';
 import CIISLoader from '../../Loader/CIISLoader';
 import { getCurrentUserId, getPageAccessUserIds, getStoredUser, getUserIds, loadPagePermission } from "../../utils/pageAccess";
-import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
+import { TELECALLER_PAGES, hasTelecallerCompanyAccess } from "../../crm/telecaller/telecallerPages";
 
 
 const APP_ROUTES = [
@@ -68,8 +69,7 @@ const APP_ROUTES = [
   { path: 'support-operations', name: 'Support Operations', icon: 'Wrench', category: 'administration' },
   { path: 'feedback-questionnaire', name: 'Feedback / Questionnaire', icon: 'MessageSquareQuote', category: 'administration' },
   ...CRM_PAGES.map((page, index) => ({ ...page, icon: page.icon || 'Gauge', order: 24.6 + index / 100 })),
-  ...TELECALLER_PAGES.filter(page => !['call-workspace', 'lead-detail'].includes(page.slug))
-    .map(page => ({ ...page, path: page.path.replace('/ciisUser/', '') })),
+  ...TELECALLER_PAGES.map(page => ({ ...page, path: page.path.replace('/ciisUser/', '') })),
 ];
 
 
@@ -260,6 +260,8 @@ const isRouteAllowedForCompany = (route, company) => {
   if (allowedPages.length === 0) return true;
 
   const allowedSet = new Set(allowedPages.map(normalizeAccessKey).filter(Boolean));
+  if (route.category === 'admin-crm' && (allowedSet.has('crm') || allowedSet.has('admin-crm'))) return true;
+  if (route.category === 'admin-telecaller' && hasTelecallerCompanyAccess(route, company)) return true;
   const routeKeys = new Set([...getRouteAccessKeys(route)].map(normalizeAccessKey).filter(Boolean));
   return [...routeKeys].some(key => allowedSet.has(key));
 };
@@ -964,8 +966,8 @@ const SidebarManagement = () => {
   };
 
 
-  const handleSelectAllCategory = (category) => {
-    const categoryPages = filteredAvailablePages.filter(page => page.category === category);
+  const handleSelectAllCategory = (category, visiblePages) => {
+    const categoryPages = visiblePages || filteredAvailablePages.filter(page => (getCrmManagementGroup(page) || page.category) === category);
     const categoryIds = categoryPages.map(page => page.id);
 
     setSelectedItems(prev => {
@@ -998,7 +1000,7 @@ const SidebarManagement = () => {
   const toggleCategory = (category) => {
     setExpandedCategories(prev => ({
       ...prev,
-      [category]: !prev[category]
+      [category]: !(prev[category] ?? true)
     }));
   };
 
@@ -1029,10 +1031,11 @@ const SidebarManagement = () => {
   }, [filteredAvailablePages]);
 
   const groupedPages = filteredAvailablePages.reduce((acc, page) => {
-    if (!acc[page.category]) {
-      acc[page.category] = [];
+    const group = getCrmManagementGroup(page) || page.category;
+    if (!acc[group]) {
+      acc[group] = [];
     }
-    acc[page.category].push(page);
+    acc[group].push(page);
     return acc;
   }, {});
 
@@ -1839,13 +1842,14 @@ const SidebarManagement = () => {
                     const filteredCategoryPages = searchTerm
                       ? pages.filter(page =>
                         page.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        page.path.toLowerCase().includes(searchTerm.toLowerCase())
+                        page.path.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                        category.toLowerCase().includes(searchTerm.toLowerCase())
                       )
                       : pages;
 
                     if (filteredCategoryPages.length === 0) return null;
 
-                    const isExpanded = expandedCategories[category] !== false;
+                    const isExpanded = Boolean(searchTerm.trim()) || (expandedCategories[category] ?? true);
                     const categorySelectedCount = filteredCategoryPages.filter(page =>
                       selectedItems.includes(page.id)
                     ).length;
@@ -1873,7 +1877,7 @@ const SidebarManagement = () => {
                             className="SidebarManagement-category-select-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleSelectAllCategory(category);
+                              handleSelectAllCategory(category, filteredCategoryPages);
                             }}
                           >
                             {isAllSelected ? 'Deselect All' : 'Select All'}

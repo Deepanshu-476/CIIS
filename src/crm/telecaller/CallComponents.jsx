@@ -163,7 +163,8 @@ export function DataTable({
   showViewAll = false,
   emptyTitle,
   emptySubtitle,
-  onCompleteFollowUp
+  onCompleteFollowUp,
+  onEditLead
 }) {
   const [search, setSearch] = useState("");
   const [size, setSize] = useState(10);
@@ -503,6 +504,7 @@ export function DataTable({
                     </div>
                   ) : (
                     <div className="haps-actions-group">
+                      {kind === "assigned" && onEditLead && <button type="button" className="haps-icon-btn" title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} onClick={() => onEditLead(row)}>✎</button>}
                       {kind !== "converted" && kind !== "completed" && can("call-workspace") && (
                         <Link
                           className="haps-call-pill-btn"

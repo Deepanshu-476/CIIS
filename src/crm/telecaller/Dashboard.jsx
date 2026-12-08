@@ -6,6 +6,7 @@ import {
   Calendar,
   Flame,
   Hourglass,
+  Info,
   Phone,
   PhoneCall,
   Target,
@@ -30,6 +31,25 @@ import RecentCallsDesk from "./RecentCallsDesk";
 import { useTelecaller } from "./useTelecaller";
 import { localDateTime, todayKey, isTerminal, countCallOutcomes } from "./liveData";
 import "./TelecallerDashboard.css";
+import "../CrmReferenceTheme.css";
+
+function InfoTip({ text }) {
+  return (
+    <span
+      className="tcd-info"
+      tabIndex={0}
+      role="note"
+      aria-label={text}
+      data-tip={text}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <Info size={11} />
+    </span>
+  );
+}
 
 const CONNECTED_OUTCOMES = new Set([
   "Connected",
@@ -206,12 +226,6 @@ export default function Dashboard() {
     [outcomeData]
   );
 
-  const primaryOutcome = outcomeData.reduce(
-    (largest, item) => (item.count > largest.count ? item : largest),
-    outcomeData[0]
-  );
-  const primaryRate =
-    totalOutcomeCalls > 0 ? Math.round((primaryOutcome.count / totalOutcomeCalls) * 100) : 0;
 
   return (
     <div className="tcd-root">
@@ -269,85 +283,9 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {/* Row 1: 4 Balanced Executive KPI Cards */}
-      <section className="tcd-kpi-grid" aria-label="Telecaller metrics">
-        <Link to={`${BASE}/todays-calls`} className="tcd-kpi-card">
-          <div className="tcd-kpi-top">
-            <span className="tcd-kpi-label">Today&apos;s Calls</span>
-            <span className="tcd-kpi-icon emerald">
-              <Phone size={16} />
-            </span>
-          </div>
-          <div className="tcd-kpi-mid">
-            <span className="tcd-kpi-val">{today.length}</span>
-            <span className="tcd-pill emerald">{todayConnectPct}% connect</span>
-          </div>
-          <div className="tcd-kpi-foot">
-            <span>{todayConnected} connected today</span>
-            <ArrowUpRight size={14} />
-          </div>
-        </Link>
-
-        <Link to={`${BASE}/assigned-calls`} className="tcd-kpi-card">
-          <div className="tcd-kpi-top">
-            <span className="tcd-kpi-label">Active Queue</span>
-            <span className="tcd-kpi-icon indigo">
-              <Users size={16} />
-            </span>
-          </div>
-          <div className="tcd-kpi-mid">
-            <span className="tcd-kpi-val">{activeLeads.length}</span>
-            <span className="tcd-pill indigo">{assigned.length} assigned</span>
-          </div>
-          <div className="tcd-kpi-foot">
-            <span>Ready for outreach</span>
-            <ArrowUpRight size={14} />
-          </div>
-        </Link>
-
-        <Link to={`${BASE}/follow-ups`} className="tcd-kpi-card">
-          <div className="tcd-kpi-top">
-            <span className="tcd-kpi-label">Follow-Ups Due</span>
-            <span className="tcd-kpi-icon amber">
-              <Calendar size={16} />
-            </span>
-          </div>
-          <div className="tcd-kpi-mid">
-            <span className="tcd-kpi-val">{followups.length}</span>
-            {overdueCount > 0 ? (
-              <span className="tcd-pill rose">{overdueCount} overdue</span>
-            ) : (
-              <span className="tcd-pill emerald">{dueTodayCount} today</span>
-            )}
-          </div>
-          <div className="tcd-kpi-foot">
-            <span>{dueTodayCount} scheduled today</span>
-            <ArrowUpRight size={14} />
-          </div>
-        </Link>
-
-        <Link to={`${BASE}/pending-calls`} className="tcd-kpi-card">
-          <div className="tcd-kpi-top">
-            <span className="tcd-kpi-label">Pending / Missed</span>
-            <span className="tcd-kpi-icon rose">
-              <Hourglass size={16} />
-            </span>
-          </div>
-          <div className="tcd-kpi-mid">
-            <span className="tcd-kpi-val">{pending.length}</span>
-            <span className={`tcd-pill ${missedCount > 0 ? "rose" : "slate"}`}>
-              {missedCount} missed
-            </span>
-          </div>
-          <div className="tcd-kpi-foot">
-            <span>{pending.length ? "Awaiting callback" : "Queue clear"}</span>
-            <ArrowUpRight size={14} />
-          </div>
-        </Link>
-      </section>
-
+      {/* Row 3: 2-Column Analytics Grid */}
       {/* Row 2: 3-Card Priority Focus Strip */}
-      <section className="tcd-focus-strip" aria-label="Quick calling focus">
+      <section className="tcd-focus-strip tcd-hero" aria-label="Quick calling focus">
         <div className="tcd-focus-card">
           <div className="tcd-focus-info">
             <span className="tcd-focus-kicker">
@@ -408,10 +346,10 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* Row 3: 2-Column Analytics Grid */}
       <div className="haps-charts-grid">
         <Panel
           title="Call Trends"
+          icon={<TrendingUp size={16} />}
           subtitle="Daily outbound calls vs connected conversations"
           action={
             <div className="modern-timeframe-tabs">
@@ -431,7 +369,85 @@ export default function Dashboard() {
               </button>
             </div>
           }
+          go={<Link to={`${BASE}/todays-calls`} className="tcd-go-btn">Go to <ArrowRight size={12} /></Link>}
         >
+            {/* Row 1: 4 Balanced Executive KPI Cards */}
+            <section className="tcd-kpi-grid tcd-in-section" aria-label="Telecaller metrics">
+              <Link to={`${BASE}/todays-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Today&apos;s Calls <InfoTip text="Calls you logged today and how many connected." /></span>
+                  <span className="tcd-kpi-icon emerald">
+                    <Phone size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{today.length}</span>
+                  <span className="tcd-pill emerald">{todayConnectPct}% connect</span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{todayConnected} connected today</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/assigned-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Active Queue <InfoTip text="Leads assigned to you that are still open." /></span>
+                  <span className="tcd-kpi-icon indigo">
+                    <Users size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{activeLeads.length}</span>
+                  <span className="tcd-pill indigo">{assigned.length} assigned</span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>Ready for outreach</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/follow-ups`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Follow-Ups Due <InfoTip text="Callbacks you scheduled for today." /></span>
+                  <span className="tcd-kpi-icon amber">
+                    <Calendar size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{followups.length}</span>
+                  {overdueCount > 0 ? (
+                    <span className="tcd-pill rose">{overdueCount} overdue</span>
+                  ) : (
+                    <span className="tcd-pill emerald">{dueTodayCount} today</span>
+                  )}
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{dueTodayCount} scheduled today</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/pending-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Pending / Missed <InfoTip text="Leads not called yet or missed calls to return." /></span>
+                  <span className="tcd-kpi-icon rose">
+                    <Hourglass size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{pending.length}</span>
+                  <span className={`tcd-pill ${missedCount > 0 ? "rose" : "slate"}`}>
+                    {missedCount} missed
+                  </span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{pending.length ? "Awaiting callback" : "Queue clear"}</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+            </section>
+
           <div className="haps-linechart-body">
             <div className="tc-trend-kpis">
               <div className="tc-trend-kpi-item">
@@ -519,7 +535,7 @@ export default function Dashboard() {
                         <stop offset="95%" stopColor="#05c3fb" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#eaedf1" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#eaedf1" />
                     <XAxis
                       dataKey="day"
                       stroke="#8c98a9"
@@ -572,7 +588,13 @@ export default function Dashboard() {
           </div>
         </Panel>
 
-        <Panel title="Call Outcomes" subtitle={`${totalOutcomeCalls} total logged outcomes`}>
+        <Panel
+          title="Call Outcomes"
+          icon={<Target size={16} />}
+          subtitle={`${totalOutcomeCalls} total logged outcomes`}
+          go={<Link to={`${BASE}/call-history`} className="tcd-go-btn">Go to <ArrowRight size={12} /></Link>}
+        >
+
           <div className="haps-outcomes-body">
             <div className="haps-donut-col">
               {pieChartData.length > 0 ? (
@@ -605,8 +627,8 @@ export default function Dashboard() {
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="donut-center-content">
-                    <span className="donut-center-rate">{primaryRate}%</span>
-                    <span className="donut-center-sub">{primaryOutcome.name}</span>
+                    <span className="donut-center-rate">{totalOutcomeCalls}</span>
+                    <span className="donut-center-sub">Calls</span>
                   </div>
                 </div>
               ) : (

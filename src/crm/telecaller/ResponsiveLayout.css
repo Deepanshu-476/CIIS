@@ -1,3 +1,16 @@
+.haps-page-wrapper {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.tc-edit-backdrop { position: fixed; inset: 0; z-index: 1500; background: rgba(15, 23, 42, .5); display: grid; place-items: center; padding: 16px; }
+.tc-edit-dialog { width: min(100%, 460px); max-height: 90vh; overflow-y: auto; background: white; border-radius: 14px; padding: 24px; display: grid; gap: 12px; }
+.tc-edit-dialog h2 { margin: 0; }
+.tc-edit-dialog label { display: grid; gap: 5px; font-weight: 600; }
+.tc-edit-dialog input { width: 100%; padding: 9px; border: 1px solid #cbd5e1; border-radius: 7px; }
+.tc-edit-dialog p { color: #b91c1c; margin: 0; }
+.tc-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.tc-edit-actions button { padding: 8px 12px; cursor: pointer; }
 .haps-page-wrapper .tcd-dashboard,
 .haps-page-wrapper .tcl-views,
 .haps-page-wrapper .haps-card,

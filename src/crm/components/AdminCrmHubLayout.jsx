@@ -14,11 +14,12 @@ import {
 import { accountStorage } from '../../utils/authSession';
 import QuickAddLeadDrawer from './QuickAddLeadDrawer';
 import './CrmHubShell.css';
+import { expandAllowedPagesWithCrmHubs } from '../../config/crmHubGroups';
 
 const readCompanyAllowedPages = () => {
   try {
     const company = JSON.parse(accountStorage.getItem('companyDetails') || '{}');
-    return Array.isArray(company?.allowedPages) ? company.allowedPages : [];
+    return Array.isArray(company?.allowedPages) ? expandAllowedPagesWithCrmHubs(company.allowedPages) : [];
   } catch {
     return [];
   }

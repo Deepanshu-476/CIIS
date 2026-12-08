@@ -1,0 +1,928 @@
+/* =====================================================================
+   CRM dashboards — reference look (Admin .rcrm-root + Telecaller .tcd-root)
+   Coloured gradient header bar on every section, KPI tiles with a 4px
+   coloured left edge, bordered white chart boxes, square legends.
+   Only visual overrides: no layout or behaviour from the pages changes.
+   ===================================================================== */
+
+/* App-wide `* { max-width: 100% }` collapses recharts' 0px measuring
+   wrapper and hides the charts. Undo it inside charts only. */
+.rcrm-root .recharts-responsive-container *,
+.rcrm-root .recharts-wrapper,
+.rcrm-root .recharts-surface,
+.tcd-root .recharts-responsive-container *,
+.tcd-root .recharts-wrapper,
+.tcd-root .recharts-surface {
+  max-width: none;
+}
+
+/* Line look: no area fill, dots on the line */
+.rcrm-root .recharts-area-area,
+.tcd-root .recharts-area-area {
+  fill-opacity: 0 !important;
+}
+
+/* ---------------------------------------------------------------------
+   Section header bar (shared)
+   --------------------------------------------------------------------- */
+.rcrm-root .rcrm-card,
+.tcd-root .haps-card,
+.tcd-root .rc-desk-card {
+  --hd-a: #4338ca;
+  --hd-b: #6366f1;
+  border-radius: 10px !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+  overflow: hidden;
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header,
+.tcd-root .haps-charts-grid .haps-card > .haps-card-header,
+.tcd-root .rc-desk-card > .rc-desk-header {
+  background: linear-gradient(90deg, var(--hd-a), var(--hd-b)) !important;
+  border-bottom: none !important;
+  color: #ffffff;
+  padding: 10px 14px !important;
+  min-height: 46px;
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header .rcrm-card-title,
+.rcrm-root .rcrm-card > .rcrm-card-header h2,
+.tcd-root .haps-charts-grid .haps-card-header .haps-card-title,
+.tcd-root .rc-desk-header .rc-desk-title {
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header .rcrm-card-sub,
+.tcd-root .haps-charts-grid .haps-card-header .haps-header-sub,
+.tcd-root .rc-desk-header .rc-desk-subtitle {
+  color: rgba(255, 255, 255, 0.82) !important;
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header .rcrm-card-icon,
+.tcd-root .rc-desk-header .rc-desk-icon-badge {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Header controls become translucent "Go to"-style pills */
+.rcrm-root .rcrm-card-header .rcrm-segmented,
+.tcd-root .haps-card-header .modern-timeframe-tabs,
+.tcd-root .rc-desk-header .rc-desk-tabs {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: 999px !important;
+  padding: 2px !important;
+  box-shadow: none !important;
+}
+
+.rcrm-root .rcrm-card-header .rcrm-seg-btn,
+.tcd-root .haps-card-header .timeframe-tab,
+.tcd-root .rc-desk-header .rc-desk-tab {
+  color: rgba(255, 255, 255, 0.9) !important;
+  background: transparent !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.rcrm-root .rcrm-card-header .rcrm-seg-btn.is-active,
+.tcd-root .haps-card-header .timeframe-tab.active,
+.tcd-root .rc-desk-header .rc-desk-tab.active {
+  background: #ffffff !important;
+  color: var(--hd-a) !important;
+}
+
+.tcd-root .rc-desk-header .rc-tab-badge {
+  background: rgba(255, 255, 255, 0.25) !important;
+  color: inherit !important;
+}
+
+.rcrm-root .rcrm-card-header .rcrm-link-btn,
+.tcd-root .rc-desk-header .rc-btn-launch-workspace {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border: 1px solid rgba(255, 255, 255, 0.38) !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+
+.rcrm-root .rcrm-card-header .rcrm-link-btn:hover,
+.tcd-root .rc-desk-header .rc-btn-launch-workspace:hover {
+  background: rgba(255, 255, 255, 0.3) !important;
+}
+
+.rcrm-root .rcrm-card-header .rcrm-search-box,
+.rcrm-root .rcrm-card-header .rcrm-select {
+  border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+/* Section colours */
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(1),
+.tcd-root .haps-charts-grid > .haps-card:nth-child(1) {
+  --hd-a: #4338ca;
+  --hd-b: #6366f1;
+}
+
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2),
+.tcd-root .haps-charts-grid > .haps-card:nth-child(2) {
+  --hd-a: #0e7490;
+  --hd-b: #0891b2;
+}
+
+.rcrm-root .rcrm-team-card {
+  --hd-a: #15803d;
+  --hd-b: #16a34a;
+}
+
+.rcrm-root .rcrm-grid-bottom > .rcrm-card:nth-child(1) {
+  --hd-a: #c2410c;
+  --hd-b: #f97316;
+}
+
+.rcrm-root .rcrm-grid-bottom > .rcrm-card:nth-child(2),
+.tcd-root .rc-desk-card {
+  --hd-a: #7e22ce;
+  --hd-b: #a855f7;
+}
+
+/* ---------------------------------------------------------------------
+   KPI tiles: 4px coloured left edge, flat white
+   --------------------------------------------------------------------- */
+.rcrm-root .rcrm-kpi-card,
+.tcd-root .tcd-kpi-card {
+  --tile: #4f46e5;
+  border: 1px solid #e5e7eb !important;
+  border-left: 4px solid var(--tile) !important;
+  border-top-width: 1px !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+.rcrm-root .rcrm-kpi-card .rcrm-kpi-wave {
+  display: none;
+}
+
+.rcrm-root .rcrm-kpi-card:nth-child(1),
+.tcd-root .tcd-kpi-card:nth-child(2) { --tile: #4f46e5; }
+.rcrm-root .rcrm-kpi-card:nth-child(2),
+.tcd-root .tcd-kpi-card:nth-child(1) { --tile: #16a34a; }
+.rcrm-root .rcrm-kpi-card:nth-child(3),
+.tcd-root .tcd-kpi-card:nth-child(3) { --tile: #f59e0b; }
+.rcrm-root .rcrm-kpi-card:nth-child(4) { --tile: #7c3aed; }
+.tcd-root .tcd-kpi-card:nth-child(4) { --tile: #dc2626; }
+
+.rcrm-root .rcrm-kpi-card .rcrm-kpi-icon,
+.tcd-root .tcd-kpi-card .tcd-kpi-icon {
+  background: transparent !important;
+  color: var(--tile) !important;
+}
+
+.rcrm-root .rcrm-kpi-val,
+.tcd-root .tcd-kpi-val {
+  font-weight: 800 !important;
+}
+
+/* Mini stats inside sections become small tiles too */
+.rcrm-root .rcrm-mini-stat {
+  --tile: #4f46e5;
+  background: #ffffff !important;
+  border: 1px solid #e5e7eb !important;
+  border-left: 4px solid var(--tile) !important;
+  border-radius: 8px !important;
+}
+
+.rcrm-root .rcrm-mini-stat:nth-child(2) { --tile: #16a34a; }
+.rcrm-root .rcrm-mini-stat:nth-child(3) { --tile: #f59e0b; }
+
+/* ---------------------------------------------------------------------
+   Chart boxes + square legends
+   --------------------------------------------------------------------- */
+.rcrm-root .rcrm-chart-surface,
+.rcrm-root .rcrm-donut-stage,
+.tcd-root .haps-chart-wrapper {
+  background: #ffffff !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 8px !important;
+}
+
+.tcd-root .haps-chart-wrapper {
+  padding: 6px 4px 0;
+}
+
+.rcrm-root .rcrm-chart-legend span {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: #334155;
+}
+
+.rcrm-root .rcrm-chart-legend i,
+.tcd-root .haps-legend-box,
+.tcd-root .haps-chart-legend-center i {
+  width: 12px !important;
+  height: 12px !important;
+  border-radius: 2px !important;
+}
+
+.rcrm-root .recharts-cartesian-grid line,
+.tcd-root .recharts-cartesian-grid line {
+  stroke: #e5e7eb;
+}
+
+/* Outcome tiles get a coloured left edge from their own dot colour */
+.rcrm-root .rcrm-outcome-tile {
+  border-radius: 8px !important;
+  border: 1px solid #e5e7eb !important;
+  background: #ffffff !important;
+}
+
+/* Header card + alerts: flatter, same radius as sections */
+.rcrm-root .rcrm-header-card,
+.rcrm-root .rcrm-alerts-bar,
+.tcd-root .tcd-command-bar,
+.tcd-root .tcd-focus-card {
+  border-radius: 10px !important;
+}
+
+@media (max-width: 640px) {
+  .rcrm-root .rcrm-card > .rcrm-card-header,
+  .tcd-root .haps-charts-grid .haps-card > .haps-card-header,
+  .tcd-root .rc-desk-card > .rc-desk-header {
+    padding: 10px 12px !important;
+  }
+}
+
+/* Telecaller: filled square legend + full outcome list (no hidden rows) */
+.tcd-root .haps-legend-box {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+.tcd-root .haps-legend-box.calls-made {
+  background: #6c5ffc !important;
+  border-color: #6c5ffc !important;
+}
+
+.tcd-root .haps-legend-box.connected {
+  background: #05c3fb !important;
+  border-color: #05c3fb !important;
+}
+
+.tcd-root .haps-legend-item.dimmed .haps-legend-box {
+  background: #ffffff !important;
+}
+
+.tcd-root .modern-outcomes-list {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+@media (min-width: 641px) {
+  .tcd-root .modern-outcomes-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------------- Phones: compact 2x2 tiles like the reference -------- */
+@media (max-width: 640px) {
+  .rcrm-root .rcrm-kpi-grid-4,
+  .tcd-root .tcd-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .rcrm-root .rcrm-kpi-card,
+  .tcd-root .tcd-kpi-card {
+    padding: 10px 11px !important;
+    gap: 6px !important;
+    min-width: 0;
+  }
+
+  .rcrm-root .rcrm-kpi-label,
+  .tcd-root .tcd-kpi-label {
+    font-size: 10.5px !important;
+  }
+
+  .rcrm-root .rcrm-kpi-val,
+  .tcd-root .tcd-kpi-val {
+    font-size: 20px !important;
+  }
+
+  .rcrm-root .rcrm-kpi-val-row,
+  .tcd-root .tcd-kpi-mid {
+    flex-wrap: wrap;
+    gap: 4px !important;
+  }
+
+  .rcrm-root .rcrm-kpi-foot,
+  .tcd-root .tcd-kpi-foot {
+    font-size: 10.5px !important;
+    padding-top: 6px !important;
+  }
+
+  .rcrm-root .rcrm-ring {
+    width: 26px;
+    height: 26px;
+  }
+
+  .rcrm-root .rcrm-mini-stats-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .rcrm-root .rcrm-mini-stat {
+    padding: 7px 8px !important;
+  }
+
+  .rcrm-root .rcrm-mini-val-row {
+    flex-wrap: wrap;
+    gap: 2px !important;
+  }
+
+  .rcrm-root .rcrm-outcome-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .tcd-root .haps-outcomes-body {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .tcd-root .modern-outcomes-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+}
+
+/* =====================================================================
+   Reference layout: sections in a 3-column grid, KPI tiles and alert
+   tiles inside their sections, "Go to" pill in every header.
+   ===================================================================== */
+.rcrm-root .rcrm-go-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rcrm-root .rcrm-go-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header > .rcrm-segmented {
+  margin-left: auto;
+}
+
+/* KPI tiles inside the first section */
+.rcrm-root .rcrm-kpi-grid-4.rcrm-in-section {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-kpi-card {
+  padding: 10px 12px !important;
+  gap: 6px !important;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-kpi-val {
+  font-size: 1.25rem !important;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-kpi-foot {
+  padding-top: 6px !important;
+  font-size: 0.7rem !important;
+}
+
+/* Alerts become tiles inside the Call Outcomes section */
+.rcrm-root .rcrm-alerts-bar.rcrm-in-section {
+  display: block;
+  padding: 0 !important;
+  margin: 0 0 12px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.rcrm-root .rcrm-alerts-bar.rcrm-in-section .rcrm-alerts-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.rcrm-root .rcrm-alerts-bar.rcrm-in-section .rcrm-alerts-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-alert-chip {
+  --tile: #e11d48;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 9px 10px !important;
+  border: 1px solid #e5e7eb !important;
+  border-left: 4px solid var(--tile) !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  color: #334155 !important;
+  text-align: left;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-alert-chip.tone-amber {
+  --tile: #f59e0b;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-alert-chip svg:first-child {
+  color: var(--tile);
+}
+
+.rcrm-root .rcrm-in-section .rcrm-alert-chip strong {
+  color: #0f172a;
+}
+
+.rcrm-root .rcrm-in-section .rcrm-alert-chip svg:last-child {
+  margin-left: auto;
+}
+
+/* Page grid */
+@media (min-width: 1200px) {
+  .rcrm-root .rcrm-grid-analytics-2 {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) !important;
+  }
+
+  .rcrm-root .rcrm-grid-bottom:not(.is-single) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) !important;
+  }
+
+  /* the narrow Call Outcomes column: donut on top, tiles below */
+  .rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2) .rcrm-donut-split {
+    grid-template-columns: minmax(0, 1fr) !important;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 1199px) {
+  .rcrm-root .rcrm-kpi-grid-4.rcrm-in-section {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------------- Telecaller: same section layout ---------------- */
+.tcd-root .tcd-go-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tcd-root .tcd-go-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.tcd-root .haps-charts-grid .haps-card-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tcd-root .haps-charts-grid .haps-card-header > .modern-timeframe-tabs {
+  margin-left: auto;
+}
+
+.tcd-root .tcd-kpi-grid.tcd-in-section {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 12px !important;
+}
+
+.tcd-root .tcd-in-section .tcd-kpi-card {
+  padding: 10px 12px !important;
+  gap: 6px !important;
+}
+
+.tcd-root .tcd-in-section .tcd-kpi-val {
+  font-size: 22px !important;
+}
+
+.tcd-root .tcd-focus-strip.tcd-in-section {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px !important;
+  margin: 0 0 12px !important;
+}
+
+.tcd-root .tcd-in-section .tcd-focus-card {
+  --tile: #4f46e5;
+  padding: 10px 12px !important;
+  border: 1px solid #e5e7eb !important;
+  border-left: 4px solid var(--tile) !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.tcd-root .tcd-in-section .tcd-focus-card:nth-child(2) { --tile: #f59e0b; }
+.tcd-root .tcd-in-section .tcd-focus-card:nth-child(3) { --tile: #16a34a; }
+
+.tcd-root .haps-charts-grid .haps-card:nth-child(2) .haps-outcomes-body {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tcd-root .haps-charts-grid .haps-card:nth-child(2) .haps-donut-col {
+  align-self: center;
+}
+
+@media (min-width: 1200px) {
+  .tcd-root .haps-charts-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) !important;
+    align-items: start;
+  }
+}
+
+@media (max-width: 1199px) {
+  .tcd-root .tcd-kpi-grid.tcd-in-section {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =====================================================================
+   Polish v2 — easier to read
+   One brand gradient for every header; colour only carries meaning
+   (green = good, red = problem, amber = needs attention).
+   ===================================================================== */
+.rcrm-root .rcrm-card,
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(1),
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2),
+.rcrm-root .rcrm-team-card,
+.rcrm-root .rcrm-grid-bottom > .rcrm-card:nth-child(1),
+.rcrm-root .rcrm-grid-bottom > .rcrm-card:nth-child(2),
+.tcd-root .haps-card,
+.tcd-root .haps-charts-grid > .haps-card:nth-child(1),
+.tcd-root .haps-charts-grid > .haps-card:nth-child(2),
+.tcd-root .rc-desk-card {
+  --hd-a: #4338ca;
+  --hd-b: #7c3aed;
+}
+
+/* Semantic tile colours */
+.rcrm-root .rcrm-kpi-card:nth-child(1),
+.rcrm-root .rcrm-kpi-card:nth-child(3) { --tile: #4f46e5; }
+.rcrm-root .rcrm-kpi-card:nth-child(2),
+.rcrm-root .rcrm-kpi-card:nth-child(4) { --tile: #16a34a; }
+.rcrm-root .rcrm-mini-stat:nth-child(1),
+.rcrm-root .rcrm-mini-stat:nth-child(3) { --tile: #4f46e5; }
+.rcrm-root .rcrm-mini-stat:nth-child(2) { --tile: #16a34a; }
+
+.tcd-root .tcd-kpi-card:nth-child(1) { --tile: #16a34a; }
+.tcd-root .tcd-kpi-card:nth-child(2) { --tile: #4f46e5; }
+.tcd-root .tcd-kpi-card:nth-child(3) { --tile: #f59e0b; }
+.tcd-root .tcd-kpi-card:nth-child(4) { --tile: #dc2626; }
+
+/* Header icon (all sections) */
+.rcrm-root .rcrm-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rcrm-root .rcrm-card > .rcrm-card-header .rcrm-card-icon,
+.tcd-root .haps-card-header .haps-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+
+.tcd-root .haps-charts-grid .haps-card-header {
+  justify-content: flex-start !important;
+}
+
+.tcd-root .haps-card-heading {
+  min-width: 0;
+  margin-right: auto;
+}
+
+/* Info tooltips */
+.rcrm-root .rcrm-info,
+.tcd-root .tcd-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 3px;
+  border-radius: 50%;
+  color: #94a3b8;
+  vertical-align: middle;
+  cursor: help;
+  outline: none;
+}
+
+.rcrm-root .rcrm-info:hover,
+.rcrm-root .rcrm-info:focus,
+.tcd-root .tcd-info:hover,
+.tcd-root .tcd-info:focus {
+  color: #4f46e5;
+}
+
+.rcrm-root .rcrm-info::after,
+.tcd-root .tcd-info::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: max-content;
+  max-width: 220px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.rcrm-root .rcrm-info:hover::after,
+.rcrm-root .rcrm-info:focus::after,
+.tcd-root .tcd-info:hover::after,
+.tcd-root .tcd-info:focus::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.rcrm-root .rcrm-kpi-card,
+.tcd-root .tcd-kpi-card {
+  overflow: visible !important;
+}
+
+/* "Needs Attention Today" strip at the top */
+.rcrm-root .rcrm-alerts-bar.rcrm-attention {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px !important;
+  border: 1px solid #fecaca !important;
+  border-left: 4px solid #dc2626 !important;
+  border-radius: 10px !important;
+  background: #fff7f7 !important;
+}
+
+.rcrm-root .rcrm-attention .rcrm-alerts-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #b91c1c !important;
+  font-weight: 800;
+}
+
+.rcrm-root .rcrm-attention .rcrm-alert-chip {
+  background: #ffffff !important;
+  font-weight: 600;
+}
+
+/* Telecaller "Next up" hero row */
+.tcd-root .tcd-focus-strip.tcd-hero {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card {
+  border-radius: 10px !important;
+  border: 1px solid #e5e7eb !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) {
+  border: none !important;
+  background: linear-gradient(90deg, #4338ca, #7c3aed) !important;
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(67, 56, 202, 0.25) !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) .tcd-focus-kicker,
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) .tcd-focus-sub {
+  color: rgba(255, 255, 255, 0.82) !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) .tcd-focus-title {
+  color: #ffffff !important;
+  font-size: 1.05rem;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) svg {
+  color: #fde68a;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) .tcd-focus-cta.primary {
+  background: #ffffff !important;
+  color: #4338ca !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(1) .tcd-focus-cta.primary svg {
+  color: #4338ca;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(2) {
+  border-left: 4px solid #f59e0b !important;
+}
+
+.tcd-root .tcd-hero .tcd-focus-card:nth-child(3) {
+  border-left: 4px solid #16a34a !important;
+}
+
+/* No blank space inside chart boxes */
+.rcrm-root .rcrm-chart-surface {
+  flex: 0 0 auto !important;
+}
+
+.rcrm-root .rcrm-grid-analytics-2,
+.tcd-root .haps-charts-grid {
+  align-items: start !important;
+}
+
+/* ---------------- Phones ---------------- */
+@media (max-width: 900px) {
+  .tcd-root .tcd-focus-strip.tcd-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .rcrm-root .rcrm-alerts-bar.rcrm-attention .rcrm-alerts-chips {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .rcrm-root .rcrm-attention .rcrm-alert-chip {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  /* Team Calling Monitor: table rows become cards */
+  .rcrm-root .rcrm-team-card .rcrm-table-wrap {
+    overflow: visible !important;
+    padding: 10px;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table,
+  .rcrm-root .rcrm-team-card .rcrm-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table thead {
+    display: none;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    margin-bottom: 10px;
+    padding: 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td {
+    display: block;
+    min-width: 0 !important;
+    width: auto !important;
+    padding: 0 !important;
+    border: none !important;
+    white-space: normal !important;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(1) {
+    grid-column: 1 / 2;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(2) {
+    grid-column: 2 / 3;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(n + 3):nth-child(-n + 6)::before {
+    display: block;
+    margin-bottom: 2px;
+    color: #94a3b8;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(3)::before { content: 'Calls'; }
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(4)::before { content: 'Connect Ratio'; }
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(5)::before { content: 'Talk Time'; }
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(6)::before { content: 'Leads & Won'; }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(7) {
+    grid-column: 1 / -1;
+  }
+
+  .rcrm-root .rcrm-team-card .rcrm-table td:nth-child(7) .rcrm-inspect-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Spacing + full-width donut */
+.tcd-root .haps-charts-grid {
+  margin-bottom: 0 !important;
+}
+
+.tcd-root .rc-desk-card {
+  margin-top: 16px !important;
+}
+
+.tcd-root .tcd-focus-strip.tcd-hero,
+.rcrm-root .rcrm-alerts-bar.rcrm-attention {
+  margin-bottom: 14px !important;
+}
+
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2) .rcrm-outcomes-shell,
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2) .rcrm-donut-split,
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2) .rcrm-donut-stage,
+.rcrm-root .rcrm-grid-analytics-2 > .rcrm-card:nth-child(2) .rcrm-outcome-grid {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+@media (max-width: 640px) {
+  .rcrm-root .rcrm-attention .rcrm-alert-chip span {
+    flex: 1;
+    text-align: left;
+  }
+
+  .tcd-root .haps-charts-grid {
+    gap: 14px !important;
+  }
+
+  .rcrm-root .rcrm-kpi-label,
+  .tcd-root .tcd-kpi-label {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+}

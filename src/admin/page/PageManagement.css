@@ -1867,3 +1867,17 @@
     text-align: left;
   }
 }
+
+/* CRM hub rows: one row stands for several pages */
+.pm-hub-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: middle;
+}

@@ -3339,6 +3339,9 @@
 .call-remote-video {
     display: block;
     background: #020617;
+    /* Show the whole camera frame (a phone sends a tall picture) instead of cropping it to fill a
+       wide box, so the viewer sees exactly what the sender sees in their own preview. */
+    object-fit: contain;
 }
 
 .call-local-video {

@@ -1878,7 +1878,11 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         const handleNotice = (data) => {
             if (!data?.callId || activeCallRef.current?.callId !== data.callId || !data.text) return;
             const id = `${data.at || Date.now()}-${Math.random()}`;
-            setCallNotices(prev => [...prev.slice(-2), { id, text: data.text, type: data.type }]);
+            // "Aman muted Vansh" reads as "You muted Vansh" for Aman.
+            const text = data.type === "participant-muted" && data.byUserId && String(data.byUserId) === String(currentUserId)
+                ? data.text.replace(/^.+? muted /, "You muted ")
+                : data.text;
+            setCallNotices(prev => [...prev.slice(-2), { id, text, type: data.type }]);
             window.setTimeout(() => setCallNotices(prev => prev.filter(item => item.id !== id)), 5000);
         };
 
@@ -2435,6 +2439,10 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     }
 
     const mutedByUserId = new Map(callRoster.map(person => [String(person.userId), person.muted]));
+    const selfRosterEntry = callRoster.find(person => String(person.userId) === String(currentUserId));
+    const selfMutedByName = selfRosterEntry?.muted && selfRosterEntry.mutedBy && String(selfRosterEntry.mutedBy) !== String(currentUserId)
+        ? selfRosterEntry.mutedByName
+        : "";
     const cameraOffByUserId = new Map(callRoster.map(person => [String(person.userId), person.cameraOff]));
 
     return (
@@ -2486,6 +2494,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                     <strong>{localUserName} (You)</strong>
                                     <small>
                                         <span className="call-roster-status tone-ok">In call</span>
+                                        {isMuted ? ` · ${selfMutedByName ? `Muted by ${selfMutedByName}` : "Muted"}` : ""}
                                     </small>
                                 </span>
                             </div>
@@ -2494,8 +2503,14 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                 const name = person.user?.name || "Participant";
                                 const personAvatar = getAvatarSrc(person.user?.avatar || person.user?.profileImage || person.user?.image);
                                 const isActive = person.status === "joined" || person.status === "invited";
+                                const mutedDetail = person.status === "joined" && person.muted === true
+                                    ? (person.mutedBy && String(person.mutedBy) === String(currentUserId)
+                                        ? "Muted by you"
+                                        : person.mutedByName ? `Muted by ${person.mutedByName}` : "Muted")
+                                    : "";
                                 const detail = person.status === "removed" && person.removedByName
                                     ? `Removed by ${person.removedByName}`
+                                    : mutedDetail ? mutedDetail
                                     : person.addedByName && person.addedBy !== currentUserId
                                         ? `Added by ${person.addedByName}`
                                         : person.addedBy === currentUserId ? "Added by you" : "";

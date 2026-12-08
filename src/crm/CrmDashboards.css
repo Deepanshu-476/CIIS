@@ -1,0 +1,694 @@
+/* =====================================================================
+   CRM dashboards (Admin + Telecaller) — section-card layout.
+   Each section: coloured header bar with a "Go to" button, 2x2 KPI tiles
+   with a coloured left edge, then a bordered chart box.
+   ===================================================================== */
+
+.crmx-root {
+  --x-ink: #0f172a;
+  --x-ink-2: #334155;
+  --x-muted: #64748b;
+  --x-line: #e5e7eb;
+  --x-soft: #f8fafc;
+  font-family: 'CIIS Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--x-ink);
+}
+
+.crmx-root *,
+.crmx-root *::before,
+.crmx-root *::after {
+  box-sizing: border-box;
+}
+
+.crmx-root .crmx-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.crmx-root .crm-page-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.crmx-live {
+  font-size: 12px;
+  color: var(--x-muted);
+}
+
+/* ---------- Grid of sections ---------- */
+.crmx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+
+.crmx-grid > .span-2 {
+  grid-column: span 2;
+}
+
+/* ---------- Section card ---------- */
+.crmx-section {
+  --tone-a: #4f46e5;
+  --tone-b: #6366f1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid var(--x-line);
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.crmx-section.tone-indigo { --tone-a: #4338ca; --tone-b: #6366f1; }
+.crmx-section.tone-teal { --tone-a: #0e7490; --tone-b: #0891b2; }
+.crmx-section.tone-green { --tone-a: #15803d; --tone-b: #16a34a; }
+.crmx-section.tone-blue { --tone-a: #1d4ed8; --tone-b: #3b82f6; }
+.crmx-section.tone-purple { --tone-a: #7e22ce; --tone-b: #a855f7; }
+.crmx-section.tone-orange { --tone-a: #c2410c; --tone-b: #f97316; }
+
+.crmx-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, var(--tone-a), var(--tone-b));
+  color: #ffffff;
+}
+
+.crmx-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crmx-section-title svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.crmx-go,
+.crmx-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.crmx-go:hover,
+.crmx-tabs button:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.crmx-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.crmx-tabs button.active {
+  background: #ffffff;
+  color: var(--tone-a);
+}
+
+.crmx-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+
+/* ---------- KPI tiles ---------- */
+.crmx-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.crmx-tiles.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.crmx-tile {
+  --t: #4f46e5;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--x-line);
+  border-left: 4px solid var(--t);
+  border-radius: 8px;
+  background: #ffffff;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+}
+
+button.crmx-tile {
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+button.crmx-tile:hover {
+  background: var(--x-soft);
+}
+
+button.crmx-tile:active {
+  transform: scale(0.98);
+}
+
+.crmx-tile.tone-purple { --t: #7c3aed; }
+.crmx-tile.tone-indigo { --t: #4f46e5; }
+.crmx-tile.tone-green { --t: #16a34a; }
+.crmx-tile.tone-orange { --t: #f97316; }
+.crmx-tile.tone-cyan { --t: #0891b2; }
+.crmx-tile.tone-red { --t: #dc2626; }
+.crmx-tile.tone-blue { --t: #2563eb; }
+
+.crmx-tile-icon {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--t);
+  flex-shrink: 0;
+}
+
+.crmx-tile-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.crmx-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.crmx-tile-text strong {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--x-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+button.crmx-tile .crmx-tile-text strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.crmx-tile-text small {
+  font-size: 11.5px;
+  color: var(--x-ink-2);
+  line-height: 1.35;
+}
+
+.crmx-tile-text em {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.crmx-tile.tone-red .crmx-tile-text em { color: #b91c1c; }
+
+/* ---------- Chart box ---------- */
+.crmx-chart {
+  min-width: 0;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--x-line);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.crmx-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.crmx-chart h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--x-ink);
+}
+
+.crmx-mini-stats {
+  display: inline-flex;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--x-muted);
+}
+
+.crmx-mini-stats b {
+  color: var(--x-ink);
+}
+
+.crmx-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 2px 0 6px;
+  font-size: 11.5px;
+  color: var(--x-ink-2);
+}
+
+.crmx-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+
+.crmx-legend span[role='button'] {
+  cursor: pointer;
+}
+
+.crmx-legend span.is-dimmed {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+.crmx-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.crmx-chart-canvas {
+  width: 100%;
+  min-width: 0;
+}
+
+/* App-wide `* { max-width: 100% }` collapses recharts' 0px measuring
+   wrapper, which hides every chart. Undo it inside the chart only. */
+.crmx-root .recharts-responsive-container *,
+.crmx-root .recharts-wrapper,
+.crmx-root .recharts-surface {
+  max-width: none;
+}
+
+.crmx-empty {
+  margin: 0;
+  padding: 18px 8px;
+  font-size: 12.5px;
+  color: var(--x-muted);
+  text-align: center;
+}
+
+/* Donut + legend on the right */
+.crmx-donut {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.crmx-donut-chart {
+  min-width: 0;
+}
+
+.crmx-donut-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.crmx-donut-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.crmx-donut-legend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.crmx-donut-legend span {
+  flex: 1;
+  min-width: 0;
+  color: var(--x-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crmx-donut-legend b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Horizontal bars */
+.crmx-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crmx-bar-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.crmx-bar-row > span {
+  color: var(--x-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crmx-bar-row > i {
+  height: 8px;
+  border-radius: 999px;
+  background: #eef0f6;
+  overflow: hidden;
+}
+
+.crmx-bar-row > i > em {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #4f46e5;
+}
+
+.crmx-bar-row > b {
+  min-width: 34px;
+  text-align: right;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact table */
+.crmx-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--x-line);
+  border-radius: 8px;
+}
+
+.crmx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.crmx-table th {
+  padding: 8px 10px;
+  background: var(--x-soft);
+  color: var(--x-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.crmx-table td {
+  padding: 8px 10px;
+  border-top: 1px solid #f1f3f8;
+  color: var(--x-ink-2);
+  white-space: nowrap;
+}
+
+.crmx-table td.is-name {
+  font-weight: 700;
+  color: var(--x-ink);
+}
+
+.crmx-table td.is-good {
+  font-weight: 800;
+  color: #15803d;
+}
+
+.crmx-role {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #ecfeff;
+  color: #0e7490;
+  vertical-align: middle;
+}
+
+.crmx-role.role-manager,
+.crmx-role.role-admin {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+/* Lists (activity, schedule) */
+.crmx-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.crmx-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 2px;
+  border: none;
+  border-bottom: 1px solid #f1f3f8;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+.crmx-list-row:last-child {
+  border-bottom: none;
+}
+
+.crmx-list-row.is-button {
+  cursor: pointer;
+  border-radius: 8px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.crmx-list-row.is-button:hover {
+  background: var(--x-soft);
+}
+
+.crmx-list-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.crmx-list-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.crmx-list-icon.tone-green { background: #dcfce7; color: #16a34a; }
+.crmx-list-icon.tone-orange { background: #ffedd5; color: #ea580c; }
+
+.crmx-list-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.crmx-list-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--x-ink);
+}
+
+.crmx-list-text small {
+  font-size: 11.5px;
+  color: var(--x-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crmx-list-text small.is-note {
+  color: #92400e;
+}
+
+.crmx-list-row time {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--x-muted);
+}
+
+.crmx-list-row time.is-left {
+  min-width: 62px;
+  color: #c2410c;
+}
+
+.crmx-priority {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.crmx-priority.priority-high { background: #fee2e2; color: #b91c1c; }
+.crmx-priority.priority-medium { background: #fef3c7; color: #b45309; }
+.crmx-priority.priority-low { background: #dcfce7; color: #15803d; }
+
+/* Telecaller live desk underneath keeps its own design; small fixes only */
+.tcd-dashboard .rc-desk-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tcd-dashboard .rc-desk-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tcd-dashboard .haps-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tcd-dashboard .crmx-section .tc-trend-empty-state {
+  padding: 20px 8px;
+}
+
+/* ---------- Laptops ---------- */
+@media (max-width: 1280px) {
+  .crmx-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+  }
+
+  .crmx-grid > .wide-laptop {
+    grid-column: span 2;
+  }
+
+  .crmx-tiles.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Tablets ---------- */
+@media (max-width: 900px) {
+  .crmx-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .crmx-grid > .span-2,
+  .crmx-grid > .wide-laptop {
+    grid-column: auto;
+  }
+
+  .crmx-tiles.cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 640px) {
+  .crmx-root .crm-page-title {
+    font-size: 21px;
+  }
+
+  .crmx-tiles.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .crmx-tile {
+    padding: 9px 10px;
+  }
+
+  .crmx-tile-text strong {
+    font-size: 16px;
+  }
+
+  .crmx-donut {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .crmx-donut-legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .crmx-mini-stats {
+    width: 100%;
+  }
+
+  .tcd-dashboard .rc-btn-launch-workspace {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Bars + table side by side inside a wide section */
+.crmx-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1280px) {
+  .crmx-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

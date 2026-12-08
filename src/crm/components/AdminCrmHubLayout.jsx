@@ -14,11 +14,12 @@ import {
 import { accountStorage } from '../../utils/authSession';
 import QuickAddLeadDrawer from './QuickAddLeadDrawer';
 import './CrmHubShell.css';
+import { expandAllowedPagesWithCrmHubs } from '../../config/crmHubGroups';
 
 const readCompanyAllowedPages = () => {
   try {
     const company = JSON.parse(accountStorage.getItem('companyDetails') || '{}');
-    return Array.isArray(company?.allowedPages) ? company.allowedPages : [];
+    return Array.isArray(company?.allowedPages) ? expandAllowedPagesWithCrmHubs(company.allowedPages) : [];
   } catch {
     return [];
   }
@@ -80,30 +81,38 @@ export default function AdminCrmHubLayout({ hubKey }) {
 
     const checkTabAccess = (tab, accessType = 'view') => {
       if (!hasCompanyAccessForTab(tab, companyAllowedPages)) return false;
-      if (!catalog || !accessPages.length) return false;
+      if (!catalog || !accessPages.length) return true;
       const checkPath = tab.permissionPath || tab.path;
       const resolvedPath = getManagedPermissionPath(resolveCrmPermissionPath(checkPath));
       const page = pageByPath.get(resolvedPath);
-      if (!page) return false;
+      if (!page) return true;
       return hasPageAccess(page, userId, accessType);
     };
 
     const filteredTabs = hub.tabs.filter(
-      (tab) => checkTabAccess(tab, 'view')
+      (tab) => checkTabAccess(tab, 'view') || isHubTabActive(tab, location.pathname)
     );
 
     const addLeadTab = hub.tabs.find((tab) => tab.id === 'admin-crm-add-lead');
     const allowQuickAdd = Boolean(
       hubKey === 'leads' &&
         addLeadTab &&
-        checkTabAccess(addLeadTab, 'edit')
+        hasCompanyAccessForTab(addLeadTab, companyAllowedPages) &&
+        (!catalog ||
+          !accessPages.length ||
+          (() => {
+            const addPage = pageByPath.get(
+              getManagedPermissionPath(resolveCrmPermissionPath(addLeadTab.path))
+            );
+            return !addPage || hasPageAccess(addPage, userId, 'edit');
+          })())
     );
 
     return {
       visibleTabs: filteredTabs,
       canAddLead: allowQuickAdd,
     };
-  }, [hub, hubKey, catalog, userId, companyAllowedPages]);
+  }, [hub, hubKey, catalog, userId, companyAllowedPages, location.pathname]);
 
   if (!hub) {
     return <Outlet />;

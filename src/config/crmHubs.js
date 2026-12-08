@@ -352,23 +352,3 @@ export const findTelecallerHubForSlug = (slug) => {
   if (!normalized) return null;
   return TELECALLER_HUBS.find((hub) => hub.slugs.includes(normalized)) || null;
 };
-
-// Management screens group real page grants; group labels are never permission IDs.
-export const getCrmManagementGroup = (page = {}) => {
-  const id = String(page.id || page.pageKey || '').toLowerCase();
-  const path = normalizeHubPath(page.path || '').replace(/^\/(?!ciisuser\/)/, '/ciisuser/');
-  const adminHub = ADMIN_CRM_HUBS.find(hub => hub.tabs.some(tab =>
-    id === tab.id || isHubTabActive(tab, path)
-  ));
-  if (adminHub) return `Admin CRM · ${adminHub.name}`;
-  const telecallerPage = id.startsWith('admin-telecaller-') || path.startsWith('/ciisuser/telecaller/');
-  if (!telecallerPage) return '';
-  const slug = path.startsWith('/ciisuser/telecaller/')
-    ? path.split('/')[3]
-    : id.replace(/^admin-telecaller-/, '');
-  if (slug === 'call-workspace') return 'Admin Telecaller · Call Workspace';
-  if (slug === 'lead-detail') return 'Admin Telecaller · Lead Detail';
-  if (slug === 'add-lead') return 'Admin Telecaller · Call Workspace';
-  const hub = findTelecallerHubForSlug(slug);
-  return hub ? `Admin Telecaller · ${hub.name}` : '';
-};

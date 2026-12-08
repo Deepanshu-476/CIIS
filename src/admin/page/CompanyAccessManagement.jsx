@@ -45,8 +45,8 @@ import {
 } from "@mui/icons-material";
 import axiosInstance from "../../utils/axiosConfig";
 import { CRM_PAGES } from "../../config/crmPages";
-import { getCrmManagementGroup } from "../../config/crmHubs";
 import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
+import { collapseToCrmHubs, getHubSelectionState } from "../../config/crmHubGroups";
 import "./JobRoleManagement.css";
 
 const APP_ROUTES = [
@@ -478,13 +478,14 @@ export default function CompanyAccessManagement() {
 
   const groupedRoutes = useMemo(() => {
     const cleanSearch = search.trim().toLowerCase();
-    return APP_ROUTES.filter(route => {
+    // CRM pages show as their hubs (same as the sidebar); each hub keeps its page ids.
+    return collapseToCrmHubs(APP_ROUTES).filter(route => {
       if (!cleanSearch) return true;
-      return `${route.name} ${route.path} ${route.category} ${getCrmManagementGroup(route)}`.toLowerCase().includes(cleanSearch);
+      const memberText = (route._members || []).map(member => `${member.name} ${member.path}`).join(" ");
+      return `${route.name} ${route.path} ${route.category} ${memberText}`.toLowerCase().includes(cleanSearch);
     }).reduce((groups, route) => {
-      const group = getCrmManagementGroup(route) || route.category;
-      if (!groups[group]) groups[group] = [];
-      groups[group].push(route);
+      if (!groups[route.category]) groups[route.category] = [];
+      groups[route.category].push(route);
       return groups;
     }, {});
   }, [search]);
@@ -585,7 +586,7 @@ export default function CompanyAccessManagement() {
   };
 
   const toggleCategory = routes => {
-    const ids = routes.map(route => route.id);
+    const ids = routes.flatMap(route => route._memberIds || [route.id]);
     const allSelected = ids.every(id => selectedPages.includes(id));
     setSelectedPages(prev => {
       if (allSelected) return prev.filter(id => !ids.includes(id));
@@ -989,7 +990,9 @@ export default function CompanyAccessManagement() {
 
         <Stack spacing={2.5}>
           {Object.entries(groupedRoutes).map(([category, routes]) => {
-            const selectedCount = routes.filter(route => selectedPages.includes(route.id)).length;
+            const selectedCount = routes.filter(route => (
+              route._memberIds ? getHubSelectionState(route, selectedPages) === "all" : selectedPages.includes(route.id)
+            )).length;
             const categoryColor = categoryColors[category] || "#1976d2";
             return (
               <div className="JobRoleManagement-mobile-card" key={category}>
@@ -1013,11 +1016,11 @@ export default function CompanyAccessManagement() {
                     </button>
                   </div>
 
-                  <details open={!category.includes(' · ') || undefined}>
-                  <summary style={{ cursor: 'pointer', marginBottom: 10, color: '#475569', fontSize: 13 }}>Pages and access</summary>
                   <Grid container spacing={1.2}>
                     {routes.map(route => {
-                      const selected = selectedPages.includes(route.id);
+                      const hubState = route._memberIds ? getHubSelectionState(route, selectedPages) : null;
+                      const selected = hubState ? hubState === "all" : selectedPages.includes(route.id);
+                      const partial = hubState === "some";
                       const isDynamicDashboardOverview = route.id === "dashboard-overview";
                       return (
                         <Grid item xs={12} sm={6} lg={4} key={route.id}>
@@ -1032,7 +1035,7 @@ export default function CompanyAccessManagement() {
                             }}
                           >
                             <div
-                              onClick={() => togglePage(route.id)}
+                              onClick={() => (route._memberIds ? toggleCategory([route]) : togglePage(route.id))}
                               style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -1046,9 +1049,26 @@ export default function CompanyAccessManagement() {
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontWeight: 700, fontSize: "13px", color: selected ? "#0f172a" : "#475569" }}>
                                   {route.name}
+                                  {route._memberIds && (
+                                    <span
+                                      style={{
+                                        marginLeft: "6px",
+                                        padding: "1px 7px",
+                                        borderRadius: "999px",
+                                        background: partial ? "#fef3c7" : "#eef2ff",
+                                        color: partial ? "#b45309" : "#4338ca",
+                                        fontSize: "10px",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {partial
+                                        ? `${route._memberIds.filter(id => selectedPages.includes(id)).length}/${route.hubPageCount} pages`
+                                        : `${route.hubPageCount} ${route.hubPageCount === 1 ? "page" : "pages"}`}
+                                    </span>
+                                  )}
                                 </div>
                                 <div style={{ fontSize: "11px", color: "#94a3b8" }}>
-                                  /{route.path}
+                                  {route._memberIds ? route.path : `/${route.path}`}
                                 </div>
                               </div>
                               {isDynamicDashboardOverview && selected && (
@@ -1100,7 +1120,6 @@ export default function CompanyAccessManagement() {
                       );
                     })}
                   </Grid>
-                  </details>
 
                   {category === "main" && isDashboardSelected && (
                     <div

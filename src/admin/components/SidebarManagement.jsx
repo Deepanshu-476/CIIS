@@ -1,6 +1,5 @@
 import { accountStorage } from '../../utils/authSession';
 import { CRM_PAGES } from '../../config/crmPages';
-import { getCrmManagementGroup } from '../../config/crmHubs';
 import React, { useState, useEffect } from 'react';
 import axios from "../../utils/axiosConfig";
 import axiosInstance from "../../utils/axiosConfig";
@@ -8,7 +7,8 @@ import Swal from 'sweetalert2';
 import './SidebarManagement.css';
 import CIISLoader from '../../Loader/CIISLoader';
 import { getCurrentUserId, getPageAccessUserIds, getStoredUser, getUserIds, loadPagePermission } from "../../utils/pageAccess";
-import { TELECALLER_PAGES, hasTelecallerCompanyAccess } from "../../crm/telecaller/telecallerPages";
+import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
+import { collapseToCrmHubs, getHubSelectionState } from '../../config/crmHubGroups';
 
 
 const APP_ROUTES = [
@@ -69,7 +69,8 @@ const APP_ROUTES = [
   { path: 'support-operations', name: 'Support Operations', icon: 'Wrench', category: 'administration' },
   { path: 'feedback-questionnaire', name: 'Feedback / Questionnaire', icon: 'MessageSquareQuote', category: 'administration' },
   ...CRM_PAGES.map((page, index) => ({ ...page, icon: page.icon || 'Gauge', order: 24.6 + index / 100 })),
-  ...TELECALLER_PAGES.map(page => ({ ...page, path: page.path.replace('/ciisUser/', '') })),
+  ...TELECALLER_PAGES.filter(page => !['call-workspace', 'lead-detail'].includes(page.slug))
+    .map(page => ({ ...page, path: page.path.replace('/ciisUser/', '') })),
 ];
 
 
@@ -260,8 +261,6 @@ const isRouteAllowedForCompany = (route, company) => {
   if (allowedPages.length === 0) return true;
 
   const allowedSet = new Set(allowedPages.map(normalizeAccessKey).filter(Boolean));
-  if (route.category === 'admin-crm' && (allowedSet.has('crm') || allowedSet.has('admin-crm'))) return true;
-  if (route.category === 'admin-telecaller' && hasTelecallerCompanyAccess(route, company)) return true;
   const routeKeys = new Set([...getRouteAccessKeys(route)].map(normalizeAccessKey).filter(Boolean));
   return [...routeKeys].some(key => allowedSet.has(key));
 };
@@ -966,8 +965,37 @@ const SidebarManagement = () => {
   };
 
 
-  const handleSelectAllCategory = (category, visiblePages) => {
-    const categoryPages = visiblePages || filteredAvailablePages.filter(page => (getCrmManagementGroup(page) || page.category) === category);
+  // A CRM hub stands for several pages: select or clear all of them together.
+  const handleHubToggle = (memberIds) => {
+    setSelectedItems(prev => {
+      const allSelected = memberIds.every(id => prev.includes(id));
+      if (allSelected) {
+        setItemOrders(orders => {
+          const next = { ...orders };
+          memberIds.forEach(id => delete next[id]);
+          return next;
+        });
+        return prev.filter(id => !memberIds.includes(id));
+      }
+      setItemOrders(orders => {
+        const next = { ...orders };
+        let maxOrder = Object.values(next).reduce((max, val) => Math.max(max, val), 0);
+        maxOrder += 1;
+        memberIds.forEach(id => {
+          if (!next[id]) next[id] = maxOrder;
+        });
+        return next;
+      });
+      return [...new Set([...prev, ...memberIds])];
+    });
+  };
+
+  const isEntrySelected = (page) => (
+    page._memberIds ? getHubSelectionState(page, selectedItems) === 'all' : selectedItems.includes(page.id)
+  );
+
+  const handleSelectAllCategory = (category) => {
+    const categoryPages = filteredAvailablePages.filter(page => page.category === category);
     const categoryIds = categoryPages.map(page => page.id);
 
     setSelectedItems(prev => {
@@ -1000,7 +1028,7 @@ const SidebarManagement = () => {
   const toggleCategory = (category) => {
     setExpandedCategories(prev => ({
       ...prev,
-      [category]: !(prev[category] ?? true)
+      [category]: !prev[category]
     }));
   };
 
@@ -1030,12 +1058,11 @@ const SidebarManagement = () => {
     });
   }, [filteredAvailablePages]);
 
-  const groupedPages = filteredAvailablePages.reduce((acc, page) => {
-    const group = getCrmManagementGroup(page) || page.category;
-    if (!acc[group]) {
-      acc[group] = [];
+  const groupedPages = collapseToCrmHubs(filteredAvailablePages).reduce((acc, page) => {
+    if (!acc[page.category]) {
+      acc[page.category] = [];
     }
-    acc[group].push(page);
+    acc[page.category].push(page);
     return acc;
   }, {});
 
@@ -1842,17 +1869,14 @@ const SidebarManagement = () => {
                     const filteredCategoryPages = searchTerm
                       ? pages.filter(page =>
                         page.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        page.path.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        category.toLowerCase().includes(searchTerm.toLowerCase())
+                        page.path.toLowerCase().includes(searchTerm.toLowerCase())
                       )
                       : pages;
 
                     if (filteredCategoryPages.length === 0) return null;
 
-                    const isExpanded = Boolean(searchTerm.trim()) || (expandedCategories[category] ?? true);
-                    const categorySelectedCount = filteredCategoryPages.filter(page =>
-                      selectedItems.includes(page.id)
-                    ).length;
+                    const isExpanded = expandedCategories[category] !== false;
+                    const categorySelectedCount = filteredCategoryPages.filter(isEntrySelected).length;
                     const isAllSelected = categorySelectedCount === filteredCategoryPages.length;
 
                     return (
@@ -1877,7 +1901,7 @@ const SidebarManagement = () => {
                             className="SidebarManagement-category-select-btn"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleSelectAllCategory(category, filteredCategoryPages);
+                              handleSelectAllCategory(category);
                             }}
                           >
                             {isAllSelected ? 'Deselect All' : 'Select All'}
@@ -1888,12 +1912,15 @@ const SidebarManagement = () => {
                         {isExpanded && (
                           <div className="SidebarManagement-category-items-grid">
                             {filteredCategoryPages.map((page) => {
-                              const isSelected = selectedItems.includes(page.id);
+                              const hubState = page._memberIds ? getHubSelectionState(page, selectedItems) : null;
+                              const isSelected = hubState ? hubState === 'all' : selectedItems.includes(page.id);
+                              const isPartial = hubState === 'some';
+                              const orderKey = page._memberIds ? page._memberIds[0] : page.id;
                               return (
                                 <div
                                   key={page.id}
-                                  className={`SidebarManagement-menu-item ${isSelected ? 'SidebarManagement-menu-item-selected' : ''}`}
-                                  onClick={() => handleMenuItemToggle(page.id)}
+                                  className={`SidebarManagement-menu-item ${isSelected ? 'SidebarManagement-menu-item-selected' : ''} ${page._memberIds ? 'SidebarManagement-menu-item-hub' : ''} ${isPartial ? 'SidebarManagement-menu-item-partial' : ''}`}
+                                  onClick={() => (page._memberIds ? handleHubToggle(page._memberIds) : handleMenuItemToggle(page.id))}
                                 >
                                   {isSelected && (
                                     <div className="SidebarManagement-menu-item-check">✓</div>
@@ -1903,6 +1930,7 @@ const SidebarManagement = () => {
                                       <input
                                         type="checkbox"
                                         checked={isSelected}
+                                        ref={el => { if (el) el.indeterminate = isPartial; }}
                                         onChange={() => { }}
                                         className="SidebarManagement-menu-item-checkbox-input"
                                       />
@@ -1911,7 +1939,12 @@ const SidebarManagement = () => {
                                       {getIconHtml(page.icon)}
                                     </div>
                                     <div className="SidebarManagement-menu-item-details">
-                                      <span className="SidebarManagement-menu-item-name">{page.name}</span>
+                                      <span className="SidebarManagement-menu-item-name">
+                                        {page.name}
+                                        {page._memberIds && (
+                                          <span className="SidebarManagement-hub-count">{page.hubPageCount} {page.hubPageCount === 1 ? 'page' : 'pages'}</span>
+                                        )}
+                                      </span>
                                       <span className="SidebarManagement-menu-item-path">{page.path}</span>
                                     </div>
                                     {isSelected && (
@@ -1930,13 +1963,15 @@ const SidebarManagement = () => {
                                         <input
                                           type="number"
                                           min="1"
-                                          value={itemOrders[page.id] || ''}
+                                          value={itemOrders[orderKey] || ''}
                                           onChange={(e) => {
                                             const val = parseInt(e.target.value, 10);
-                                            setItemOrders(prev => ({
-                                              ...prev,
-                                              [page.id]: isNaN(val) ? '' : val
-                                            }));
+                                            const ids = page._memberIds || [page.id];
+                                            setItemOrders(prev => {
+                                              const next = { ...prev };
+                                              ids.forEach(id => { next[id] = isNaN(val) ? '' : val; });
+                                              return next;
+                                            });
                                           }}
                                           style={{
                                             width: 44,

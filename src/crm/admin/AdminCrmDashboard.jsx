@@ -11,6 +11,7 @@ import {
   FiClock,
   FiEye,
   FiFilter,
+  FiInfo,
   FiMic,
   FiPhoneCall,
   FiPhoneIncoming,
@@ -53,6 +54,7 @@ import {
 } from '../../utils/pageAccess';
 import { resolveCrmPermissionPath } from '../../config/crmPages';
 import './AdminCrmDashboard.css';
+import '../CrmReferenceTheme.css';
 
 const RANGE_OPTIONS = [
   { key: 'today', label: 'Today' },
@@ -126,6 +128,21 @@ const formatCallStatus = (status = '') => {
   if (normalized === 'rejected') return { label: 'Rejected', tone: 'rose' };
   return { label: status || 'Logged', tone: 'slate' };
 };
+
+function InfoTip({ text }) {
+  return (
+    <span
+      className="rcrm-info"
+      tabIndex={0}
+      role="note"
+      aria-label={text}
+      data-tip={text}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <FiInfo size={11} />
+    </span>
+  );
+}
 
 function DeltaBadge({ pct, label }) {
   const value = Number(pct) || 0;
@@ -575,116 +592,10 @@ export default function AdminCrmDashboard() {
         </div>
       )}
 
-      {/* Row 1: 4 Compact Vibrant KPI Cards */}
-      <section className="rcrm-kpi-grid-4" aria-label="Key CRM metrics">
-        {loading ? (
-          Array.from({ length: 4 }).map((_, idx) => (
-            <div className="rcrm-kpi-card rcrm-sk-card" key={idx}>
-              <div className="rcrm-sk rcrm-sk-sm" />
-              <div className="rcrm-sk rcrm-sk-lg" />
-              <div className="rcrm-sk rcrm-sk-md" />
-            </div>
-          ))
-        ) : (
-          <>
-            <button
-              type="button"
-              className="rcrm-kpi-card"
-              onClick={() => navigate('/ciisUser/crm/admin/call-history')}
-            >
-              <div className="rcrm-kpi-head">
-                <span className="rcrm-kpi-label">Total Calls</span>
-                <span className="rcrm-kpi-icon tone-blue">
-                  <FiPhoneCall size={15} />
-                </span>
-              </div>
-              <div className="rcrm-kpi-val-row">
-                <span className="rcrm-kpi-val">{(metrics.totalCalls ?? 0).toLocaleString()}</span>
-                <DeltaBadge pct={metrics.callsDeltaPct} label={metrics.deltaLabel} />
-              </div>
-              <div className="rcrm-kpi-foot">
-                <span>Out: {metrics.outboundCalls ?? 0} · In: {metrics.inboundCalls ?? 0}</span>
-                <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
-              </div>
-              <KpiWave color="#2563eb" />
-            </button>
-
-            <button
-              type="button"
-              className="rcrm-kpi-card"
-              onClick={() => navigate('/ciisUser/crm/admin/call-overview')}
-            >
-              <div className="rcrm-kpi-head">
-                <span className="rcrm-kpi-label">Connect Ratio</span>
-                <span className="rcrm-kpi-icon tone-emerald">
-                  <FiUserCheck size={15} />
-                </span>
-              </div>
-              <div className="rcrm-kpi-val-row">
-                <div className="rcrm-ring-wrap">
-                  <ConnectRing pct={connectRatio} />
-                  <span className="rcrm-kpi-val">{connectRatio}%</span>
-                </div>
-                <span className="rcrm-pill pill-emerald">{metrics.missedCalls ?? 0} missed</span>
-              </div>
-              <div className="rcrm-kpi-foot">
-                <span>{metrics.answeredCalls ?? 0} answered · {metrics.deltaLabel || 'live'}</span>
-                <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
-              </div>
-              <KpiWave color="#16a34a" />
-            </button>
-
-            <button
-              type="button"
-              className="rcrm-kpi-card"
-              onClick={() => navigate('/ciisUser/crm/reports/calls')}
-            >
-              <div className="rcrm-kpi-head">
-                <span className="rcrm-kpi-label">Total Talk Time</span>
-                <span className="rcrm-kpi-icon tone-violet">
-                  <FiClock size={15} />
-                </span>
-              </div>
-              <div className="rcrm-kpi-val-row">
-                <span className="rcrm-kpi-val">{formatDuration(metrics.totalTalkTimeSeconds)}</span>
-                <span className="rcrm-pill pill-blue">{formatDuration(metrics.todaysTalkTimeSeconds)} today</span>
-              </div>
-              <div className="rcrm-kpi-foot">
-                <span>Avg {formatDuration(metrics.avgCallDurationSeconds)} / connected</span>
-                <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
-              </div>
-              <KpiWave color="#9333ea" />
-            </button>
-
-            <button
-              type="button"
-              className="rcrm-kpi-card"
-              onClick={() => navigate('/ciisUser/crm/admin/all-leads')}
-            >
-              <div className="rcrm-kpi-head">
-                <span className="rcrm-kpi-label">Leads &amp; Won</span>
-                <span className="rcrm-kpi-icon tone-indigo">
-                  <FiUsers size={15} />
-                </span>
-              </div>
-              <div className="rcrm-kpi-val-row">
-                <span className="rcrm-kpi-val">{(metrics.totalLeads ?? 0).toLocaleString()}</span>
-                <span className="rcrm-pill pill-emerald">{metrics.conversionRate || '0%'} won</span>
-              </div>
-              <div className="rcrm-kpi-foot">
-                <span>{metrics.convertedLeads ?? 0} converted · <DeltaBadge pct={metrics.leadsDeltaPct} label={metrics.deltaLabel} /></span>
-                <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
-              </div>
-              <KpiWave color="#667eea" />
-            </button>
-          </>
-        )}
-      </section>
-
       {/* Row 2: Conditional Action Alerts Strip */}
       {hasActionAlerts && (
-        <section className="rcrm-alerts-bar" aria-label="Attention queues">
-          <span className="rcrm-alerts-label">Needs Attention</span>
+        <section className="rcrm-alerts-bar rcrm-attention" aria-label="Attention queues">
+          <span className="rcrm-alerts-label"><FiAlertTriangle size={14} /> Needs Attention Today</span>
           <div className="rcrm-alerts-chips">
             {overdueCount > 0 && (
               <button
@@ -779,9 +690,118 @@ export default function AdminCrmDashboard() {
                 30D Trend
               </button>
             </div>
+            <button type="button" className="rcrm-go-btn" onClick={() => navigate('/ciisUser/crm/admin/call-history')}>
+              Go to <FiArrowRight size={12} />
+            </button>
           </div>
 
           <div className="rcrm-card-body rcrm-chart-card-body">
+            {/* Row 1: 4 Compact Vibrant KPI Cards */}
+            <section className="rcrm-kpi-grid-4 rcrm-in-section" aria-label="Key CRM metrics">
+              {loading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <div className="rcrm-kpi-card rcrm-sk-card" key={idx}>
+                    <div className="rcrm-sk rcrm-sk-sm" />
+                    <div className="rcrm-sk rcrm-sk-lg" />
+                    <div className="rcrm-sk rcrm-sk-md" />
+                  </div>
+                ))
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="rcrm-kpi-card"
+                    onClick={() => navigate('/ciisUser/crm/admin/call-history')}
+                  >
+                    <div className="rcrm-kpi-head">
+                      <span className="rcrm-kpi-label">Total Calls <InfoTip text="All calls logged in the selected period (outbound + inbound)." /></span>
+                      <span className="rcrm-kpi-icon tone-blue">
+                        <FiPhoneCall size={15} />
+                      </span>
+                    </div>
+                    <div className="rcrm-kpi-val-row">
+                      <span className="rcrm-kpi-val">{(metrics.totalCalls ?? 0).toLocaleString()}</span>
+                      <DeltaBadge pct={metrics.callsDeltaPct} label={metrics.deltaLabel} />
+                    </div>
+                    <div className="rcrm-kpi-foot">
+                      <span>Out: {Number(metrics.outboundCalls ?? 0).toLocaleString()} · In: {Number(metrics.inboundCalls ?? 0).toLocaleString()}</span>
+                      <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
+                    </div>
+                    <KpiWave color="#2563eb" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="rcrm-kpi-card"
+                    onClick={() => navigate('/ciisUser/crm/admin/call-overview')}
+                  >
+                    <div className="rcrm-kpi-head">
+                      <span className="rcrm-kpi-label">Connect Ratio <InfoTip text="Share of calls that were answered. Higher is better." /></span>
+                      <span className="rcrm-kpi-icon tone-emerald">
+                        <FiUserCheck size={15} />
+                      </span>
+                    </div>
+                    <div className="rcrm-kpi-val-row">
+                      <div className="rcrm-ring-wrap">
+                        <ConnectRing pct={connectRatio} />
+                        <span className="rcrm-kpi-val">{connectRatio}%</span>
+                      </div>
+                      <span className="rcrm-pill pill-rose">{Number(metrics.missedCalls ?? 0).toLocaleString()} missed</span>
+                    </div>
+                    <div className="rcrm-kpi-foot">
+                      <span>{Number(metrics.answeredCalls ?? 0).toLocaleString()} answered · {metrics.deltaLabel || 'live'}</span>
+                      <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
+                    </div>
+                    <KpiWave color="#16a34a" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="rcrm-kpi-card"
+                    onClick={() => navigate('/ciisUser/crm/reports/calls')}
+                  >
+                    <div className="rcrm-kpi-head">
+                      <span className="rcrm-kpi-label">Total Talk Time <InfoTip text="Total time spent talking on connected calls." /></span>
+                      <span className="rcrm-kpi-icon tone-violet">
+                        <FiClock size={15} />
+                      </span>
+                    </div>
+                    <div className="rcrm-kpi-val-row">
+                      <span className="rcrm-kpi-val">{formatDuration(metrics.totalTalkTimeSeconds)}</span>
+                      <span className="rcrm-pill pill-blue">{formatDuration(metrics.todaysTalkTimeSeconds)} today</span>
+                    </div>
+                    <div className="rcrm-kpi-foot">
+                      <span>Avg {formatDuration(metrics.avgCallDurationSeconds)} / connected</span>
+                      <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
+                    </div>
+                    <KpiWave color="#9333ea" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="rcrm-kpi-card"
+                    onClick={() => navigate('/ciisUser/crm/admin/all-leads')}
+                  >
+                    <div className="rcrm-kpi-head">
+                      <span className="rcrm-kpi-label">Leads &amp; Won <InfoTip text="Total leads and the share converted to customers." /></span>
+                      <span className="rcrm-kpi-icon tone-indigo">
+                        <FiUsers size={15} />
+                      </span>
+                    </div>
+                    <div className="rcrm-kpi-val-row">
+                      <span className="rcrm-kpi-val">{(metrics.totalLeads ?? 0).toLocaleString()}</span>
+                      <span className="rcrm-pill pill-emerald">{metrics.conversionRate || '0%'} won</span>
+                    </div>
+                    <div className="rcrm-kpi-foot">
+                      <span>{Number(metrics.convertedLeads ?? 0).toLocaleString()} converted · <DeltaBadge pct={metrics.leadsDeltaPct} label={metrics.deltaLabel} /></span>
+                      <FiArrowUpRight size={13} className="rcrm-kpi-arrow" />
+                    </div>
+                    <KpiWave color="#667eea" />
+                  </button>
+                </>
+              )}
+            </section>
+
             {loading ? (
               <div className="rcrm-sk rcrm-sk-chart" />
             ) : leftTab === 'agents' ? (
@@ -790,16 +810,16 @@ export default function AdminCrmDashboard() {
                   <div className="rcrm-mini-stats-3">
                     <div className="rcrm-mini-stat">
                       <span className="rcrm-mini-label">
-                        <i style={{ background: '#667eea' }} /> Calls
+                        <i style={{ background: '#667eea' }} /> Team Calls
                       </span>
                       <div className="rcrm-mini-val-row">
                         <strong>{agentSummary.calls.toLocaleString()}</strong>
-                        <span className="rcrm-pill pill-blue">{agentChartData.length} active</span>
+                        <span className="rcrm-pill pill-blue">top {agentChartData.length} callers</span>
                       </div>
                     </div>
                     <div className="rcrm-mini-stat">
                       <span className="rcrm-mini-label">
-                        <i style={{ background: '#16a34a' }} /> Connected
+                        <i style={{ background: '#16a34a' }} /> Team Connected
                       </span>
                       <div className="rcrm-mini-val-row">
                         <strong>{agentSummary.connected.toLocaleString()}</strong>
@@ -858,7 +878,7 @@ export default function AdminCrmDashboard() {
                           />
                           <YAxis
                             allowDecimals={false}
-                            width={34}
+                            width={42}
                             tick={{ fontSize: 11, fill: '#64748b' }}
                             axisLine={false}
                             tickLine={false}
@@ -952,7 +972,7 @@ export default function AdminCrmDashboard() {
                       <BarChart data={pipelineData} margin={{ top: 22, right: 12, left: -12, bottom: 2 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e6edf8" vertical={false} />
                         <XAxis dataKey="name" tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} axisLine={false} tickLine={false} interval={0} />
-                        <YAxis allowDecimals={false} width={34} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <YAxis allowDecimals={false} width={42} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                         <Tooltip content={<ChartTooltipCard />} cursor={{ fill: 'rgba(102, 126, 234, 0.06)', radius: 8 }} />
                         <Bar
                           dataKey="value"
@@ -1023,13 +1043,13 @@ export default function AdminCrmDashboard() {
                             <stop offset="95%" stopColor="#16a34a" stopOpacity={0} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e6edf8" vertical={false} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e6edf8" />
                         <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} interval={range === '7d' ? 0 : 4} />
-                        <YAxis allowDecimals={false} width={34} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <YAxis allowDecimals={false} width={42} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
                         <Tooltip content={<ChartTooltipCard />} />
-                        <Area type="monotone" dataKey="calls" name="Calls" stroke="#667eea" strokeWidth={2.4} fill="url(#rcrmTrendCalls)" activeDot={{ r: 5 }} />
-                        <Area type="monotone" dataKey="leads" name="Leads" stroke="#16a34a" strokeWidth={2.2} fill="url(#rcrmTrendLeads)" activeDot={{ r: 4 }} />
-                        <Area type="monotone" dataKey="followUps" name="Follow-Ups" stroke="#f59e0b" strokeWidth={1.9} fillOpacity={0} activeDot={{ r: 4 }} />
+                        <Area type="monotone" dataKey="calls" name="Calls" stroke="#667eea" strokeWidth={2.4} fill="url(#rcrmTrendCalls)" dot={{ r: 2.5, fill: "#667eea" }} activeDot={{ r: 5 }} />
+                        <Area type="monotone" dataKey="leads" name="Leads" stroke="#16a34a" strokeWidth={2.2} fill="url(#rcrmTrendLeads)" dot={{ r: 2.5, fill: "#16a34a" }} activeDot={{ r: 4 }} />
+                        <Area type="monotone" dataKey="followUps" name="Follow-Ups" stroke="#f59e0b" strokeWidth={1.9} fillOpacity={0} dot={{ r: 2.5, fill: "#f59e0b" }} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -1084,6 +1104,9 @@ export default function AdminCrmDashboard() {
                 Sources ({sourcePerformance.length})
               </button>
             </div>
+            <button type="button" className="rcrm-go-btn" onClick={() => navigate('/ciisUser/crm/admin/call-overview')}>
+              Go to <FiArrowRight size={12} />
+            </button>
           </div>
 
           <div className="rcrm-card-body rcrm-donut-split-body">
@@ -1124,12 +1147,12 @@ export default function AdminCrmDashboard() {
                           </PieChart>
                         </ResponsiveContainer>
                         <div className="rcrm-donut-center">
-                          <strong>{totalCallBreakdownCount.toLocaleString()}</strong>
-                          <span>Calls</span>
+                          <strong>{connectRatio}%</strong>
+                          <span>Connected</span>
                         </div>
                       </div>
-                      <span className="rcrm-pill pill-emerald">
-                        {connectRatio}% connected
+                      <span className="rcrm-pill pill-slate">
+                        {totalCallBreakdownCount.toLocaleString()} calls logged
                       </span>
                     </div>
 
@@ -1232,11 +1255,14 @@ export default function AdminCrmDashboard() {
       {/* Row 4: Real-Time Team Calling Monitor */}
       <section className="rcrm-card rcrm-team-card">
         <div className="rcrm-card-header">
-          <div>
+          <div className="rcrm-card-title-wrap">
+            <span className="rcrm-card-icon" aria-hidden="true"><FiUsers size={16} /></span>
+            <div>
             <h2 className="rcrm-card-title">Team Calling Monitor</h2>
             <p className="rcrm-card-sub">
               Live telecaller activity, connect efficiency, talk time, and conversions — click Inspect for agent drill-down
             </p>
+            </div>
           </div>
 
           <div className="rcrm-team-controls">
@@ -1414,9 +1440,12 @@ export default function AdminCrmDashboard() {
           {showFollowUpCard && (
             <article className="rcrm-card">
               <div className="rcrm-card-header">
-                <div>
+                <div className="rcrm-card-title-wrap">
+                  <span className="rcrm-card-icon" aria-hidden="true"><FiCalendar size={16} /></span>
+                  <div>
                   <h2 className="rcrm-card-title">Today&apos;s Follow-Up Queue ({todaysSchedule.length})</h2>
                   <p className="rcrm-card-sub">Callbacks scheduled for today</p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1455,9 +1484,12 @@ export default function AdminCrmDashboard() {
           {showRecentCallsCard && (
             <article className="rcrm-card">
               <div className="rcrm-card-header">
-                <div>
+                <div className="rcrm-card-title-wrap">
+                  <span className="rcrm-card-icon" aria-hidden="true"><FiMic size={16} /></span>
+                  <div>
                   <h2 className="rcrm-card-title">Recent Calls &amp; Recordings ({recentActivities.length})</h2>
                   <p className="rcrm-card-sub">Latest calls logged — listen to recordings directly here</p>
+                  </div>
                 </div>
                 <button
                   type="button"

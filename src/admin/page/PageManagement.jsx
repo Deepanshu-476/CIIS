@@ -3,8 +3,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import axios from "../../utils/axiosConfig";
 import { invalidateGetCache } from "../../utils/axiosConfig";
 import { invalidatePagePermissionCache } from "../../utils/pageAccess";
-import { getCrmManagementGroup } from "../../config/crmHubs";
 import CIISLoader from "../../Loader/CIISLoader";
+import { collapseToCrmHubs, findCrmHubGroup, mergeHubPagePermissions } from "../../config/crmHubGroups";
 import {
   AssignmentIndOutlined,
   CalendarMonthOutlined,
@@ -581,12 +581,7 @@ const PageManagement = () => {
     } catch (error) {
       console.error("Failed to load page management data:", error);
       setPages([]);
-      setMessage({
-        type: "error",
-        retryLoad: true,
-        text: error.response?.data?.error || error.response?.data?.message ||
-          (error.response ? "Failed to load page permissions." : "Cannot reach the API. Retry when the connection is available."),
-      });
+      setMessage({ type: "error", text: error.response?.data?.error || "Failed to load page permissions." });
     } finally {
       setLoading(false);
     }
@@ -670,7 +665,22 @@ const PageManagement = () => {
     setEditorContextLoaded(true);
   };
 
+  // For a CRM hub, the editor shows everyone who can open any page of the hub,
+  // so saving never takes a page away from someone who had it before.
   const ensurePageDetails = async (page) => {
+    const detailed = await ensureSinglePageDetails(page);
+    if (!detailed) return detailed;
+    const group = findCrmHubGroup(detailed);
+    if (!group) return detailed;
+    const mates = pages.filter(
+      (item) => item.pageKey !== detailed.pageKey && findCrmHubGroup(item)?.key === group.key
+    );
+    if (!mates.length) return detailed;
+    const loadedMates = (await Promise.all(mates.map((mate) => ensureSinglePageDetails(mate)))).filter(Boolean);
+    return { ...mergeHubPagePermissions(detailed, loadedMates), _detailsLoaded: true };
+  };
+
+  const ensureSinglePageDetails = async (page) => {
     if (!page) return null;
     if (page._detailsLoaded) return page;
     setDetailLoadingKey(page.pageKey);
@@ -690,10 +700,23 @@ const PageManagement = () => {
 
   useEffect(() => {
     if (!selectedPage) return;
-    setActiveTab("view");
+    // The access dialog picks its own tab and ticks that tab's users; switching
+    // to "view" here while it opens left existing users unticked, and saving
+    // then removed them.
+    if (!addUsersOpen) setActiveTab("view");
+    if (findCrmHubGroup(selectedPage)) {
+      let active = true;
+      ensurePageDetails(selectedPage).then((merged) => {
+        if (active && merged) applyDraftFromPage(merged);
+      });
+      return () => {
+        active = false;
+      };
+    }
     if (selectedPage._detailsLoaded) {
       applyDraftFromPage(selectedPage);
     }
+    return undefined;
   }, [selectedPage?.pageKey]);
 
   useEffect(() => {
@@ -714,7 +737,7 @@ const PageManagement = () => {
   const filteredPages = useMemo(() => {
     const query = pageSearch.trim().toLowerCase();
     return pages.filter((page) => {
-      const searchMatch = !query || `${page.name} ${page.path} ${page.pageKey} ${getCrmManagementGroup(page)}`.toLowerCase().includes(query);
+      const searchMatch = !query || `${page.name} ${page.path} ${page.pageKey}`.toLowerCase().includes(query);
       const permissionMatch = permissionTypeFilter === "all" || page.permissionPattern === permissionTypeFilter;
       const accessScopeKey = accessScopeFilter === "all-users" ? "all" : accessScopeFilter;
       const accessScopeMatch = accessScopeFilter === "all" || getPageAccessScopeCategory(page) === accessScopeKey;
@@ -723,6 +746,24 @@ const PageManagement = () => {
     });
   }, [accessScopeFilter, pageSearch, pages, permissionTypeFilter, statusFilter]);
 
+  // CRM pages are listed as their hubs, like the sidebar. A hub row opens its
+  // first page; saving copies the same permissions to every page of the hub.
+  const visiblePages = useMemo(
+    () => collapseToCrmHubs(filteredPages, (page) => page.pageKey),
+    [filteredPages]
+  );
+
+  const getHubPages = (page) => {
+    const group = findCrmHubGroup(page);
+    if (!group) return null;
+    return pages.filter((item) => findCrmHubGroup(item)?.key === group.key);
+  };
+
+  const getHubLabel = (group) => `${group.category === "admin-telecaller" ? "Telecaller" : "CRM"} · ${group.name}`;
+  const getDisplayName = (page) => {
+    const group = findCrmHubGroup(page);
+    return group ? getHubLabel(group) : page?.name || "";
+  };
 
   const jobRoleNameById = useMemo(() => {
     const map = new Map();
@@ -1125,18 +1166,34 @@ const PageManagement = () => {
         ],
       };
 
-      const res = await axios.put(`/page-permissions/${workingPage.pageKey}`, payload);
-      invalidateGetCache("/page-permissions");
-      invalidatePagePermissionCache(workingPage.path);
-      window.dispatchEvent(new Event("ciis:page-permissions-refresh"));
-      const updatedPage = normalizePage({ ...(res.data?.page || workingPage), _detailsLoaded: true });
+      const hubPages = getHubPages(workingPage);
+      const otherHubPages = (hubPages || []).filter((page) => page.pageKey !== workingPage.pageKey);
 
+      const res = await axios.put(`/page-permissions/${workingPage.pageKey}`, payload);
+      const updatedPage = normalizePage({ ...(res.data?.page || workingPage), _detailsLoaded: true });
+      const updatedPages = [updatedPage];
+
+      for (const hubPage of otherHubPages) {
+        const hubRes = await axios.put(`/page-permissions/${hubPage.pageKey}`, payload);
+        updatedPages.push(normalizePage({ ...(hubRes.data?.page || hubPage), _detailsLoaded: true }));
+      }
+
+      invalidateGetCache("/page-permissions");
+      updatedPages.forEach((page) => invalidatePagePermissionCache(page.path));
+      window.dispatchEvent(new Event("ciis:page-permissions-refresh"));
+
+      const updatedByKey = new Map(updatedPages.map((page) => [page.pageKey, page]));
       setPages((prev) =>
-        prev.map((page) => (page.pageKey === updatedPage.pageKey ? { ...page, ...updatedPage } : page))
+        prev.map((page) => (updatedByKey.has(page.pageKey) ? { ...page, ...updatedByKey.get(page.pageKey) } : page))
       );
       setDraftUserScopes(buildScopeMapByTab(updatedPage.userAccessScopes));
       setSelectedPageKey(updatedPage.pageKey);
-      setMessage({ type: "success", text: "Page permissions saved successfully." });
+      setMessage({
+        type: "success",
+        text: otherHubPages.length
+          ? `Permissions saved for all ${updatedPages.length} pages of ${getDisplayName(workingPage)}.`
+          : "Page permissions saved successfully.",
+      });
     } catch (error) {
       console.error("Failed to save page permissions:", error);
       setMessage({ type: "error", text: error.response?.data?.error || "Unable to save page permissions." });
@@ -1245,7 +1302,6 @@ const PageManagement = () => {
         {message && (
           <div className={`pm-message pm-message-${message.type}`}>
             {message.text}
-            {message.retryLoad && <button type="button" className="pm-outline-btn" onClick={loadData} disabled={loading}>Retry</button>}
           </div>
         )}
 
@@ -1356,11 +1412,14 @@ const PageManagement = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredPages.length ? (
-                  filteredPages.map((page) => {
+                {visiblePages.length ? (
+                  visiblePages.map((page) => {
+                    const realPage = page._members ? page._members[0] : page;
                     const Icon = getPageTitleIcon(page.pageKey);
                     const metrics = getPagePermissionMetric(page);
-                    const isSelected = selectedPageKey === page.pageKey;
+                    const isSelected = page._memberIds
+                      ? page._memberIds.includes(selectedPageKey)
+                      : selectedPageKey === page.pageKey;
                     const accessScopeLabel = getPageAccessScopeLabel(page);
                     const accessOptions = getPageAccessTypeOptions(page);
                     const primaryAccessType = accessOptions.find((option) => option.value !== "view")?.value || "view";
@@ -1377,8 +1436,13 @@ const PageManagement = () => {
                               <Icon />
                             </span>
                             <div>
-                              <strong>{page.name}</strong>
-                              <span>{getCrmManagementGroup(page) || page.pageKey}</span>
+                              <strong>
+                                {page._hub ? getHubLabel(page._hub) : page.name}
+                                {page._memberIds && (
+                                  <em className="pm-hub-count">{page.hubPageCount} {page.hubPageCount === 1 ? "page" : "pages"}</em>
+                                )}
+                              </strong>
+                              <span>{page._memberIds ? page._hub.labels.join(" · ") : page.pageKey}</span>
                             </div>
                           </div>
                         </td>
@@ -1402,7 +1466,7 @@ const PageManagement = () => {
                                   className="pm-summary-icon-btn"
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    openPermissionSummaryDialog(page, option.value);
+                                    openPermissionSummaryDialog(realPage, option.value);
                                   }}
                                 >
                                   <AccessIcon />
@@ -1434,7 +1498,7 @@ const PageManagement = () => {
                               aria-label={`Manage ${primaryAccessLabel} for ${page.name}`}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                openAddUsersDialog(page, primaryAccessType);
+                                openAddUsersDialog(realPage, primaryAccessType);
                               }}
                             >
                               <EditOutlined />
@@ -1466,7 +1530,8 @@ const PageManagement = () => {
               <div>
                 <h3>Manage Page Access</h3>
                 <p>
-                  {selectedPage?.name || "Select a page"} - choose users, scope and access type.
+                  {getDisplayName(selectedPage) || "Select a page"} - choose users, scope and access type.
+                  {getHubPages(selectedPage)?.length > 1 && ` Applies to all ${getHubPages(selectedPage).length} pages of this hub.`}
                 </p>
               </div>
               <button type="button" className="pm-icon-btn" onClick={() => setAddUsersOpen(false)} aria-label="Close">
@@ -1617,7 +1682,7 @@ const PageManagement = () => {
             <div className="pm-modal-header">
               <div>
                 <h3>
-                  {summaryPage.name} - {summaryAccessTypeLabel}
+                  {getDisplayName(summaryPage)} - {summaryAccessTypeLabel}
                 </h3>
                 <p>Showing company employees who have been granted this access permission for this page.</p>
               </div>

@@ -1,3 +1,4 @@
+import { expandAllowedPagesWithCrmHubs } from '../../config/crmHubGroups';
 export const TELECALLER_BASE = '/ciisUser/telecaller';
 export const TELECALLER_PAGES = [
   ['dashboard', 'Dashboard', 'Gauge'],
@@ -19,7 +20,7 @@ export const TELECALLER_PAGES = [
 }));
 
 export function hasTelecallerCompanyAccess(page, company) {
-  const list = company?.allowedPages;
+  const list = expandAllowedPagesWithCrmHubs(company?.allowedPages);
   if (!Array.isArray(list) || list.length === 0) return true;
   const keys = new Set(list.map(value => String(value).replace(/^\/+/, '').toLowerCase()));
   if (keys.has('telecaller') || keys.has('admin-telecaller') || keys.has('crm')) return true;

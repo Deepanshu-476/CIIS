@@ -1,7 +1,8 @@
 import { accountStorage } from '../../utils/authSession';
 import React, { useEffect, useRef, useState } from "react";
-import { Outlet, useLocation, Link } from "react-router-dom";
+import { Outlet, useLocation, useNavigate, useParams, Link } from "react-router-dom";
 import { TELECALLER_BASE as BASE, TELECALLER_PAGES, hasTelecallerCompanyAccess } from "./telecallerPages";
+import { TELECALLER_HUBS, findTelecallerHubForSlug } from "../../config/crmHubs";
 import { normalizeLead, todayKey, isTerminal } from "./liveData";
 import api from '../../utils/axiosConfig';
 import {
@@ -9,8 +10,10 @@ import {
   loadPagePermission,
   hasPageAccess,
 } from "../../utils/pageAccess";
-import { AlertCircle, RefreshCw, UserPlus } from "lucide-react";
+import { AlertCircle, ArrowLeft, PhoneMissed, RefreshCw, UserPlus } from "lucide-react";
 import TelecallerSkeleton from "./TelecallerSkeleton";
+import QuickAddLeadDrawer from "../components/QuickAddLeadDrawer";
+import "../components/CrmHubShell.css";
 import "./Telecaller.css";
 import "./DashboardComponents.css";
 import "./CallComponents.css";
@@ -33,10 +36,13 @@ export default function TelecallerLayout() {
 }
 
 function TelecallerSession({ slug }) {
+  const navigate = useNavigate();
+  const { leadId } = useParams();
   const [assigned, setAssigned] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
+  const [addLeadDrawerOpen, setAddLeadDrawerOpen] = useState(false);
   const leadRevision = useRef(0);
   const refreshQueue = slug === 'assigned-calls';
 
@@ -186,43 +192,91 @@ function TelecallerSession({ slug }) {
                     ? "Converted Leads"
                     : page?.name || "Telecaller";
 
+  const pageSubtitle =
+    slug === "assigned-calls"
+      ? "Manage your active lead queue and launch calls directly."
+      : slug === "todays-calls"
+        ? "Prioritized callbacks due today alongside today's completed logs."
+        : slug === "pending-calls"
+          ? "Unreached leads and missed callbacks awaiting your action."
+          : slug === "scheduled-calls"
+            ? "Upcoming, today, and overdue scheduled follow-up callbacks."
+            : slug === "completed-calls"
+              ? "Review completed call attempts, durations, and logged outcomes."
+              : slug === "converted-leads"
+                ? "Leads successfully converted from your calling assignments."
+                : slug === "call-workspace"
+                  ? "Live calling console to dial, log outcomes, notes, and callbacks."
+                  : slug === "lead-detail"
+                    ? "Full customer profile, contact actions, notes, and activity timeline."
+                    : ["dashboard", "call-dashboard"].includes(slug)
+                      ? "Real-time overview of calls, conversions, and daily queue activity."
+                      : "Track call history, follow-ups, and lead assignments.";
+
   const isSubPage = !["dashboard", "call-dashboard"].includes(slug);
+  const currentHub = findTelecallerHubForSlug(slug);
+  const activeAssignedCount = assigned.filter((row) => row && !isTerminal(row)).length;
+  const missedCount = assigned.filter((row) => row && row.missedCallAt && !isTerminal(row)).length;
+  const scheduledCount = followups.length;
+  const completedCount = assigned.filter(
+    (row) => row && Array.isArray(row.calls) && row.calls.some((call) => call.outcome !== 'Note Added')
+  ).length;
+  const queueCounts = {
+    'assigned-calls': activeAssignedCount,
+    'todays-calls': today.length,
+    'pending-calls': pending.length,
+    'scheduled-calls': scheduledCount,
+    'completed-calls': completedCount,
+    'converted-leads': converted.length,
+  };
+  const callingDeskHub = TELECALLER_HUBS.find((h) => h.key === 'calling-desk');
+  const firstAccessibleQueueTab = callingDeskHub?.tabs.find((tab) => can(tab.slug)) || callingDeskHub?.tabs[0];
+  const visibleHubTabs = currentHub?.tabs.filter((tab) => can(tab.slug) || tab.slug === slug) || [];
+  const isDetailOrWorkspace = slug === 'call-workspace' || slug === 'lead-detail';
 
   return (
     <TelecallerContext.Provider value={value}>
       <main className="haps-page-wrapper">
-        <div className="haps-top-header">
-          <h1 className="haps-page-title">{pageTitle}</h1>
-          <div className="tc-header-right">
-          <div className="haps-breadcrumbs">
-            {slug === "converted-leads" ? (
-              <>
-                <Link to={`${BASE}/dashboard`}>Call Workspace</Link>
-                <span>&gt;</span>
-                <span className="haps-crumb-current">Converted Leads</span>
-              </>
-            ) : slug === "follow-ups" ? (
-              <>
-                <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                <span>&gt;</span>
-                <span className="haps-crumb-current">Follow-Up Center</span>
-              </>
-            ) : isSubPage ? (
-              <>
-                <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                <span>&gt;</span>
-                <Link to={`${BASE}/call-dashboard`}>Call Management</Link>
-                <span>&gt;</span>
-                <span className="haps-crumb-current">{pageTitle}</span>
-              </>
-            ) : (
-              <>
-                <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-                <span>&gt;</span>
-                <span className="haps-crumb-current">Call Management</span>
-              </>
-            )}
+        <div className={`haps-top-header${currentHub?.key === "calling-desk" ? " tc-calling-desk-hero" : ""}`}>
+          <div className="tc-header-title-block">
+            <div className="tc-header-eyebrow-row">
+              {currentHub?.name && (
+                <span className="tc-hub-pill">{currentHub.name}</span>
+              )}
+              <div className="haps-breadcrumbs">
+                {slug === "converted-leads" ? (
+                  <>
+                    <Link to={`${BASE}/dashboard`}>Call Workspace</Link>
+                    <span>&gt;</span>
+                    <span className="haps-crumb-current">Converted Leads</span>
+                  </>
+                ) : slug === "follow-ups" ? (
+                  <>
+                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                    <span>&gt;</span>
+                    <span className="haps-crumb-current">Follow-Up Center</span>
+                  </>
+                ) : isSubPage ? (
+                  <>
+                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                    <span>&gt;</span>
+                    <Link to={`${BASE}/call-dashboard`}>Call Management</Link>
+                    <span>&gt;</span>
+                    <span className="haps-crumb-current">{pageTitle}</span>
+                  </>
+                ) : (
+                  <>
+                    <Link to={`${BASE}/dashboard`}>Dashboard</Link>
+                    <span>&gt;</span>
+                    <span className="haps-crumb-current">Call Management</span>
+                  </>
+                )}
+              </div>
+            </div>
+            <h1 className="haps-page-title">{pageTitle}</h1>
+            <p className="tc-page-subtitle">{pageSubtitle}</p>
           </div>
+          <div className="tc-header-right">
             {slug !== "lead-detail" && <button
               type="button"
               className="tc-refresh-leads"
@@ -235,12 +289,96 @@ function TelecallerSession({ slug }) {
               <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>}
             {slug !== "add-lead" && can("add-lead") && (
-              <Link to={`${BASE}/add-lead`} className="cw-btn-nav" style={{ background: "#6366f1", color: "#ffffff", borderColor: "#6366f1", display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none", whiteSpace: "nowrap" }}>
+              <button
+                type="button"
+                className="tc-add-lead-btn"
+                onClick={() => setAddLeadDrawerOpen(true)}
+              >
                 <UserPlus size={15} aria-hidden="true" /> Add Lead
-              </Link>
+              </button>
             )}
           </div>
         </div>
+
+        {slug !== "add-lead" && isDetailOrWorkspace && (
+          <div className="tc-hub-bar">
+            <Link
+              to={firstAccessibleQueueTab?.path || `${BASE}/assigned-calls`}
+              className="tc-hub-back-link"
+            >
+              <ArrowLeft size={14} aria-hidden="true" /> Back to Calling Desk
+            </Link>
+            {leadId && (
+              <nav className="crm-hub-tabs" role="tablist" aria-label="Lead action views">
+                {(can("call-workspace") || slug === "call-workspace") && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={slug === "call-workspace"}
+                    className={`crm-hub-tab${slug === "call-workspace" ? " is-active" : ""}`}
+                    onClick={() => {
+                      if (slug !== "call-workspace") navigate(`${BASE}/call-workspace/${leadId}`);
+                    }}
+                  >
+                    Call Workspace
+                  </button>
+                )}
+                {(can("lead-detail") || slug === "lead-detail") && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={slug === "lead-detail"}
+                    className={`crm-hub-tab${slug === "lead-detail" ? " is-active" : ""}`}
+                    onClick={() => {
+                      if (slug !== "lead-detail") navigate(`${BASE}/lead-detail/${leadId}`);
+                    }}
+                  >
+                    Lead Detail
+                  </button>
+                )}
+              </nav>
+            )}
+          </div>
+        )}
+
+        {slug !== "add-lead" && !isDetailOrWorkspace && (currentHub?.key === "dashboard" || currentHub?.key === "calling-desk") && visibleHubTabs.length > 0 && (
+          <div className="tc-hub-bar">
+            <nav className="crm-hub-tabs" role="tablist" aria-label={`${currentHub.name} views`}>
+              {visibleHubTabs.map((tab) => {
+                const active = tab.slug === slug;
+                const showCount = currentHub.key === "calling-desk" && Object.prototype.hasOwnProperty.call(queueCounts, tab.slug);
+                return (
+                  <button
+                    key={tab.slug}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`crm-hub-tab${active ? " is-active" : ""}`}
+                    onClick={() => {
+                      if (!active) navigate(tab.path);
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    {showCount && (
+                      <span className="crm-hub-tab-count">{queueCounts[tab.slug]}</span>
+                    )}
+                  </button>
+                );
+              })}
+              {currentHub.key === "calling-desk" && missedCount > 0 && can("pending-calls") && (
+                <button
+                  type="button"
+                  className="crm-hub-tab-chip-danger"
+                  onClick={() => navigate(`${BASE}/pending-calls`)}
+                  title="Leads with missed calls awaiting callback"
+                >
+                  <PhoneMissed size={13} aria-hidden="true" />
+                  <span>Missed: {missedCount}</span>
+                </button>
+              )}
+            </nav>
+          </div>
+        )}
 
         {slug === "add-lead" ? (
           // The Add Lead form does not need the lead list, so it opens even while that loads or fails.
@@ -254,8 +392,7 @@ function TelecallerSession({ slug }) {
             <p>{error}</p>
             <button
               type="button"
-              className="cw-btn-nav"
-              style={{ background: "#6366f1", color: "#ffffff", borderColor: "#6366f1" }}
+              className="tc-add-lead-btn"
               onClick={() => setVersion(v => v + 1)}
             >
               Retry
@@ -265,6 +402,22 @@ function TelecallerSession({ slug }) {
           <Outlet />
         )}
       </main>
+      {can("add-lead") && (
+        <QuickAddLeadDrawer
+          open={addLeadDrawerOpen}
+          onClose={() => setAddLeadDrawerOpen(false)}
+          title="Add New Lead"
+          addLeadProps={{
+            optionsUrl: "/crm/telecaller/lead-options",
+            submitUrl: "/crm/telecaller/leads",
+            listPath: `${BASE}/assigned-calls`,
+            listLabel: "My Assigned Calls",
+            savedLeadPath: (id) => (id && can("lead-detail") ? `${BASE}/lead-detail/${id}` : `${BASE}/assigned-calls`),
+            setupHint: "No active Lead Type or Lead Source yet. Ask your admin to add them before you save a lead.",
+          }}
+          onSaved={() => setVersion(v => v + 1)}
+        />
+      )}
     </TelecallerContext.Provider>
   );
 }

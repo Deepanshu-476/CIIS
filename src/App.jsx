@@ -140,6 +140,7 @@ const WorkloadDistribution = lazy(() => import("./crm/admin/WorkloadDistribution
 const CallHistory = lazy(() => import("./crm/admin/CallHistory.jsx"));
 const ScheduledCalls = lazy(() => import("./crm/admin/ScheduledCalls.jsx"));
 const LiveCrmReport = lazy(() => import("./crm/admin/LiveCrmReport.jsx"));
+const AdminCrmHubLayout = lazy(() => import("./crm/components/AdminCrmHubLayout.jsx"));
 
 const DevMyAiPreview = import.meta.env.DEV
   ? lazy(() => import("./components/ai/DevMyAiPreview.jsx"))
@@ -474,74 +475,87 @@ function App() {
               <Route path="crm/leads" element={<Navigate to="/ciisUser/crm/admin/all-leads" replace />} />
               <Route path="crm/marketing" element={<Navigate to="/ciisUser/crm/marketing/overview" replace />} />
               <Route path="crm/followups" element={<Navigate to="/ciisUser/crm/admin/follow-ups" replace />} />
-              <Route path="crm/admin/lead-overview" element={<LeadOverview />} />
-              <Route path="crm/admin/all-leads" element={<AllLeads />} />
+              <Route element={<AdminCrmHubLayout hubKey="leads" />}>
+                <Route path="crm/admin/lead-overview" element={<LeadOverview />} />
+                <Route path="crm/admin/all-leads" element={<AllLeads />} />
+                <Route path="crm/admin/add-lead" element={<AddLead />} />
+                <Route path="crm/admin/import-export-leads" element={<ImportExportLeads />} />
+                <Route path="crm/leads/import" element={<ImportExportLeads />} />
+                <Route path="crm/import-leads" element={<ImportExportLeads />} />
+                <Route path="crm/leads/export" element={<ImportExportLeads />} />
+                <Route path="crm/leads/add" element={<AddLead />} />
+                <Route path="crm/add-lead" element={<AddLead />} />
+              </Route>
               <Route path="crm/leads/all" element={<Navigate to="/ciisUser/crm/admin/all-leads" replace />} />
               <Route path="crm/all-leads" element={<Navigate to="/ciisUser/crm/admin/all-leads" replace />} />
               <Route path="crm/lead-overview" element={<Navigate to="/ciisUser/crm/admin/lead-overview" replace />} />
               <Route path="crm/leads/overview" element={<Navigate to="/ciisUser/crm/admin/lead-overview" replace />} />
-              <Route path="crm/admin/add-lead" element={<AddLead />} />
-              <Route path="crm/admin/marketing-ads" element={<Navigate to="/ciisUser/crm/admin/lead-sources" replace />} />
-              <Route path="crm/admin/lead-sources" element={<LeadSources />} />
-              <Route path="crm/admin/lead-types" element={<LeadTypes />} />
-              <Route path="crm/admin/import-export-leads" element={<ImportExportLeads />} />
-              <Route path="crm/leads/import" element={<ImportExportLeads />} />
-              <Route path="crm/import-leads" element={<ImportExportLeads />} />
-              <Route path="crm/leads/export" element={<ImportExportLeads />} />
-              <Route path="crm/leads/sources" element={<LeadSources />} />
-              <Route path="crm/lead-sources" element={<LeadSources />} />
-              <Route path="crm/leads/add" element={<AddLead />} />
-              <Route path="crm/add-lead" element={<AddLead />} />
-              <Route path="crm/admin/call-overview" element={<CallOverview />} />
-              <Route path="crm/call-overview" element={<CallOverview />} />
+
+              <Route element={<AdminCrmHubLayout hubKey="setup" />}>
+                <Route path="crm/admin/marketing-ads" element={<Navigate to="/ciisUser/crm/admin/lead-sources" replace />} />
+                <Route path="crm/admin/lead-sources" element={<LeadSources />} />
+                <Route path="crm/leads/sources" element={<LeadSources />} />
+                <Route path="crm/lead-sources" element={<LeadSources />} />
+                <Route path="crm/admin/lead-types" element={<LeadTypes />} />
+              </Route>
+
+              <Route element={<AdminCrmHubLayout hubKey="calls" />}>
+                <Route path="crm/admin/call-overview" element={<CallOverview />} />
+                <Route path="crm/call-overview" element={<CallOverview />} />
+                <Route path="crm/admin/assigned-calls" element={<AdminAssignedCalls />} />
+                <Route path="crm/admin/todays-calls" element={<TodaysCalls />} />
+                <Route path="crm/todays-calls" element={<TodaysCalls />} />
+                <Route path="crm/admin/pending-calls" element={<PendingCalls />} />
+                <Route path="crm/pending-calls" element={<PendingCalls />} />
+                <Route path="crm/admin/scheduled-calls" element={<ScheduledCalls />} />
+                <Route path="crm/scheduled-calls" element={<ScheduledCalls />} />
+                <Route path="crm/admin/completed-calls" element={<CompletedCalls />} />
+                <Route path="crm/completed-calls" element={<CompletedCalls />} />
+                <Route path="crm/admin/converted-calls" element={<ConvertedCalls />} />
+                <Route path="crm/converted-calls" element={<ConvertedCalls />} />
+                <Route path="crm/admin/transferred-calls" element={<TransferredCalls />} />
+                <Route path="crm/transferred-calls" element={<TransferredCalls />} />
+                <Route path="crm/admin/call-history" element={<CallHistory />} />
+                <Route path="crm/call-history" element={<CallHistory />} />
+                <Route path="crm/admin/follow-ups" element={<FollowUpCenter />} />
+              </Route>
               <Route path="crm/calls/overview" element={<Navigate to="/ciisUser/crm/admin/call-overview" replace />} />
-              <Route path="crm/admin/assigned-calls" element={<AdminAssignedCalls />} />
               <Route path="crm/calls/assigned" element={<Navigate to="/ciisUser/crm/admin/assigned-calls" replace />} />
-              <Route path="crm/admin/todays-calls" element={<TodaysCalls />} />
-              <Route path="crm/todays-calls" element={<TodaysCalls />} />
               <Route path="crm/calls/today" element={<Navigate to="/ciisUser/crm/admin/todays-calls" replace />} />
               <Route path="todays-calls" element={<Navigate to="/ciisUser/crm/admin/todays-calls" replace />} />
-              <Route path="crm/admin/pending-calls" element={<PendingCalls />} />
-              <Route path="crm/pending-calls" element={<PendingCalls />} />
               <Route path="crm/calls/pending" element={<Navigate to="/ciisUser/crm/admin/pending-calls" replace />} />
-              <Route path="crm/admin/scheduled-calls" element={<ScheduledCalls />} />
-              <Route path="crm/scheduled-calls" element={<ScheduledCalls />} />
               <Route path="crm/calls/scheduled" element={<Navigate to="/ciisUser/crm/admin/scheduled-calls" replace />} />
               <Route path="scheduled-calls" element={<Navigate to="/ciisUser/crm/admin/scheduled-calls" replace />} />
-              <Route path="crm/admin/completed-calls" element={<CompletedCalls />} />
-              <Route path="crm/completed-calls" element={<CompletedCalls />} />
               <Route path="crm/calls/completed" element={<Navigate to="/ciisUser/crm/admin/completed-calls" replace />} />
-              <Route path="crm/admin/converted-calls" element={<ConvertedCalls />} />
-              <Route path="crm/converted-calls" element={<ConvertedCalls />} />
               <Route path="crm/calls/converted" element={<Navigate to="/ciisUser/crm/admin/converted-calls" replace />} />
-              <Route path="crm/admin/transferred-calls" element={<TransferredCalls />} />
-              <Route path="crm/transferred-calls" element={<TransferredCalls />} />
               <Route path="crm/calls/transferred" element={<Navigate to="/ciisUser/crm/admin/transferred-calls" replace />} />
-              <Route path="crm/admin/call-history" element={<CallHistory />} />
-              <Route path="crm/call-history" element={<CallHistory />} />
               <Route path="crm/calls/history" element={<Navigate to="/ciisUser/crm/admin/call-history" replace />} />
-              <Route path="crm/admin/follow-ups" element={<FollowUpCenter />} />
               <Route path="crm/follow-ups" element={<Navigate to="/ciisUser/crm/admin/follow-ups" replace />} />
-              <Route path="crm/admin/assignments" element={<AssignmentsOverview />} />
-              <Route path="crm/assignments" element={<Navigate to="/ciisUser/crm/admin/assignments" replace />} />
-              <Route path="crm/admin/assignment-bulk" element={<BulkAssignment />} />
-              <Route path="crm/assignment-bulk" element={<Navigate to="/ciisUser/crm/admin/assignment-bulk" replace />} />
-              <Route path="crm/admin/assignment-history" element={<AssignmentHistory />} />
-              <Route path="crm/assignment-history" element={<Navigate to="/ciisUser/crm/admin/assignment-history" replace />} />
-              <Route path="crm/admin/workload" element={<WorkloadDistribution />} />
-              <Route path="crm/workload" element={<Navigate to="/ciisUser/crm/admin/workload" replace />} />
               <Route path="crm/calls" element={<Navigate to="/ciisUser/crm/admin/call-overview" replace />} />
 
-              <Route path="crm/reports/overview" element={<LiveCrmReport type="overview" title="Reports Overview" />} />
-              <Route path="crm/reports/leads" element={<LiveCrmReport type="leads" title="Lead Reports" />} />
-              <Route path="crm/reports/calls" element={<LiveCrmReport type="calls" title="Call Reports" />} />
+              <Route element={<AdminCrmHubLayout hubKey="allocations" />}>
+                <Route path="crm/admin/assignments" element={<AssignmentsOverview />} />
+                <Route path="crm/admin/assignment-bulk" element={<BulkAssignment />} />
+                <Route path="crm/admin/assignment-history" element={<AssignmentHistory />} />
+                <Route path="crm/admin/workload" element={<WorkloadDistribution />} />
+              </Route>
+              <Route path="crm/assignments" element={<Navigate to="/ciisUser/crm/admin/assignments" replace />} />
+              <Route path="crm/assignment-bulk" element={<Navigate to="/ciisUser/crm/admin/assignment-bulk" replace />} />
+              <Route path="crm/assignment-history" element={<Navigate to="/ciisUser/crm/admin/assignment-history" replace />} />
+              <Route path="crm/workload" element={<Navigate to="/ciisUser/crm/admin/workload" replace />} />
+
+              <Route element={<AdminCrmHubLayout hubKey="reports" />}>
+                <Route path="crm/reports/overview" element={<LiveCrmReport type="overview" title="Reports Overview" />} />
+                <Route path="crm/reports/leads" element={<LiveCrmReport type="leads" title="Lead Reports" />} />
+                <Route path="crm/reports/calls" element={<LiveCrmReport type="calls" title="Call Reports" />} />
+                <Route path="crm/reports/follow-ups" element={<LiveCrmReport type="follow-ups" title="Follow-Up Reports" />} />
+                <Route path="crm/reports/team-performance" element={<LiveCrmReport type="team-performance" title="Team Performance" />} />
+                <Route path="crm/reports/conversion-funnel" element={<LiveCrmReport type="conversion-funnel" title="Conversion Funnel" />} />
+                <Route path="crm/reports/user-activity" element={<LiveCrmReport type="user-activity" title="User Activity" />} />
+              </Route>
               <Route path="crm/reports/visits" element={<Navigate to="/ciisUser/crm/reports/overview" replace />} />
-              <Route path="crm/reports/follow-ups" element={<LiveCrmReport type="follow-ups" title="Follow-Up Reports" />} />
-              <Route path="crm/reports/team-performance" element={<LiveCrmReport type="team-performance" title="Team Performance" />} />
               <Route path="crm/reports/team" element={<Navigate to="/ciisUser/crm/reports/team-performance" replace />} />
-              <Route path="crm/reports/conversion-funnel" element={<LiveCrmReport type="conversion-funnel" title="Conversion Funnel" />} />
               <Route path="crm/reports/funnel" element={<Navigate to="/ciisUser/crm/reports/conversion-funnel" replace />} />
-              <Route path="crm/reports/user-activity" element={<LiveCrmReport type="user-activity" title="User Activity" />} />
               <Route path="crm/reports" element={<Navigate to="/ciisUser/crm/reports/overview" replace />} />
               <Route path="*" element={<PageStatusCard status={404} reason="not_found" />} />
             </Route>

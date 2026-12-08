@@ -420,15 +420,7 @@ const LeavePolicy = () => {
     return [...unique.values()].sort((a, b) => a.label.localeCompare(b.label));
   }, [departments]);
 
-  const selectedDepartmentLabels = useMemo(() => {
-    return formData.departments
-      .map((deptId) => departmentOptions.find(({ record }) => getRecordId(record) === deptId)?.label)
-      .filter(Boolean);
-  }, [departmentOptions, formData.departments]);
-
-  const jobRolePlaceholder = selectedDepartmentLabels.length > 0
-    ? `Select Job Roles for ${selectedDepartmentLabels.join(', ')}...`
-    : 'Select Job Roles...';
+  const jobRolePlaceholder = 'Select Job Roles...';
 
   const visibleLeaveTypesList = useMemo(() => {
     const usedTypes = new Set(
@@ -864,12 +856,12 @@ const LeavePolicy = () => {
                         {loadingData ? 'Loading company departments...' : 'Select Departments'}
                       </span>
                     ) : (
-                      formData.departments.map((deptId) => {
+                      <>{formData.departments.slice(0, 2).map((deptId) => {
                         const dept = departmentOptions.find(({ record }) => getRecordId(record) === deptId);
                         const label = dept?.label || deptId;
                         return (
-                          <span key={deptId} className="lpm-chip">
-                            {label}
+                          <span key={deptId} className="lpm-chip" title={label}>
+                            <span className="lpm-chip-label">{label}</span>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -882,7 +874,7 @@ const LeavePolicy = () => {
                             </button>
                           </span>
                         );
-                      })
+                      })}{formData.departments.length > 2 && <span className="lpm-chip-count">+{formData.departments.length - 2} more</span>}</>
                     )}
                   </div>
                   <ChevronDown className={`select-icon ${departmentDropdownOpen ? 'rotate' : ''}`} />
@@ -947,9 +939,9 @@ const LeavePolicy = () => {
                       {formData.jobRoles.length === 0 ? (
                         <span className="lpm-placeholder">{jobRolePlaceholder}</span>
                       ) : (
-                        formData.jobRoles.map((role) => (
-                          <span key={role} className="lpm-chip">
-                            {role}
+                        <>{formData.jobRoles.slice(0, 2).map((role) => (
+                          <span key={role} className="lpm-chip" title={role}>
+                            <span className="lpm-chip-label">{role}</span>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -961,7 +953,7 @@ const LeavePolicy = () => {
                               <X className="w-3 h-3" />
                             </button>
                           </span>
-                        ))
+                        ))}{formData.jobRoles.length > 2 && <span className="lpm-chip-count">+{formData.jobRoles.length - 2} more</span>}</>
                       )}
                     </div>
                     <ChevronDown className={`select-icon ${roleDropdownOpen ? 'rotate' : ''}`} />

@@ -125,6 +125,23 @@
     gap: 10px !important;
   }
 
+  .att-controls-row {
+    padding: 10px 12px !important;
+    border-radius: 18px !important;
+  }
+
+  .att-hero-joined-pill {
+    margin-top: 6px;
+    padding: 5px 11px !important;
+    font-size: 11.5px !important;
+  }
+
+  .att-quick-cards-strip {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
   .att-time-pills {
     display: grid !important;
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;

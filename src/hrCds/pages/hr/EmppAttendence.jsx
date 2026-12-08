@@ -3776,7 +3776,7 @@ const EmployeeAttendance = () => {
                             {(rec.inTime || rec.outTime) && (
                               <details className="EmppAttendence-mobile-punch-details">
                                 <summary>Punch details</summary>
-                                <AttendancePunchDetails record={rec} />
+                                <AttendancePunchDetails record={rec} compact />
                               </details>
                             )}
                           </td>
@@ -3852,8 +3852,10 @@ const EmployeeAttendance = () => {
                           </td>
 
                           <td className="EmppAttendence-col-break" title={rec.grossTime && rec.grossTime !== '00:00:00' ? `Gross ${rec.grossTime}` : undefined}>
-                            {formatBreakLabel(rec.breakMinutes)}
-                            <AttendanceBreaks record={rec} />
+                            <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                              <span>{formatBreakLabel(rec.breakMinutes)}</span>
+                              <AttendanceBreaks record={rec} compact />
+                            </div>
                           </td>
 
                           <td className="EmppAttendence-col-login">
@@ -3975,7 +3977,7 @@ const EmployeeAttendance = () => {
                             {(rec.inTime || rec.outTime) && (
                               <details className="EmppAttendence-mobile-punch-details">
                                 <summary>Punch details</summary>
-                                <AttendancePunchDetails record={rec} />
+                                <AttendancePunchDetails record={rec} compact />
                               </details>
                             )}
                           </td>
@@ -4049,8 +4051,10 @@ const EmployeeAttendance = () => {
                           </td>
 
                           <td className="EmppAttendence-col-break" title={rec.grossTime && rec.grossTime !== '00:00:00' ? `Gross ${rec.grossTime}` : undefined}>
-                            {formatBreakLabel(rec.breakMinutes)}
-                            <AttendanceBreaks record={rec} />
+                            <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                              <span>{formatBreakLabel(rec.breakMinutes)}</span>
+                              <AttendanceBreaks record={rec} compact />
+                            </div>
                           </td>
 
                           <td className="EmppAttendence-col-login">

@@ -17,65 +17,6 @@ import {
 import './CallHistory.css';
 import CallRecording, { hasRecording } from '../components/CallRecording';
 
-const initialCallHistory = [
-  {
-    id: 1,
-    leadId: '#LD-001',
-    name: 'Rohan Gupta',
-    phone: '9876543210',
-    source: 'Facebook',
-    leadType: 'NEET',
-    callType: 'Outbound',
-    outcome: 'Interested',
-    remarks: 'Discussed fee structure & hostel facility',
-    callTime: '26 Aug 2026 03:45 PM',
-    assignedTo: 'Telecaller 1',
-    duration: '04m 12s'
-  },
-  {
-    id: 2,
-    leadId: '#LD-002',
-    name: 'Anita Roy',
-    phone: '9123456780',
-    source: 'Website',
-    leadType: 'JEE',
-    callType: 'Inbound',
-    outcome: 'Call Back',
-    remarks: 'Asked to call back after 5:00 PM today',
-    callTime: '26 Aug 2026 05:10 PM',
-    assignedTo: 'Telecaller 2',
-    duration: '02m 45s'
-  },
-  {
-    id: 3,
-    leadId: '#LD-007',
-    name: 'Zara Nair',
-    phone: '9876543210',
-    source: 'Instagram',
-    leadType: 'JEE',
-    callType: 'Outbound',
-    outcome: 'Converted',
-    remarks: 'Enrolled in 1-Year JEE Intensive Program',
-    callTime: '23 Aug 2026 11:15 AM',
-    assignedTo: 'Telecaller 2',
-    duration: '08m 30s'
-  },
-  {
-    id: 4,
-    leadId: '#LD-008',
-    name: 'Ashok Pillai',
-    phone: '8016315999',
-    source: 'Facebook',
-    leadType: 'NEET',
-    callType: 'Outbound',
-    outcome: 'Interested',
-    remarks: 'Interested in repeater batch online demo',
-    callTime: '22 Aug 2026 04:30 PM',
-    assignedTo: 'Telecaller 1',
-    duration: '05m 50s'
-  }
-];
-
 const mapCallLog = (log, idx) => ({
   id: log._id || idx + 1,
   leadId: `#LD-${String(log.leadId || log.lead?._id || idx + 1).slice(-3)}`,

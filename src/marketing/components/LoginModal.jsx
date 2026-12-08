@@ -82,7 +82,7 @@ const LoginModal = ({ isOpen: controlledIsOpen, onClose: controlledOnClose }) =>
     if (!initialCompanyCodeSet.current) {
       const savedCode = accountStorage.getItem('companyCode') || accountStorage.getItem('companyIdentifier') || '';
       if (savedCode) {
-        setForm(prev => ({ ...prev, companyCode: savedCode }));
+        setForm(prev => ({ ...prev, companyCode: savedCode.toUpperCase() }));
       }
       initialCompanyCodeSet.current = true;
     }
@@ -93,7 +93,7 @@ const LoginModal = ({ isOpen: controlledIsOpen, onClose: controlledOnClose }) =>
     const handleOpen = (e) => {
       const detail = e.detail || {};
       if (detail.companyCode) {
-        setForm(prev => ({ ...prev, companyCode: detail.companyCode }));
+        setForm(prev => ({ ...prev, companyCode: String(detail.companyCode).toUpperCase() }));
       }
       setView('login');
       setErrors({});
@@ -176,7 +176,7 @@ const LoginModal = ({ isOpen: controlledIsOpen, onClose: controlledOnClose }) =>
     const { name, value, type, checked } = e.target;
     setForm(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value
+      [name]: type === 'checkbox' ? checked : name === 'companyCode' ? value.toUpperCase() : value
     }));
     if (errors[name] || errors.general) {
       setErrors(prev => ({ ...prev, [name]: '', general: '' }));
@@ -852,7 +852,8 @@ const LoginModal = ({ isOpen: controlledIsOpen, onClose: controlledOnClose }) =>
                   <input
                     type="text"
                     value={form.companyCode}
-                    onChange={(e) => setForm(p => ({ ...p, companyCode: e.target.value }))}
+                    onChange={(e) => setForm(p => ({ ...p, companyCode: e.target.value.toUpperCase() }))}
+                    autoCapitalize="characters"
                     placeholder="Enter company code"
                     className="ciis-modal-input"
                   />

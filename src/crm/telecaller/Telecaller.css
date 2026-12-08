@@ -2036,19 +2036,261 @@
   }
 }
 
+/* =========================================================
+   EXECUTIVE CALLING DESK & TELECALLER SHELL OVERHAUL
+   ========================================================= */
+
+.haps-page-wrapper {
+  padding: 6px 6px 36px 6px;
+}
+
+.haps-top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.tc-header-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.tc-header-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tc-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: #eef2ff;
+  color: #4338ca;
+  border: 1px solid #c7d2fe;
+}
+
+.tc-page-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.haps-top-header .tc-header-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.tc-add-lead-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 10px;
+  border: 1px solid #4f46e5;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 4px 12px -2px rgba(79, 70, 229, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.tc-add-lead-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -2px rgba(79, 70, 229, 0.42);
+  filter: brightness(1.04);
+}
+
+.haps-top-header.tc-calling-desk-hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(620px 220px at 94% -10%, rgba(99, 102, 241, 0.28), transparent 65%),
+    radial-gradient(420px 180px at 8% 120%, rgba(16, 185, 129, 0.14), transparent 60%),
+    linear-gradient(135deg, #1e1b4b 0%, #312e81 52%, #3730a3 100%);
+  border-color: rgba(99, 102, 241, 0.35);
+  box-shadow: 0 14px 32px -12px rgba(30, 27, 75, 0.45), 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.tc-calling-desk-hero .haps-page-title {
+  color: #ffffff;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.tc-calling-desk-hero .tc-page-subtitle {
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.tc-calling-desk-hero .tc-hub-pill {
+  background: rgba(255, 255, 255, 0.14);
+  color: #e0e7ff;
+  border-color: rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(6px);
+}
+
+.tc-calling-desk-hero .haps-breadcrumbs,
+.tc-calling-desk-hero .haps-breadcrumbs a {
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.tc-calling-desk-hero .haps-breadcrumbs a:hover {
+  color: #ffffff;
+}
+
+.tc-calling-desk-hero .haps-crumb-current {
+  color: #ffffff;
+}
+
+.tc-calling-desk-hero .tc-refresh-leads {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.tc-calling-desk-hero .tc-refresh-leads:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+}
+
+.tc-calling-desk-hero .tc-add-lead-btn {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: rgba(167, 243, 208, 0.35);
+  box-shadow: 0 6px 16px -3px rgba(16, 185, 129, 0.42);
+}
+
+.tc-calling-desk-hero .tc-add-lead-btn:hover {
+  box-shadow: 0 8px 20px -2px rgba(16, 185, 129, 0.5);
+}
+
+/* Modern Pill Badges */
+.haps-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  line-height: 1.35;
+}
+
+.haps-badge.source-facebook {
+  background: #eef2ff;
+  color: #4338ca;
+  border-color: #c7d2fe;
+}
+
+.haps-badge.type-neet {
+  background: #ecfeff;
+  color: #0e7490;
+  border-color: #a5f3fc;
+}
+
+.haps-badge.calltype-outbound {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.haps-badge.calltype-inbound {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: #ddd6fe;
+}
+
+.haps-badge.outcome-converted {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.haps-badge.outcome-followup {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.haps-badge.outcome-connected {
+  background: #eef2ff;
+  color: #4338ca;
+  border-color: #c7d2fe;
+}
+
+.haps-badge.outcome-interested {
+  background: #fff1f2;
+  color: #be123c;
+  border-color: #fecdd3;
+}
+
+.haps-badge.outcome-default {
+  background: #f8fafc;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+.haps-badge.priority-high {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.haps-badge.priority-normal {
+  background: #f8fafc;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
 @media (max-width: 650px) {
-  .tc-skel-kpis-grid {
-    grid-template-columns: 1fr;
+  .haps-page-wrapper {
+    padding: 10px 10px 28px 10px;
   }
-  .tc-skel-donut-body {
-    flex-direction: column;
-    align-items: center;
+  .haps-top-header {
+    padding: 16px;
+    gap: 12px;
   }
-  .tc-skel-toolbar {
-    flex-direction: column;
-    align-items: stretch;
+  .tc-calling-desk-hero .haps-page-title {
+    font-size: 19px;
   }
-  .tc-skel-toolbar-right {
-    flex-wrap: wrap;
+  .haps-top-header .tc-header-right {
+    width: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
   }
 }

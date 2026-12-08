@@ -4,10 +4,9 @@ import { createPortal } from "react-dom";
 import axios from "../../utils/axiosConfig";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
-import CIISLoader from "../../Loader/CIISLoader";
 import WeekOffCard from "../components/WeekOffCard";
 import useWeekOffSchedule from "../../hooks/useWeekOffSchedule";
-import { AttendancePunchDetails } from "../components/AttendanceEvidence";
+import { AttendanceBreaks, AttendancePunchDetails } from "../components/AttendanceEvidence";
 import { attendanceReportFields, attendanceCsvCell, attendanceRowsFromResponse } from "../../utils/attendanceExport";
 import BreakCard from "../components/BreakCard";
 // Break comes from the server in minutes; Gross is login to logout and Total Time is that minus
@@ -1393,22 +1392,55 @@ const Attendance = () => {
   };
 
   // ----------------------------------------------------
-  // 14. Render Loading State
+  // 14. Render Loading Skeleton
   // ----------------------------------------------------
   if (pageLoading) {
-    return <CIISLoader />;
+    return (
+      <div className="att-wrapper att-skeleton-page" aria-busy="true" aria-label="Loading attendance">
+        <div className="att-hero-header">
+          <div className="att-hero-header-row">
+            <div className="att-hero-header-left">
+              <div className="att-sk att-sk-title" />
+              <div className="att-sk att-sk-sub" />
+            </div>
+            <div className="att-sk att-sk-pill" />
+          </div>
+          <div className="att-hero-summary">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div className="att-sk att-sk-kpi" key={i} />
+            ))}
+          </div>
+        </div>
+        <div className="att-sk att-sk-toolbar" />
+        <div className="att-main-layout">
+          <div className="att-card att-sk-table-card">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div className="att-sk att-sk-row" key={i} />
+            ))}
+          </div>
+          <div className="att-widgets-column">
+            <div className="att-card att-sk-widget" />
+            <div className="att-card att-sk-widget-sm" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
     <div className="att-wrapper">
       <ToastContainer position="top-right" autoClose={3000} theme="light" />
 
-      {/* 1. Hero Header Section with Title & 5 Summary KPI Cards */}
+      {/* 1. Hero Header Section with Title, Joined Badge & 5 Summary KPI Cards */}
       <div className="att-hero-header">
         <div className="att-hero-header-row">
           <div className="att-hero-header-left">
             <h1 className="att-hero-title">My Attendance</h1>
-            <p className="att-hero-subtitle">Track your attendance history and insights</p>
+            <p className="att-hero-subtitle">Track your attendance history, breaks, overtime, and monthly insights</p>
+          </div>
+          <div className="att-joined-pill att-hero-joined-pill">
+            <FiCalendar />
+            <span>Joined {formattedJoinDate}</span>
           </div>
         </div>
 
@@ -1426,20 +1458,15 @@ const Attendance = () => {
         </div>
       </div>
 
-      {/* Working time, which pauses while a break is running */}
-      <BreakCard />
+      {/* Working time (pauses during break) & Weekly Off overview side-by-side */}
+      <div className="att-quick-cards-strip">
+        <BreakCard />
+        <WeekOffCard />
+      </div>
 
-      {/* My weekly off: which day it is this month, and asking to move it */}
-      <WeekOffCard />
-
-      {/* 2. Subheader Controls Row */}
+      {/* 2. Subheader Controls Toolbar */}
       <div className="att-controls-row">
         <div className="att-controls-left">
-          {/* Joined On Pill */}
-          <div className="att-joined-pill">
-            <FiCalendar />
-            <span>Joined on: {formattedJoinDate}</span>
-          </div>
 
           {/* Time Range Pills */}
           <div className="att-time-pills">
@@ -1831,14 +1858,17 @@ const Attendance = () => {
                               item.totalTime || item.workingHours
                             )}
                           </td>
-                          <td style={{ color: "#475569" }}>
-                            {item.breakMinutes
-                              ? (
+                          <td className="att-col-break" style={{ color: "#475569" }}>
+                            {item.breakMinutes || item.breaks?.length || item.autoBreaks?.length ? (
+                              <div className="att-break-cell-wrap">
                                 <span title={item.grossTime ? `Gross ${item.grossTime}` : undefined}>
                                   {formatBreakLabel(item.breakMinutes)}
                                 </span>
-                              )
-                              : <span style={{ color: "#94a3b8" }}>—</span>}
+                                <AttendanceBreaks record={item} compact />
+                              </div>
+                            ) : (
+                              <span style={{ color: "#94a3b8" }}>—</span>
+                            )}
                           </td>
                           <td>
                             {(() => {

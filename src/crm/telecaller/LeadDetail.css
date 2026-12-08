@@ -659,6 +659,8 @@
   border-radius: var(--ld-radius);
   box-shadow: var(--ld-shadow-sm);
   overflow: hidden;
+  align-self: start;
+  min-width: 0;
 }
 
 /* Tab Navigation */
@@ -716,6 +718,11 @@
 
 .ld-tab-content {
   padding: 20px;
+  box-sizing: border-box;
+  max-height: 600px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
 }
 
 /* Timeline Tab */

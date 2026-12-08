@@ -40,9 +40,9 @@ import {
   CheckCircle,
   MapPin,
 } from "lucide-react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import api from "../../utils/axiosConfig";
-import { localDateTime, isTerminal, outcomes, normalizeLead } from "./liveData";
+import { localDateTime, isTerminal, normalizeLead } from "./liveData";
 import { TELECALLER_BASE as BASE } from "./telecallerPages";
 import { useTelecaller } from "./useTelecaller";
 import { dateLabel } from "./LeadComponents";
@@ -204,7 +204,6 @@ export default function CallWorkspace() {
       key={activeLead.id}
       lead={activeLead}
       calls={activeCalls}
-      can={can}
       editAllowed={editAllowed}
       onSave={handleSaveDirect}
       prevLead={prevLead}
@@ -215,14 +214,13 @@ export default function CallWorkspace() {
   ) : (
     <CallQueueDirectory
       assigned={assigned}
-      can={can}
       notFoundId={leadId}
       error={directError}
     />
   );
 }
 
-function CallQueueDirectory({ assigned, can, notFoundId, error }) {
+function CallQueueDirectory({ assigned, notFoundId, error }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
 
@@ -433,7 +431,6 @@ function CallQueueDirectory({ assigned, can, notFoundId, error }) {
 function CallWorkspaceContent({
   lead,
   calls,
-  can,
   editAllowed,
   onSave,
   prevLead,
@@ -457,7 +454,6 @@ function CallWorkspaceContent({
   const [callEndedAt, setCallEndedAt] = useState(null);
   const [callDuration, setCallDuration] = useState(0);
   const [callStarting, setCallStarting] = useState(false);
-  const [callStatus, setCallStatus] = useState("answered");
   const callTimerRef = useRef(null);
 
   useEffect(() => {
@@ -603,8 +599,6 @@ function CallWorkspaceContent({
 
 
   const summaryRows = [
-    [Info, "Current Status", <span key="status" className={`cw-badge ${lead.status === "Converted" ? "cw-badge-success" : "cw-badge-primary"}`}>{lead.status}</span>],
-    [User, "Assigned To", lead.assignedTo || "—"],
     [
       PhoneCall,
       "Last Outcome",
@@ -616,87 +610,52 @@ function CallWorkspaceContent({
         "—"
       ),
     ],
-    [
-      RefreshCw,
-      "Attempts Logged",
-      `${calls.length} ${calls.length === 1 ? "Call" : "Calls"}`,
-    ],
     [Clock, "Last Contact", dateLabel(lastCall?.date)],
     [CalendarClock, "Next Follow-up", dateLabel(lead.followUp)],
     [UserPlus, "Assigned On", dateLabel(lead.assigned)],
-    [
-      Lock,
-      "Closed On",
-      ["Converted", "Call Closed"].includes(lastCall?.outcome)
-        ? dateLabel(lastCall.date)
-        : "—",
-    ],
   ];
 
   return (
     <form className="cw-container" onSubmit={save}>
       {/* Toast Feedback */}
       {toastMessage && (
-        <div style={{
-          position: "fixed",
-          bottom: 24,
-          right: 24,
-          background: "#0f172a",
-          color: "white",
-          padding: "10px 18px",
-          borderRadius: 8,
-          fontSize: "13px",
-          fontWeight: 500,
-          boxShadow: "0 10px 25px rgba(0,0,0,0.15)",
-          zIndex: 9999,
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-        }}>
+        <div className="cw-toast" role="status">
           <Check size={16} style={{ color: "#10b981" }} />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Top Nav / Queue Controller */}
-      <div className="cw-top-nav">
-        <div className="cw-breadcrumb">
-          <Link to={`${BASE}/dashboard`}>Dashboard</Link>
-          <span style={{ color: "var(--cw-text-subtle)" }}>/</span>
-          <Link to={`${BASE}/assigned-calls`}>Assigned Calls</Link>
-          <span style={{ color: "var(--cw-text-subtle)" }}>/</span>
-          <span style={{ fontWeight: 600, color: "var(--cw-text-main)" }}>Calling Console (#{lead.id})</span>
+      {/* Compact Queue Switcher Strip */}
+      <div className="cw-top-nav cw-queue-bar">
+        <div className="cw-queue-position">
+          <span className="cw-queue-counter">
+            Lead {currentIndex} of {totalLeads}
+          </span>
+          <div className="cw-nav-actions">
+            {prevLead && (
+              <Link
+                to={`${BASE}/call-workspace/${prevLead.id}`}
+                className="cw-btn-nav"
+                title={`Previous: ${prevLead.name}`}
+              >
+                <ChevronLeft size={14} /> Prev
+              </Link>
+            )}
+            {nextLead && (
+              <Link
+                to={`${BASE}/call-workspace/${nextLead.id}`}
+                className="cw-btn-nav"
+                title={`Next: ${nextLead.name}`}
+              >
+                Next <ChevronRight size={14} />
+              </Link>
+            )}
+          </div>
         </div>
 
-        <div className="cw-nav-actions">
-          {prevLead && (
-            <Link
-              to={`${BASE}/call-workspace/${prevLead.id}`}
-              className="cw-btn-nav"
-              title={`Previous: ${prevLead.name}`}
-            >
-              <ChevronLeft size={14} /> Prev Lead
-            </Link>
-          )}
-          <span style={{ fontSize: "11.5px", color: "var(--cw-text-muted)", padding: "0 4px" }}>
-            {currentIndex} of {totalLeads}
-          </span>
-          {nextLead && (
-            <Link
-              to={`${BASE}/call-workspace/${nextLead.id}`}
-              className="cw-btn-nav"
-              title={`Next: ${nextLead.name}`}
-            >
-              Next Lead <ChevronRight size={14} />
-            </Link>
-          )}
-          <Link to={`${BASE}/lead-detail/${lead.id}`} className="cw-btn-nav" title="View detailed profile">
-            <User size={13} /> View Lead Profile
-          </Link>
-          <Link to={`${BASE}/call-workspace`} className="cw-btn-nav">
-            Queue List
-          </Link>
-        </div>
+        <Link to={`${BASE}/call-workspace`} className="cw-btn-nav">
+          All Queue Leads
+        </Link>
       </div>
 
       {/* Hero Lead Calling Banner */}
@@ -741,32 +700,20 @@ function CallWorkspaceContent({
             </div>
           </div>
 
-          {/* Action Buttons */}
+          {/* Primary Call Actions */}
           <div className="cw-hero-actions">
             {isCalling ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <div
-                  style={{
-                    background: "#fee2e2",
-                    border: "1px solid #fca5a5",
-                    color: "#991b1b",
-                    padding: "7px 14px",
-                    borderRadius: 8,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    fontWeight: 600,
-                    fontSize: "12.5px",
-                  }}
-                >
-                  <PhoneCall size={14} style={{ color: "#dc2626" }} />
-                  <span>Call Active: {Math.floor(callDuration / 60).toString().padStart(2, "0")}:{(callDuration % 60).toString().padStart(2, "0")}</span>
+              <div className="cw-active-call-cluster">
+                <div className="cw-live-timer-pill">
+                  <PhoneCall size={14} />
+                  <span>
+                    Call Live · {Math.floor(callDuration / 60).toString().padStart(2, "0")}:{(callDuration % 60).toString().padStart(2, "0")}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleEndCall}
-                  className="cw-btn"
-                  style={{ background: "#dc2626", color: "white", borderColor: "#dc2626", fontWeight: 600 }}
+                  className="cw-btn cw-btn-end"
                 >
                   <PhoneOff size={14} /> End Call
                 </button>
@@ -778,20 +725,10 @@ function CallWorkspaceContent({
                   onClick={handleStartCall}
                   disabled={callStarting || Boolean(activeCallLogId) || !editAllowed || !lead.phone || isTerminal(lead)}
                   className="cw-btn cw-btn-call"
-                  title="Start call and timer"
+                  title="Start call timer and log call"
                 >
-                  <PhoneCall size={14} /> {callStarting ? "Starting..." : `Start Call`}
+                  <PhoneCall size={14} /> {callStarting ? "Starting..." : "Start Call"}
                 </button>
-
-                {lead.phone && editAllowed && !activeCallLogId && !callStarting && !isTerminal(lead) && <a
-                  href={`tel:${lead.phone}`}
-                  onClick={() => { if (!isCalling) handleStartCall(); }}
-                  className="cw-btn cw-btn-call"
-                  style={{ background: "#059669", borderColor: "#059669" }}
-                  title="Click to dial phone"
-                >
-                  <Smartphone size={14} /> Dial {lead.phone}
-                </a>}
 
                 <button
                   type="button"
@@ -808,17 +745,28 @@ function CallWorkspaceContent({
           </div>
         </div>
 
-        {/* Contact info strip */}
+        {/* Contact & Key Details Strip */}
         <div className="cw-contact-bar">
           <div className="cw-contact-chip">
-            <Phone size={13} style={{ color: "var(--cw-primary)" }} />
-            <span>{lead.phone && (lead.marketing || lead.phone.startsWith("+") ? lead.phone : `+91 ${lead.phone}`)}</span>
+            <Smartphone size={13} style={{ color: "var(--cw-success)" }} />
+            {lead.phone ? (
+              <a
+                href={`tel:${lead.phone}`}
+                onClick={() => { if (!isCalling && editAllowed && !activeCallLogId && !callStarting && !isTerminal(lead)) handleStartCall(); }}
+                className="cw-phone-link"
+                title="Click to dial phone"
+              >
+                {lead.marketing || lead.phone.startsWith("+") ? lead.phone : `+91 ${lead.phone}`}
+              </a>
+            ) : (
+              <span>—</span>
+            )}
             <button
               type="button"
               disabled={!lead.phone}
               onClick={() => copyToClipboard(lead.phone, "Phone number")}
-              style={{ background: "none", border: "none", color: "var(--cw-text-subtle)", cursor: "pointer", padding: 0 }}
-              title="Copy"
+              className="cw-chip-copy-btn"
+              title="Copy phone number"
             >
               <Copy size={11} />
             </button>
@@ -826,21 +774,27 @@ function CallWorkspaceContent({
 
           <div className="cw-contact-chip">
             <User size={13} style={{ color: "var(--cw-primary)" }} />
-            <span>{lead.email}</span>
-            <button
-              type="button"
-              disabled={!lead.email}
-              onClick={() => copyToClipboard(lead.email, "Email address")}
-              style={{ background: "none", border: "none", color: "var(--cw-text-subtle)", cursor: "pointer", padding: 0 }}
-              title="Copy"
-            >
-              <Copy size={11} />
-            </button>
+            <span>{lead.email || "No email"}</span>
+            {lead.email && (
+              <button
+                type="button"
+                onClick={() => copyToClipboard(lead.email, "Email address")}
+                className="cw-chip-copy-btn"
+                title="Copy email address"
+              >
+                <Copy size={11} />
+              </button>
+            )}
           </div>
 
           <div className="cw-contact-chip">
-            <Clock size={13} style={{ color: "var(--cw-primary)" }} />
+            <MapPin size={13} style={{ color: "var(--cw-primary)" }} />
             <span>City: <strong>{lead.city || "—"}</strong></span>
+          </div>
+
+          <div className="cw-contact-chip">
+            <RefreshCw size={13} style={{ color: "var(--cw-primary)" }} />
+            <span>Attempts: <strong>{calls.length}</strong></span>
           </div>
 
           <div className="cw-contact-chip">
@@ -850,14 +804,14 @@ function CallWorkspaceContent({
         </div>
       </section>
 
-      {/* Main 2-Column Calling Workspace */}
+      {/* Main 2-Column Easy 1-2-3 Calling Console */}
       <fieldset className="cw-grid" disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        {/* Left Column: Outcomes & Previous Calls */}
+        {/* Left Column: Step 1 (Call Outcome) + Previous Call History */}
         <div>
-          {/* Call Outcome Card */}
           <div className="cw-card">
             <div className="cw-card-header">
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span className="cw-step-badge">Step 1</span>
                 <h2 className="cw-card-title">
                   <PhoneOutgoing size={16} />
                   Select Call Outcome
@@ -876,60 +830,19 @@ function CallWorkspaceContent({
                   className={`cw-call-type-btn ${callType === "Outbound" ? "active" : ""}`}
                   onClick={() => setCallType("Outbound")}
                 >
-                  <PhoneOutgoing size={13} /> Outbound Call
+                  <PhoneOutgoing size={13} /> Outbound
                 </button>
                 <button
                   type="button"
                   className={`cw-call-type-btn ${callType === "Inbound" ? "active" : ""}`}
                   onClick={() => setCallType("Inbound")}
                 >
-                  <PhoneIncoming size={13} /> Inbound Call
+                  <PhoneIncoming size={13} /> Inbound
                 </button>
               </div>
             </div>
 
-            <div className="cw-card-body" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-              {/* Call Result Status */}
-              <div style={{ background: "#f8fafc", padding: "10px 14px", borderRadius: 8, border: "1px solid #e2e8f0" }}>
-                <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--cw-text-muted)", marginBottom: 8 }}>
-                  Call Result Status:
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {[
-                    { id: "answered", label: "Answered", color: "#10b981", bg: "#ecfdf5" },
-                    { id: "missed", label: "Missed", color: "#f59e0b", bg: "#fffbeb" },
-                    { id: "not reachable", label: "Not Reachable", color: "#3b82f6", bg: "#eff6ff" },
-                    { id: "rejected", label: "Rejected", color: "#ef4444", bg: "#fef2f2" }
-                  ].map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        setCallStatus(s.id);
-                        if (s.id === "answered" && !outcome) setOutcome("Connected");
-                        if (s.id === "missed") setOutcome("No Answer");
-                        if (s.id === "not reachable") setOutcome("Not Reachable");
-                        if (s.id === "rejected") setOutcome("Wrong Number");
-                      }}
-                      style={{
-                        padding: "5px 12px",
-                        borderRadius: 6,
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        border: "1.5px solid",
-                        borderColor: callStatus === s.id ? s.color : "#cbd5e1",
-                        background: callStatus === s.id ? s.bg : "white",
-                        color: callStatus === s.id ? s.color : "#64748b",
-                        transition: "all 0.15s ease",
-                      }}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+            <div className="cw-card-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {outcomeCategories.map((cat) => (
                 <div key={cat.category} className="cw-outcome-category-block">
                   <div className="cw-category-header">
@@ -1035,53 +948,39 @@ function CallWorkspaceContent({
           </div>
         </div>
 
-        {/* Right Sidebar: Lead Summary, Notes, Follow-up, Save */}
-        <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          {/* Lead Summary */}
-          <div className="cw-card" style={{ marginBottom: 0 }}>
+        {/* Right Sticky Action Sidebar: Step 2 (Notes & Follow-up) -> Save -> Lead Snapshot */}
+        <aside className="cw-right-sidebar">
+          {/* Step 2: Call Remarks + Follow-up + Save together */}
+          <div className={`cw-card cw-wrapup-card${needsFollowUp ? " needs-followup" : ""}`}>
             <div className="cw-card-header">
-              <h3 className="cw-card-title">
-                <FileText size={15} /> Lead Summary
-              </h3>
-              <span className="cw-id-tag">#{lead.id}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="cw-step-badge">Step 2</span>
+                <h3 className="cw-card-title">
+                  <FileText size={15} /> Log Notes &amp; Save
+                </h3>
+              </div>
+              {outcome ? (
+                <span className="cw-badge cw-badge-primary">{outcome}</span>
+              ) : (
+                <span className="cw-badge cw-badge-warning">Pick Step 1 first</span>
+              )}
             </div>
-            <div className="cw-card-body">
-              <dl className="cw-summary-list">
-                {summaryRows.map(([Icon, label, value]) => (
-                  <div className="cw-summary-row" key={label}>
-                    <dt className="cw-summary-key">
-                      <Icon size={13} />
-                      {label}
-                    </dt>
-                    <dd className="cw-summary-val">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
 
-          {/* Call Notes Card */}
-          <div className="cw-card" style={{ marginBottom: 0 }}>
-            <div className="cw-card-header">
-              <h3 className="cw-card-title">
-                <FileText size={15} /> Call Remarks / Notes
-              </h3>
-            </div>
-            <div className="cw-card-body">
-              <textarea
-                disabled={!editAllowed}
-                aria-label="Call notes"
-                className="cw-textarea"
-                placeholder="Type conversation details, student response, queries raised..."
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-              />
+            <div className="cw-card-body cw-wrapup-body">
+              <div>
+                <label className="cw-field-label" htmlFor="cw-call-notes">
+                  Call Remarks / Notes
+                </label>
+                <textarea
+                  id="cw-call-notes"
+                  disabled={!editAllowed}
+                  aria-label="Call notes"
+                  className="cw-textarea"
+                  placeholder="Type conversation details, student response, queries raised..."
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                />
 
-              {/* Quick Preset Phrases */}
-              <div style={{ marginTop: 10 }}>
-                <span style={{ fontSize: "11px", color: "var(--cw-text-subtle)", fontWeight: 500 }}>
-                  Quick presets:
-                </span>
                 <div className="cw-presets">
                   {[
                     "Interested in Admission",
@@ -1101,31 +1000,21 @@ function CallWorkspaceContent({
                   ))}
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Next Follow-up Card */}
-          <div
-            className="cw-card"
-            style={{
-              marginBottom: 0,
-              borderColor: needsFollowUp ? "var(--cw-warning)" : "var(--cw-border)",
-            }}
-          >
-            <div className="cw-card-header">
-              <h3 className="cw-card-title">
-                <CalendarClock size={15} /> Next Follow-up
-              </h3>
-              <span className={`cw-badge ${needsFollowUp ? "cw-badge-warning" : "cw-badge-primary"}`}>
-                {needsFollowUp ? "Required ⚠️" : "Optional"}
-              </span>
-            </div>
-            <div className="cw-card-body">
+              <div className="cw-followup-divider" />
+
               <div className="cw-followup-box">
-                <label style={{ fontSize: "11.5px", fontWeight: 600, color: "var(--cw-text-muted)" }}>
-                  Follow-up Date &amp; Time
-                </label>
+                <div className="cw-followup-label-row">
+                  <label className="cw-field-label" htmlFor="cw-followup-dt">
+                    Next Follow-up Date &amp; Time
+                  </label>
+                  <span className={`cw-badge ${needsFollowUp ? "cw-badge-warning" : "cw-badge-primary"}`}>
+                    {needsFollowUp ? "Required" : "Optional"}
+                  </span>
+                </div>
+
                 <input
+                  id="cw-followup-dt"
                   disabled={!editAllowed}
                   type="datetime-local"
                   min={localDateTime()}
@@ -1134,7 +1023,6 @@ function CallWorkspaceContent({
                   onChange={(event) => setFollowUp(event.target.value)}
                 />
 
-                {/* Quick Date Selectors */}
                 <div className="cw-quick-dates">
                   <button type="button" className="cw-date-chip" onClick={() => setQuickFollowUp("evening")}>
                     Today 6 PM
@@ -1149,37 +1037,52 @@ function CallWorkspaceContent({
                     Next Week
                   </button>
                 </div>
+              </div>
 
-                <p style={{ fontSize: "11px", color: needsFollowUp ? "var(--cw-warning)" : "var(--cw-text-subtle)", margin: "4px 0 0" }}>
-                  {needsFollowUp
-                    ? "⚠️ Callback date & time is required for this outcome."
-                    : "Select a follow-up callback date if needed."}
-                </p>
+              <div className="cw-save-footer">
+                <button
+                  className="cw-btn-save"
+                  type="submit"
+                  disabled={!editAllowed || saving || isCalling || callStarting || isTerminal(lead)}
+                >
+                  <Save size={16} /> {saving ? 'Saving...' : 'Save Call Details'}
+                </button>
+
+                {(!editAllowed || isTerminal(lead)) && (
+                  <p className="cw-alert cw-alert-error">
+                    <AlertCircle size={14} /> {isTerminal(lead) ? 'This lead is converted or closed.' : 'Edit access is required to save calls.'}
+                  </p>
+                )}
+
+                {message && (
+                  <p className={`cw-alert ${message.startsWith("✅") ? "cw-alert-success" : "cw-alert-error"}`}>
+                    {message}
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Save Action Card */}
-          <div className="cw-save-card">
-            <button
-              className="cw-btn-save"
-              type="submit"
-              disabled={!editAllowed || saving || isCalling || callStarting || isTerminal(lead)}
-            >
-              <Save size={16} /> {saving ? 'Saving...' : 'Save Call Details'}
-            </button>
-
-            {(!editAllowed || isTerminal(lead)) && (
-              <p className="cw-alert cw-alert-error">
-                <AlertCircle size={14} /> {isTerminal(lead) ? 'This lead is converted or closed.' : 'Edit access is required to save calls.'}
-              </p>
-            )}
-
-            {message && (
-              <p className={`cw-alert ${message.startsWith("✅") ? "cw-alert-success" : "cw-alert-error"}`}>
-                {message}
-              </p>
-            )}
+          {/* Compact Lead Snapshot (No duplicate banner fields) */}
+          <div className="cw-card" style={{ marginBottom: 0 }}>
+            <div className="cw-card-header">
+              <h3 className="cw-card-title">
+                <Info size={15} /> Recent Activity Snapshot
+              </h3>
+            </div>
+            <div className="cw-card-body">
+              <dl className="cw-summary-list">
+                {summaryRows.map(([RowIcon, label, value]) => (
+                  <div className="cw-summary-row" key={label}>
+                    <dt className="cw-summary-key">
+                      <RowIcon size={13} />
+                      {label}
+                    </dt>
+                    <dd className="cw-summary-val">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </div>
         </aside>
       </fieldset>

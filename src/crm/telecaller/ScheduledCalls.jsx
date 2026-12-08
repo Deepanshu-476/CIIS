@@ -1,7 +1,8 @@
 import React, { useState } from "react";
+import { CalendarClock, Clock, AlertCircle, Calendar } from "lucide-react";
 
 import { useTelecaller } from "./useTelecaller";
-import { DataTable, Filters } from "./CallComponents";
+import { DataTable, Filters, Stats, followStatus } from "./CallComponents";
 import { filterCalls } from "./filterCalls";
 
 export default function ScheduledCalls() {
@@ -12,8 +13,32 @@ export default function ScheduledCalls() {
     attempts: enriched.filter((call) => call.leadId === row.id || call.id === row.id).length,
   }));
   const rows = filterCalls(allRows, filters, "scheduled");
+
+  const statItems = [
+    { label: "Total Scheduled", value: allRows.length, Icon: CalendarClock, tone: "purple" },
+    {
+      label: "Due Today",
+      value: allRows.filter((r) => followStatus(r) === "Today").length,
+      Icon: Clock,
+      tone: "orange",
+    },
+    {
+      label: "Overdue",
+      value: allRows.filter((r) => followStatus(r) === "Overdue").length,
+      Icon: AlertCircle,
+      tone: "pink",
+    },
+    {
+      label: "Upcoming",
+      value: allRows.filter((r) => followStatus(r) === "Upcoming").length,
+      Icon: Calendar,
+      tone: "teal",
+    },
+  ];
+
   return (
     <div className="tcl-views">
+      <Stats items={statItems} />
       <Filters kind="scheduled" rows={allRows} onApply={setFilters} />
       <DataTable
         rows={rows}

@@ -410,7 +410,6 @@ const ChatSidebar = ({
 
                 <div className="chat-list-heading">
                     <span>Recent</span>
-                    <SlidersHorizontal size={14} />
                 </div>
                 <div className="chat-sidebar-list">
                     {loadError && <div role="alert" style={{ padding: 12, color: "#b42318" }}>

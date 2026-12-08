@@ -2596,11 +2596,11 @@ const ProjectDetailsPage = () => {
                       </option>
                     ))}
                   </select>{" "}
-                  <button type="button" className="pdv-inline-link" disabled={managerPicker.loading || actionSaving} onClick={() => saveManager(managerPicker.value)}>
-                    [save]
+                  <button type="button" className="pdv-manager-btn" disabled={managerPicker.loading || actionSaving} onClick={() => saveManager(managerPicker.value)}>
+                    Save
                   </button>{" "}
-                  <button type="button" className="pdv-inline-link" onClick={() => setManagerPicker(null)}>
-                    [cancel]
+                  <button type="button" className="pdv-manager-btn pdv-manager-btn-muted" onClick={() => setManagerPicker(null)}>
+                    Cancel
                   </button>
                 </span>
               ) : managerNames.length ? (
@@ -2609,14 +2609,14 @@ const ProjectDetailsPage = () => {
                   {viewer.canAssignManager && (
                     <>
                       {" "}
-                      <button type="button" className="pdv-inline-link" onClick={openManagerPicker}>[change]</button>{" "}
-                      <button type="button" className="pdv-inline-link" disabled={actionSaving} onClick={() => saveManager(null)}>[remove]</button>
+                      <button type="button" className="pdv-manager-btn" onClick={openManagerPicker}>Change</button>{" "}
+                      <button type="button" className="pdv-manager-btn pdv-manager-btn-danger" disabled={actionSaving} onClick={() => saveManager(null)}>Remove</button>
                     </>
                   )}
                 </>
               ) : viewer.canAssignManager ? (
-                <button type="button" className="pdv-inline-link" onClick={openManagerPicker}>
-                  [set manager]
+                <button type="button" className="pdv-manager-btn" onClick={openManagerPicker}>
+                  Set manager
                 </button>
               ) : (
                 <strong>not set</strong>
@@ -4040,7 +4040,7 @@ const ProjectDetailsPage = () => {
                               src={taskImagePreviewUrl}
                               alt={`Preview of ${fileName}`}
                             />
-                            <div className="pdp-upload-preview-overlay">
+                            <div className="pdp-upload-preview-overlay">  
                               <span title={fileName}>{fileName}</span>
                               <button
                                 type="button"

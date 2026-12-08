@@ -32,15 +32,17 @@ export const quickLinks = [
   ["call-history", Clock, "View previous call records", "green"]
 ];
 
-export function Panel({ title, subtitle, action, children, className = "" }) {
+export function Panel({ title, subtitle, action, go, icon, children, className = "" }) {
   return (
     <section className={`haps-card ${className}`}>
       <header className="haps-card-header">
-        <div>
+        {icon && <span className="haps-card-icon" aria-hidden="true">{icon}</span>}
+        <div className="haps-card-heading">
           <h2 className="haps-card-title">{title}</h2>
           {subtitle && <span className="haps-header-sub">{subtitle}</span>}
         </div>
         {action}
+        {go}
       </header>
       <div className="haps-card-body">{children}</div>
     </section>

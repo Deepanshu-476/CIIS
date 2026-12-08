@@ -2,6 +2,7 @@ import { accountStorage } from './authSession';
 import axios from "./axiosConfig";
 import { CRM_PAGES, resolveCrmPermissionPath } from "../config/crmPages";
 import { TELECALLER_PAGES } from "../crm/telecaller/telecallerPages";
+import { mergePermissionsAcrossCrmHubs } from '../config/crmHubGroups';
 
 const pagePermissionCache = new Map();
 const PAGE_PERMISSION_TTL_MS = 5 * 60 * 1000;
@@ -209,7 +210,7 @@ export const getManagedPermissionPath = path => {
   return aliases[normalized] || normalized;
 };
 
-export const getCatalogAccessPages = catalog => {
+const buildCatalogAccessPages = catalog => {
   const accessPages = Array.isArray(catalog?.accessPages) ? catalog.accessPages : [];
   if (!Array.isArray(catalog?.managedPages)) return accessPages;
   const details = new Map(accessPages.map(page => [getManagedPermissionPath(page.path), page]));
@@ -217,6 +218,17 @@ export const getCatalogAccessPages = catalog => {
     ...details.get(getManagedPermissionPath(page.path)),
     ...page,
   }));
+};
+
+// CRM pages were combined into hubs: access to any page of a hub counts for
+// all of its pages, so nobody loses a tab they could open before.
+const hubMergedCatalogs = new WeakMap();
+export const getCatalogAccessPages = catalog => {
+  if (!catalog || typeof catalog !== 'object') return buildCatalogAccessPages(catalog);
+  if (!hubMergedCatalogs.has(catalog)) {
+    hubMergedCatalogs.set(catalog, mergePermissionsAcrossCrmHubs(buildCatalogAccessPages(catalog)));
+  }
+  return hubMergedCatalogs.get(catalog);
 };
 
 export const getPageAccessUserIds = (page, accessType = 'view') => {

@@ -1,6 +1,18 @@
-import React, { useState, useMemo, useRef, useLayoutEffect } from "react";
+import React, { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { Phone, Clock, Hourglass, PhoneCall, ArrowRight } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Calendar,
+  Flame,
+  Hourglass,
+  Info,
+  Phone,
+  PhoneCall,
+  Target,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import {
   AreaChart,
   Area,
@@ -11,48 +23,79 @@ import {
   Tooltip,
   PieChart,
   Pie,
-  Cell
+  Cell,
 } from "recharts";
 import { TELECALLER_BASE as BASE } from "./telecallerPages";
-import { Panel, Metrics } from "./DashboardComponents";
+import { Panel } from "./DashboardComponents";
 import RecentCallsDesk from "./RecentCallsDesk";
 import { useTelecaller } from "./useTelecaller";
-import { localDateTime, isTerminal, countCallOutcomes } from './liveData';
+import { localDateTime, todayKey, isTerminal, countCallOutcomes } from "./liveData";
+import "./TelecallerDashboard.css";
+import "../CrmReferenceTheme.css";
 
+function InfoTip({ text }) {
+  return (
+    <span
+      className="tcd-info"
+      tabIndex={0}
+      role="note"
+      aria-label={text}
+      data-tip={text}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <Info size={11} />
+    </span>
+  );
+}
+
+const CONNECTED_OUTCOMES = new Set([
+  "Connected",
+  "Interested",
+  "Not Interested",
+  "Follow-up",
+  "Need Callback",
+  "Call Later",
+  "Converted",
+  "Call Closed",
+]);
 
 function CustomChartTooltip({ active, payload, label }) {
-  if (active && payload && payload.length) {
-    const calls = payload.find((p) => p.dataKey === "calls")?.value || 0;
-    const connected = payload.find((p) => p.dataKey === "connected")?.value || 0;
-    const rate = calls > 0 ? Math.round((connected / calls) * 100) : 0;
+  if (!active || !payload || !payload.length) return null;
+  const calls = payload.find((p) => p.dataKey === "calls")?.value || 0;
+  const connected = payload.find((p) => p.dataKey === "connected")?.value || 0;
+  const rate = calls > 0 ? Math.round((connected / calls) * 100) : 0;
 
-    return (
-      <div className="modern-chart-tooltip">
-        <div className="tooltip-header">{label} Call Analytics</div>
-        <div className="tooltip-row">
-          <span className="tooltip-dot purple" />
-          <span className="tooltip-label">Calls Made:</span>
-          <span className="tooltip-value">{calls}</span>
-        </div>
-        <div className="tooltip-row">
-          <span className="tooltip-dot teal" />
-          <span className="tooltip-label">Connected:</span>
-          <span className="tooltip-value">{connected}</span>
-        </div>
-        <div className="tooltip-footer">
-          <span>Success Rate:</span>
-          <span className="tooltip-badge">{rate}%</span>
-        </div>
+  return (
+    <div className="modern-chart-tooltip">
+      <div className="tooltip-header">{label} Call Analytics</div>
+      <div className="tooltip-row">
+        <span className="tooltip-dot purple" />
+        <span className="tooltip-label">Calls Made:</span>
+        <span className="tooltip-value">{calls}</span>
       </div>
-    );
-  }
-  return null;
+      <div className="tooltip-row">
+        <span className="tooltip-dot teal" />
+        <span className="tooltip-label">Connected:</span>
+        <span className="tooltip-value">{connected}</span>
+      </div>
+      <div className="tooltip-footer">
+        <span>Success Rate:</span>
+        <span className="tooltip-badge">{rate}%</span>
+      </div>
+    </div>
+  );
 }
 
 export default function Dashboard() {
-  const { calls, enriched, assigned, today, pending, followups, can, refresh } = useTelecaller();
+  const { enriched, assigned, today, pending, followups, can, refresh } = useTelecaller();
   const [timeframe, setTimeframe] = useState("7d");
+  const [activeSeries, setActiveSeries] = useState({ calls: true, connected: true });
   const daysCount = timeframe === "30d" ? 30 : 7;
+  const todayDate = todayKey();
+  const dailyTarget = 30;
 
   const trendChartData = useMemo(() => {
     return Array.from({ length: daysCount }, (_, index) => {
@@ -66,13 +109,12 @@ export default function Dashboard() {
         }
         return localDateTime(call.date).startsWith(dateStr);
       });
-      const connected = rows.filter((call) =>
-        ['Connected', 'Interested', 'Not Interested', 'Follow-up', 'Need Callback', 'Call Later', 'Converted', 'Call Closed'].includes(call.outcome)
-      ).length;
+      const connected = rows.filter((call) => CONNECTED_OUTCOMES.has(call.outcome)).length;
       return {
-        day: daysCount <= 7
-          ? date.toLocaleDateString('en-GB', { weekday: 'short' })
-          : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        day:
+          daysCount <= 7
+            ? date.toLocaleDateString("en-GB", { weekday: "short" })
+            : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
         date: dateStr,
         calls: rows.length,
         connected,
@@ -84,34 +126,17 @@ export default function Dashboard() {
     const totalCalls = trendChartData.reduce((acc, d) => acc + d.calls, 0);
     const totalConnected = trendChartData.reduce((acc, d) => acc + d.connected, 0);
     const connectRate = totalCalls > 0 ? Math.round((totalConnected / totalCalls) * 100) : 0;
-    const peak = trendChartData.reduce((max, d) => (d.calls > max.calls ? d : max), trendChartData[0] || { calls: 0, day: '—' });
+    const peak = trendChartData.reduce(
+      (max, d) => (d.calls > max.calls ? d : max),
+      trendChartData[0] || { calls: 0, day: "—" }
+    );
     return {
       totalCalls,
       totalConnected,
       connectRate,
-      peakDay: peak.calls > 0 ? `${peak.day} (${peak.calls})` : '—',
+      peakDay: peak.calls > 0 ? `${peak.day} (${peak.calls})` : "—",
     };
   }, [trendChartData]);
-
-  const chartWrapperRef = useRef(null);
-  const [chartWidth, setChartWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    const el = chartWrapperRef.current;
-    if (!el) return;
-    const updateWidth = () => {
-      const w = el.getBoundingClientRect().width || el.clientWidth;
-      if (w > 0) setChartWidth(Math.floor(w));
-    };
-    updateWidth();
-    const ro = new ResizeObserver(updateWidth);
-    ro.observe(el);
-    window.addEventListener("resize", updateWidth);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", updateWidth);
-    };
-  }, []);
 
   const yMax = useMemo(() => {
     const maxVal = Math.max(
@@ -120,8 +145,6 @@ export default function Dashboard() {
     );
     return Math.max(4, Math.ceil(maxVal * 1.25));
   }, [trendChartData]);
-
-  const [activeSeries, setActiveSeries] = useState({ calls: true, connected: true });
 
   const toggleSeries = (key) => {
     setActiveSeries((prev) => {
@@ -135,79 +158,198 @@ export default function Dashboard() {
     });
   };
 
-  const metrics = useMemo(() => [
-    {
-      label: "Total Calls",
-      value: enriched.length,
-      Icon: Phone,
-      tone: "purple",
-      changeText: enriched.length > 0 ? "Recorded calls" : "No calls recorded",
-      changeTone: enriched.length > 0 ? "green" : "gray"
-    },
-    {
-      label: "In Queue",
-      value: assigned.filter(lead => !isTerminal(lead)).length,
-      Icon: Clock,
-      tone: "orange",
-      changeText: "Active leads",
-      changeTone: "pink"
-    },
-    {
-      label: "Today's Calls",
-      value: today.length,
-      Icon: Phone,
-      tone: "teal",
-      changeText: today.length > 0 ? "Recorded today" : "No calls today",
-      changeTone: today.length > 0 ? "green" : "gray"
-    },
-    {
-      label: "Pending",
-      value: pending.length,
-      Icon: Hourglass,
-      tone: "pink",
-      changeText: pending.length > 0 ? "Awaiting first call" : "Queue clear",
-      changeTone: pending.length > 0 ? "pink" : "green"
-    }
-  ], [enriched, assigned, today, pending]);
+  const activeLeads = useMemo(
+    () => assigned.filter((lead) => !isTerminal(lead)),
+    [assigned]
+  );
+  const convertedCount = useMemo(
+    () => assigned.filter((lead) => lead.status === "Converted").length,
+    [assigned]
+  );
+  const interestedCount = useMemo(
+    () => assigned.filter((lead) => lead.status === "Interested").length,
+    [assigned]
+  );
+  const todayConnected = useMemo(
+    () => today.filter((call) => CONNECTED_OUTCOMES.has(call.outcome)).length,
+    [today]
+  );
+  const todayConnectPct = today.length > 0 ? Math.round((todayConnected / today.length) * 100) : 0;
+  const dueTodayCount = useMemo(
+    () => followups.filter((r) => String(r.followUp || "").slice(0, 10) === todayDate).length,
+    [followups, todayDate]
+  );
+  const overdueCount = useMemo(
+    () => followups.filter((r) => String(r.followUp || "").slice(0, 10) < todayDate).length,
+    [followups, todayDate]
+  );
+  const missedCount = useMemo(
+    () => activeLeads.filter((l) => Boolean(l.missedCallAt)).length,
+    [activeLeads]
+  );
+
+  const nextLead = pending[0] || activeLeads[0] || null;
+  const goalPct = Math.min(100, Math.round((today.length / dailyTarget) * 100));
+  const winRate = assigned.length > 0 ? ((convertedCount / assigned.length) * 100).toFixed(1) : "0.0";
 
   const outcomeCounts = useMemo(() => countCallOutcomes(enriched), [enriched]);
+  const totalOutcomeCalls = useMemo(
+    () => Object.values(outcomeCounts).reduce((a, b) => a + b, 0),
+    [outcomeCounts]
+  );
 
-  const totalOutcomeCalls = useMemo(() => {
-    return Object.values(outcomeCounts).reduce((a, b) => a + b, 0);
-  }, [outcomeCounts]);
+  const outcomeData = useMemo(
+    () =>
+      [
+        { name: "Converted", count: outcomeCounts.Converted, color: "#14b8a6" },
+        { name: "Interested", count: outcomeCounts.Interested, color: "#f43f5e" },
+        { name: "Connected", count: outcomeCounts.Connected, color: "#6366f1" },
+        { name: "Need Callback", count: outcomeCounts["Need Callback"], color: "#06b6d4" },
+        { name: "Not Interested", count: outcomeCounts["Not Interested"], color: "#f59e0b" },
+        { name: "Other", count: outcomeCounts.Other, color: "#64748b" },
+      ].map((item) => {
+        const pctVal = totalOutcomeCalls > 0 ? (item.count / totalOutcomeCalls) * 100 : 0;
+        return {
+          ...item,
+          pct: `${pctVal.toFixed(1)}% of calls`,
+          barWidth: Math.max(pctVal, item.count > 0 ? 6 : 0),
+        };
+      }),
+    [outcomeCounts, totalOutcomeCalls]
+  );
 
-  const outcomeData = useMemo(() => [
-    { name: 'Other', count: outcomeCounts.Other, color: '#64748b' },
-    { name: "Converted", count: outcomeCounts.Converted, color: "#14b8a6" },
-    { name: "Connected", count: outcomeCounts.Connected, color: "#6366f1" },
-    { name: "Interested", count: outcomeCounts.Interested, color: "#f43f5e" },
-    { name: "Not Interested", count: outcomeCounts["Not Interested"], color: "#f59e0b" },
-    { name: "Need Callback", count: outcomeCounts["Need Callback"], color: "#06b6d4" }
-  ].map((item) => {
-    const pctVal = totalOutcomeCalls > 0 ? (item.count / totalOutcomeCalls) * 100 : 0;
-    return {
-      ...item,
-      pct: `${pctVal.toFixed(1)}% of calls`,
-      barWidth: Math.max(pctVal, item.count > 0 ? 6 : 0)
-    };
-  }), [outcomeCounts, totalOutcomeCalls]);
+  const pieChartData = useMemo(
+    () =>
+      outcomeData
+        .filter((d) => d.count > 0)
+        .map((d) => ({ name: d.name, value: d.count, color: d.color })),
+    [outcomeData]
+  );
 
-  const pieChartData = useMemo(() => outcomeData
-    .filter((d) => d.count > 0)
-    .map((d) => ({ name: d.name, value: d.count, color: d.color })), [outcomeData]);
-
-  const primaryOutcome = outcomeData.reduce((largest, item) => item.count > largest.count ? item : largest, outcomeData[0]);
-  const primaryRate = totalOutcomeCalls > 0 ? Math.round((primaryOutcome.count / totalOutcomeCalls) * 100) : 0;
 
   return (
-    <div className="tcd-dashboard">
-      <Metrics items={metrics} />
+    <div className="tcd-root">
+      {/* Row 0: Telecaller Command Header */}
+      <header className="tcd-command-bar">
+        <div className="tcd-cmd-left">
+          <div className="tcd-cmd-title-row">
+            <h2 className="tcd-cmd-title">My Calling Desk</h2>
+            <span className="tcd-ready-pill">
+              <span className="tcd-ready-dot" aria-hidden="true" />
+              Ready
+            </span>
+          </div>
+          <div className="tcd-cmd-sub">
+            <span>{today.length} calls today ({todayConnectPct}% connected)</span>
+            <span>•</span>
+            <span>{dueTodayCount + overdueCount} callbacks due</span>
+            <span>•</span>
+            <span>{enriched.length} total logged</span>
+          </div>
+        </div>
+
+        <div className="tcd-cmd-right">
+          <div className="tcd-goal-pill" title="Daily target: 30 calls">
+            <Target size={14} color="#4f46e5" />
+            <span>
+              {today.length}/{dailyTarget} Goal
+            </span>
+            <span className="tcd-goal-track">
+              <span className="tcd-goal-fill" style={{ width: `${goalPct}%` }} />
+            </span>
+          </div>
+
+          {can("follow-ups") && (
+            <Link to={`${BASE}/follow-ups`} className="tcd-btn-outline">
+              <Calendar size={14} />
+              <span>Follow-Ups</span>
+              {dueTodayCount + overdueCount > 0 && (
+                <span className={`tcd-pill ${overdueCount > 0 ? "rose" : "indigo"}`}>
+                  {dueTodayCount + overdueCount}
+                </span>
+              )}
+            </Link>
+          )}
+
+          {can("call-workspace") && (
+            <Link
+              to={`${BASE}/call-workspace${nextLead?.id ? `/${nextLead.id}` : ""}`}
+              className="tcd-btn-primary"
+            >
+              <PhoneCall size={14} />
+              <span>{nextLead ? "Dial Next Lead" : "Open Dialer"}</span>
+            </Link>
+          )}
+        </div>
+      </header>
+
+      {/* Row 3: 2-Column Analytics Grid */}
+      {/* Row 2: 3-Card Priority Focus Strip */}
+      <section className="tcd-focus-strip tcd-hero" aria-label="Quick calling focus">
+        <div className="tcd-focus-card">
+          <div className="tcd-focus-info">
+            <span className="tcd-focus-kicker">
+              <Flame size={11} style={{ verticalAlign: "-1px", marginRight: 4, color: "#ef4444" }} />
+              Next Up to Call
+            </span>
+            <span className="tcd-focus-title">
+              {nextLead ? nextLead.name : "All Caught Up"}
+            </span>
+            <span className="tcd-focus-sub">
+              {nextLead
+                ? `${nextLead.phone || "No phone"} · ${nextLead.source || "Direct"}`
+                : "No pending leads in queue"}
+            </span>
+          </div>
+          {nextLead && can("call-workspace") ? (
+            <Link to={`${BASE}/call-workspace/${nextLead.id}`} className="tcd-focus-cta primary">
+              <Phone size={12} /> Call Now
+            </Link>
+          ) : (
+            <Link to={`${BASE}/assigned-calls`} className="tcd-focus-cta">
+              Queue <ArrowRight size={12} />
+            </Link>
+          )}
+        </div>
+
+        <div className="tcd-focus-card">
+          <div className="tcd-focus-info">
+            <span className="tcd-focus-kicker">Callbacks &amp; Reminders</span>
+            <span className="tcd-focus-title">
+              {dueTodayCount} Due Today · {overdueCount} Overdue
+            </span>
+            <span className="tcd-focus-sub">
+              {followups.length} total active follow-ups scheduled
+            </span>
+          </div>
+          <Link to={`${BASE}/follow-ups`} className="tcd-focus-cta">
+            Calendar <ArrowRight size={12} />
+          </Link>
+        </div>
+
+        <div className="tcd-focus-card">
+          <div className="tcd-focus-info">
+            <span className="tcd-focus-kicker">
+              <TrendingUp size={11} style={{ verticalAlign: "-1px", marginRight: 4, color: "#10b981" }} />
+              Pipeline Wins
+            </span>
+            <span className="tcd-focus-title">
+              {convertedCount} Won · {interestedCount} Interested
+            </span>
+            <span className="tcd-focus-sub">
+              {winRate}% overall conversion across {assigned.length} leads
+            </span>
+          </div>
+          <Link to={`${BASE}/converted-leads`} className="tcd-focus-cta">
+            Wins <ArrowRight size={12} />
+          </Link>
+        </div>
+      </section>
 
       <div className="haps-charts-grid">
-        {/* Call Trends Analytics Card */}
-        {/* Call Trends Analytics Card */}
         <Panel
           title="Call Trends"
+          icon={<TrendingUp size={16} />}
           subtitle="Daily outbound calls vs connected conversations"
           action={
             <div className="modern-timeframe-tabs">
@@ -227,9 +369,86 @@ export default function Dashboard() {
               </button>
             </div>
           }
+          go={<Link to={`${BASE}/todays-calls`} className="tcd-go-btn">Go to <ArrowRight size={12} /></Link>}
         >
+            {/* Row 1: 4 Balanced Executive KPI Cards */}
+            <section className="tcd-kpi-grid tcd-in-section" aria-label="Telecaller metrics">
+              <Link to={`${BASE}/todays-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Today&apos;s Calls <InfoTip text="Calls you logged today and how many connected." /></span>
+                  <span className="tcd-kpi-icon emerald">
+                    <Phone size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{today.length}</span>
+                  <span className="tcd-pill emerald">{todayConnectPct}% connect</span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{todayConnected} connected today</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/assigned-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Active Queue <InfoTip text="Leads assigned to you that are still open." /></span>
+                  <span className="tcd-kpi-icon indigo">
+                    <Users size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{activeLeads.length}</span>
+                  <span className="tcd-pill indigo">{assigned.length} assigned</span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>Ready for outreach</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/follow-ups`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Follow-Ups Due <InfoTip text="Callbacks you scheduled for today." /></span>
+                  <span className="tcd-kpi-icon amber">
+                    <Calendar size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{followups.length}</span>
+                  {overdueCount > 0 ? (
+                    <span className="tcd-pill rose">{overdueCount} overdue</span>
+                  ) : (
+                    <span className="tcd-pill emerald">{dueTodayCount} today</span>
+                  )}
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{dueTodayCount} scheduled today</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+
+              <Link to={`${BASE}/pending-calls`} className="tcd-kpi-card">
+                <div className="tcd-kpi-top">
+                  <span className="tcd-kpi-label">Pending / Missed <InfoTip text="Leads not called yet or missed calls to return." /></span>
+                  <span className="tcd-kpi-icon rose">
+                    <Hourglass size={16} />
+                  </span>
+                </div>
+                <div className="tcd-kpi-mid">
+                  <span className="tcd-kpi-val">{pending.length}</span>
+                  <span className={`tcd-pill ${missedCount > 0 ? "rose" : "slate"}`}>
+                    {missedCount} missed
+                  </span>
+                </div>
+                <div className="tcd-kpi-foot">
+                  <span>{pending.length ? "Awaiting callback" : "Queue clear"}</span>
+                  <ArrowUpRight size={14} />
+                </div>
+              </Link>
+            </section>
+
           <div className="haps-linechart-body">
-            {/* KPI Summary Strip */}
             <div className="tc-trend-kpis">
               <div className="tc-trend-kpi-item">
                 <span className="tc-trend-kpi-dot purple" />
@@ -281,7 +500,7 @@ export default function Dashboard() {
                 </div>
                 <h4 className="tc-trend-empty-title">No Call Activity Recorded</h4>
                 <p className="tc-trend-empty-desc">
-                  No outbound or connected calls were logged in this {timeframe === "7d" ? "7-day" : "30-day"} timeframe. Call volume and connection trends will appear here as soon as calls are made.
+                  No calls were logged in this {timeframe === "7d" ? "7-day" : "30-day"} timeframe. Call volume and connection trends will appear here automatically.
                 </p>
                 <div className="tc-trend-empty-actions">
                   {timeframe === "7d" && (
@@ -300,115 +519,126 @@ export default function Dashboard() {
                 </div>
               </div>
             ) : (
-              <div className="haps-chart-wrapper" ref={chartWrapperRef}>
-                <AreaChart
-                  width={chartWidth || 560}
-                  height={235}
-                  data={trendChartData}
-                  margin={{ top: 12, right: 20, left: -15, bottom: 5 }}
-                >
-                  <defs>
-                    <linearGradient id="callsGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6c5ffc" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#6c5ffc" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="connGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#05c3fb" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#05c3fb" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eaedf1" vertical={false} horizontal={true} />
-                  <XAxis
-                    dataKey="day"
-                    stroke="#8c98a9"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={{ stroke: "#eaedf1" }}
-                    dy={6}
-                    interval={daysCount > 7 ? 4 : 0}
-                  />
-                  <YAxis
-                    stroke="#8c98a9"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    domain={[0, yMax]}
-                    allowDecimals={false}
-                  />
-                  <Tooltip
-                    content={<CustomChartTooltip />}
-                    cursor={{ stroke: "#cbd5e1", strokeWidth: 1, strokeDasharray: "3 3" }}
-                  />
-                  {activeSeries.calls && (
-                    <Area
-                      type="monotone"
-                      dataKey="calls"
-                      name="Calls Made"
-                      stroke="#6c5ffc"
-                      strokeWidth={2.5}
-                      fill="url(#callsGradient)"
-                      dot={{ r: 3.5, fill: "#ffffff", stroke: "#6c5ffc", strokeWidth: 2 }}
-                      activeDot={{ r: 5.5, fill: "#6c5ffc", stroke: "#ffffff", strokeWidth: 2.5 }}
+              <div className="haps-chart-wrapper" style={{ width: "100%", height: 240 }}>
+                <ResponsiveContainer width="100%" height={240}>
+                  <AreaChart
+                    data={trendChartData}
+                    margin={{ top: 12, right: 16, left: -16, bottom: 4 }}
+                  >
+                    <defs>
+                      <linearGradient id="callsGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#6c5ffc" stopOpacity={0.26} />
+                        <stop offset="95%" stopColor="#6c5ffc" stopOpacity={0.0} />
+                      </linearGradient>
+                      <linearGradient id="connGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#05c3fb" stopOpacity={0.22} />
+                        <stop offset="95%" stopColor="#05c3fb" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#eaedf1" />
+                    <XAxis
+                      dataKey="day"
+                      stroke="#8c98a9"
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={{ stroke: "#eaedf1" }}
+                      dy={6}
+                      interval={daysCount > 7 ? 4 : 0}
                     />
-                  )}
-                  {activeSeries.connected && (
-                    <Area
-                      type="monotone"
-                      dataKey="connected"
-                      name="Connected"
-                      stroke="#05c3fb"
-                      strokeWidth={2.5}
-                      fill="url(#connGradient)"
-                      dot={{ r: 3.5, fill: "#ffffff", stroke: "#05c3fb", strokeWidth: 2 }}
-                      activeDot={{ r: 5.5, fill: "#05c3fb", stroke: "#ffffff", strokeWidth: 2.5 }}
+                    <YAxis
+                      stroke="#8c98a9"
+                      fontSize={11}
+                      tickLine={false}
+                      axisLine={false}
+                      domain={[0, yMax]}
+                      allowDecimals={false}
                     />
-                  )}
-                </AreaChart>
+                    <Tooltip
+                      content={<CustomChartTooltip />}
+                      cursor={{ stroke: "#cbd5e1", strokeWidth: 1, strokeDasharray: "3 3" }}
+                    />
+                    {activeSeries.calls && (
+                      <Area
+                        type="monotone"
+                        dataKey="calls"
+                        name="Calls Made"
+                        stroke="#6c5ffc"
+                        strokeWidth={2.5}
+                        fill="url(#callsGradient)"
+                        dot={{ r: 3.5, fill: "#ffffff", stroke: "#6c5ffc", strokeWidth: 2 }}
+                        activeDot={{ r: 5.5, fill: "#6c5ffc", stroke: "#ffffff", strokeWidth: 2.5 }}
+                      />
+                    )}
+                    {activeSeries.connected && (
+                      <Area
+                        type="monotone"
+                        dataKey="connected"
+                        name="Connected"
+                        stroke="#05c3fb"
+                        strokeWidth={2.5}
+                        fill="url(#connGradient)"
+                        dot={{ r: 3.5, fill: "#ffffff", stroke: "#05c3fb", strokeWidth: 2 }}
+                        activeDot={{ r: 5.5, fill: "#05c3fb", stroke: "#ffffff", strokeWidth: 2.5 }}
+                      />
+                    )}
+                  </AreaChart>
+                </ResponsiveContainer>
               </div>
             )}
           </div>
         </Panel>
 
-        {/* Call Outcomes Card */}
-        <Panel title="Call Outcomes">
+        <Panel
+          title="Call Outcomes"
+          icon={<Target size={16} />}
+          subtitle={`${totalOutcomeCalls} total logged outcomes`}
+          go={<Link to={`${BASE}/call-history`} className="tcd-go-btn">Go to <ArrowRight size={12} /></Link>}
+        >
+
           <div className="haps-outcomes-body">
-            {/* Center Label Donut */}
             <div className="haps-donut-col">
-              <div className="donut-relative-wrapper">
-                <ResponsiveContainer width={160} height={160}>
-                  <PieChart>
-                    <Pie
-                      data={pieChartData}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={52}
-                      outerRadius={72}
-                      strokeWidth={0}
-                    >
-                      {pieChartData.map((entry, idx) => (
-                        <Cell key={`cell-${idx}`} fill={entry.color || "#14b8a6"} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        background: "#1e293b",
-                        color: "#ffffff",
-                        borderRadius: 4,
-                        fontSize: 11,
-                        border: "none",
-                        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)"
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="donut-center-content">
-                  <span className="donut-center-rate">{primaryRate}%</span>
-                  <span className="donut-center-sub">{primaryOutcome.name}</span>
+              {pieChartData.length > 0 ? (
+                <div className="donut-relative-wrapper">
+                  <ResponsiveContainer width={160} height={160}>
+                    <PieChart>
+                      <Pie
+                        data={pieChartData}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={52}
+                        outerRadius={72}
+                        paddingAngle={2}
+                        strokeWidth={0}
+                      >
+                        {pieChartData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color || "#14b8a6"} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          background: "#1e293b",
+                          color: "#ffffff",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          border: "none",
+                          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="donut-center-content">
+                    <span className="donut-center-rate">{totalOutcomeCalls}</span>
+                    <span className="donut-center-sub">Calls</span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="tcd-donut-empty">
+                  <strong>0</strong>
+                  <span>No Calls</span>
+                </div>
+              )}
             </div>
 
-            {/* Outcome List with Progress Lines */}
             <div className="modern-outcomes-list">
               {outcomeData.map((item) => (
                 <div className="modern-outcome-item" key={item.name}>
@@ -422,7 +652,7 @@ export default function Dashboard() {
                       className="outcome-item-progress-fill"
                       style={{
                         width: `${item.barWidth}%`,
-                        backgroundColor: item.color
+                        backgroundColor: item.color,
                       }}
                     />
                   </div>
@@ -436,6 +666,7 @@ export default function Dashboard() {
         </Panel>
       </div>
 
+      {/* Row 4: Live Calling Desk */}
       <RecentCallsDesk
         enriched={enriched}
         assigned={assigned}

@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import Select from 'react-select';
 import {
   FiChevronRight,
-  FiFilter,
   FiRotateCcw,
   FiUpload,
   FiPlusCircle,
@@ -21,12 +20,17 @@ import {
   FiClock,
   FiUserCheck,
   FiCheckCircle,
-  FiUserMinus
+  FiUserMinus,
+  FiSearch,
+  FiRefreshCw,
+  FiUsers,
+  FiTrendingUp,
+  FiTarget
 } from 'react-icons/fi';
 import './AllLeads.css';
 import MarketingLeadDetails from '../components/MarketingLeadDetails';
 import api from '../../utils/axiosConfig';
-import useCrmPagedList, { optionNames } from '../hooks/useCrmPagedList';
+import useCrmPagedList, { optionNames, pageWindow, sumStatuses } from '../hooks/useCrmPagedList';
 
 const formatName = (str = '') => {
   if (!str) return '';
@@ -45,15 +49,38 @@ const getInitials = (name = '') => {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-const mapLead = item => ({...item, id:item._id, leadId: item._id ? `#LD-${String(item._id).slice(-6).toUpperCase()}` : '#LD-000', note:item.remarks || '',
-        source: item.leadSourceName || item.leadSource?.name || item.source || '-',
-        type: item.leadTypeName || item.leadType?.name || item.type || '-',
-        status: item.status ? item.status.charAt(0).toUpperCase()+item.status.slice(1) : 'New',
-        assignedTo: item.assignedToName || item.assignedTo?.name || (typeof item.assignedTo === 'string' && item.assignedTo !== 'Unassigned' ? item.assignedTo : 'Unassigned'),
-        assignedUserId: item.assignedTo?._id || (typeof item.assignedTo === 'string' && item.assignedTo !== 'Unassigned' ? item.assignedTo : '') || '',
-        assignedDate: (item.assignedTo && item.assignedAt) ? new Date(item.assignedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-',
-        createdDate: item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-',
-        assignedAge:item.assignedTo && item.assignedAt ? `${Math.max(0, Math.floor((Date.now() - new Date(item.assignedAt).getTime()) / 86400000))} days` : '-'});
+const STATUS_STYLE_MAP = {
+  new: 'status-new',
+  interested: 'status-interested',
+  'follow-up': 'status-followup',
+  converted: 'status-converted',
+  closed: 'status-closed',
+};
+
+const getStatusBadgeClass = (status = '') =>
+  STATUS_STYLE_MAP[String(status || '').trim().toLowerCase()] || 'status-new';
+
+const mapLead = item => {
+  const hasAssignee = Boolean(item.assignedTo)
+    && String(item.assignedToName || item.assignedTo?.name || item.assignedTo).trim().toLowerCase() !== 'unassigned';
+  const assignedName = hasAssignee
+    ? (item.assignedToName || item.assignedTo?.name || (typeof item.assignedTo === 'string' ? item.assignedTo : 'Assigned'))
+    : 'Unassigned';
+  return {
+    ...item,
+    id: item._id,
+    leadId: item._id ? `#LD-${String(item._id).slice(-6).toUpperCase()}` : '#LD-000',
+    note: item.remarks || '',
+    source: item.leadSourceName || item.leadSource?.name || item.source || '-',
+    type: item.leadTypeName || item.leadType?.name || item.type || '-',
+    status: item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'New',
+    assignedTo: assignedName,
+    assignedUserId: item.assignedTo?._id || (hasAssignee && typeof item.assignedTo === 'string' ? item.assignedTo : '') || '',
+    assignedDate: (hasAssignee && item.assignedAt) ? new Date(item.assignedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-',
+    createdDate: item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-',
+    assignedAge: (hasAssignee && item.assignedAt) ? `${Math.max(0, Math.floor((Date.now() - new Date(item.assignedAt).getTime()) / 86400000))}d` : '-'
+  };
+};
 
 export default function AllLeads() {
   const location = useLocation();
@@ -288,6 +315,7 @@ export default function AllLeads() {
 
   // Filters state
   const [filterAssignedTo, setFilterAssignedTo] = useState('All Users');
+  const [filterStatus, setFilterStatus] = useState('');
   const [filterSource, setFilterSource] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterDateFrom, setFilterDateFrom] = useState('');
@@ -295,7 +323,7 @@ export default function AllLeads() {
 
   // Server-side filtering and paging; the dropdowns list values from every lead of the company.
   const {
-    items, total, pages: serverPages, options, loading, error, reload: reloadLeads
+    items, total, pages: serverPages, stats, options, loading, error, reload: reloadLeads
   } = useCrmPagedList('/crm/leads', {
     page: currentPage,
     limit: entriesPerPage,
@@ -303,6 +331,7 @@ export default function AllLeads() {
     refreshInterval: 30000,
     filters: {
       assignedTo: filterAssignedTo === 'All Users' ? '' : (filterAssignedTo === 'Unassigned' ? 'unassigned' : filterAssignedTo),
+      status: filterStatus,
       source: filterSource,
       type: filterType,
       from: filterDateFrom,
@@ -326,12 +355,34 @@ export default function AllLeads() {
   const totalEntries = total;
   const pages = serverPages;
   const page = Math.min(currentPage, pages);
-  const start = (page-1)*entriesPerPage;
+  const start = (page - 1) * entriesPerPage;
   const visible = leads;
-  useEffect(() => {setCurrentPage(1);}, [searchTerm, filterSource, filterType, filterAssignedTo, filterDateFrom, filterDateTo, entriesPerPage]);
+  const pageList = useMemo(() => pageWindow(page, pages), [page, pages]);
+
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, filterStatus, filterSource, filterType, filterAssignedTo, filterDateFrom, filterDateTo, entriesPerPage]);
+
+  const byStatus = stats?.byStatus || {};
+  const totalAllLeads = Number(stats?.total) || 0;
+  const activePipelineCount = sumStatuses(byStatus, ['new', 'follow-up']);
+  const interestedCount = Number(byStatus.interested) || 0;
+  const convertedCount = Number(byStatus.converted) || 0;
+  const hasActiveFilters = Boolean(
+    filterAssignedTo !== 'All Users' || filterStatus || filterSource || filterType || filterDateFrom || filterDateTo || searchTerm.trim()
+  );
+
+  const openAssignModalFor = (leadItem) => {
+    setAssignModalLead(leadItem);
+    const currentId = leadItem.assignedUserId || (leadItem.assignedTo && leadItem.assignedTo !== 'Unassigned'
+      ? (teamMembers.find(u => u._id === leadItem.assignedUserId || u.name?.toLowerCase() === leadItem.assignedTo?.toLowerCase())?._id || '')
+      : '');
+    setAssignTargetUserId(currentId);
+    setTransferReason('');
+    setAssignError('');
+  };
 
   const handleResetFilters = () => {
     setFilterAssignedTo('All Users');
+    setFilterStatus('');
     setFilterSource('');
     setFilterType('');
     setFilterDateFrom('');
@@ -341,138 +392,192 @@ export default function AllLeads() {
 
   return (
     <div className="al-root crm-all-leads">
-      {/* Header & Breadcrumbs */}
-      <header className="al-header">
-        <h1>All Leads</h1>
-        <nav aria-label="Breadcrumb">
-          <Link to="/ciisUser/crm/admin/dashboard">Dashboard</Link>
-          <FiChevronRight size={12} className="al-crumb-arrow" />
-          <Link to="/ciisUser/crm/admin/lead-overview">Leads</Link>
-          <FiChevronRight size={12} className="al-crumb-arrow" />
-          <span>All Leads</span>
-        </nav>
+      {/* Header & Primary Actions */}
+      <header className="al-header-shell">
+        <div className="al-header-left">
+          <div className="al-title-row">
+            <h1>All Leads</h1>
+            <span className="al-count-pill">{totalEntries.toLocaleString()} {hasActiveFilters ? 'filtered' : 'total'}</span>
+          </div>
+          <nav aria-label="Breadcrumb" className="al-breadcrumb">
+            <Link to="/ciisUser/crm/admin/dashboard">Dashboard</Link>
+            <FiChevronRight size={12} className="al-crumb-arrow" />
+            <Link to="/ciisUser/crm/admin/lead-overview">Leads</Link>
+            <FiChevronRight size={12} className="al-crumb-arrow" />
+            <span>All Leads</span>
+          </nav>
+        </div>
+
+        <div className="al-header-btns">
+          <button
+            type="button"
+            className="al-btn-refresh"
+            onClick={reloadLeads}
+            disabled={loading}
+            title="Refresh leads"
+          >
+            <FiRefreshCw size={14} className={loading ? 'al-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+          <Link
+            to="/ciisUser/crm/admin/import-export-leads"
+            className="al-btn-import"
+          >
+            <FiUpload size={14} /> Import Leads
+          </Link>
+          <Link to="/ciisUser/crm/admin/add-lead" className="al-btn-add">
+            <FiPlusCircle size={14} /> Add Lead
+          </Link>
+        </div>
       </header>
 
-      {/* Top Filter Card */}
-      <section className="al-card al-filter-card">
-        <div className="al-filter-grid">
-          <div className="al-field">
-            <label>Assigned To</label>
+      {/* Interactive Status Summary Strip */}
+      <section className="al-kpi-strip" aria-label="Lead summary">
+        <button
+          type="button"
+          className={`al-kpi-card tone-indigo${filterStatus === '' ? ' is-active' : ''}`}
+          onClick={() => setFilterStatus('')}
+        >
+          <div className="al-kpi-meta">
+            <span>All Leads</span>
+            <strong>{totalAllLeads.toLocaleString()}</strong>
+          </div>
+          <span className="al-kpi-icon tone-indigo"><FiUsers size={16} /></span>
+        </button>
+
+        <button
+          type="button"
+          className={`al-kpi-card tone-blue${filterStatus === 'new,follow-up' ? ' is-active' : ''}`}
+          onClick={() => setFilterStatus(filterStatus === 'new,follow-up' ? '' : 'new,follow-up')}
+        >
+          <div className="al-kpi-meta">
+            <span>New &amp; Follow-Up</span>
+            <strong>{activePipelineCount.toLocaleString()}</strong>
+          </div>
+          <span className="al-kpi-icon tone-blue"><FiTarget size={16} /></span>
+        </button>
+
+        <button
+          type="button"
+          className={`al-kpi-card tone-emerald${filterStatus === 'interested' ? ' is-active' : ''}`}
+          onClick={() => setFilterStatus(filterStatus === 'interested' ? '' : 'interested')}
+        >
+          <div className="al-kpi-meta">
+            <span>Interested</span>
+            <strong>{interestedCount.toLocaleString()}</strong>
+          </div>
+          <span className="al-kpi-icon tone-emerald"><FiTrendingUp size={16} /></span>
+        </button>
+
+        <button
+          type="button"
+          className={`al-kpi-card tone-violet${filterStatus === 'converted' ? ' is-active' : ''}`}
+          onClick={() => setFilterStatus(filterStatus === 'converted' ? '' : 'converted')}
+        >
+          <div className="al-kpi-meta">
+            <span>Converted (Won)</span>
+            <strong>{convertedCount.toLocaleString()}</strong>
+          </div>
+          <span className="al-kpi-icon tone-violet"><FiCheckCircle size={16} /></span>
+        </button>
+      </section>
+
+      {/* Main Leads Card (Filters + Controls + Table + Pagination) */}
+      <section className="al-card al-table-card">
+        {/* Compact Filter Bar */}
+        <div className="al-filter-bar">
+          <div className="al-search-wrap">
+            <FiSearch size={14} className="al-search-ico" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search name, phone, email, ID..."
+              aria-label="Search leads"
+            />
+            {searchTerm && (
+              <button type="button" className="al-search-clear" onClick={() => setSearchTerm('')} aria-label="Clear search">
+                <FiX size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="al-filter-selects">
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="al-select"
+              aria-label="Filter by status"
+            >
+              <option value="">All Statuses</option>
+              <option value="new">New</option>
+              <option value="interested">Interested</option>
+              <option value="follow-up">Follow-up</option>
+              <option value="converted">Converted</option>
+              <option value="closed">Closed</option>
+            </select>
+
             <select
               value={filterAssignedTo}
               onChange={(e) => setFilterAssignedTo(e.target.value)}
               className="al-select"
+              aria-label="Filter by assignee"
             >
-              <option value="All Users">All Users</option>
-              {(options?.assignees || []).map(assignee => <option key={assignee.id} value={assignee.id}>{assignee.name || 'Telecaller'} ({teamMembers.find(member => member._id === assignee.id)?.email || assignee.id.slice(-6)})</option>)}
+              <option value="All Users">All Telecallers</option>
+              {(options?.assignees || []).map(assignee => <option key={assignee.id} value={assignee.id}>{assignee.name || 'Telecaller'}</option>)}
               <option value="Unassigned">Unassigned</option>
             </select>
-          </div>
 
-          <div className="al-field">
-            <label>Source</label>
             <select
               value={filterSource}
               onChange={(e) => setFilterSource(e.target.value)}
               className="al-select"
+              aria-label="Filter by lead source"
             >
-              <option value="">Select Lead Source</option>
+              <option value="">All Sources</option>
               {optionNames(options?.sources).map(value => <option key={value} value={value}>{value}</option>)}
             </select>
-          </div>
 
-          <div className="al-field">
-            <label>Lead Type</label>
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
               className="al-select"
+              aria-label="Filter by lead type"
             >
-              <option value="">Select Lead Type</option>
+              <option value="">All Types</option>
               {optionNames(options?.types).map(value => <option key={value} value={value}>{value}</option>)}
             </select>
-          </div>
 
-          <div className="al-field">
-            <label>Date From</label>
-            <input
-              type="date"
-              placeholder="DD-MM-YYYY"
-              value={filterDateFrom}
-              onChange={(e) => setFilterDateFrom(e.target.value)}
-              className="al-input"
-            />
-          </div>
-
-          <div className="al-field">
-            <label>Date To</label>
-            <input
-              type="date"
-              value={filterDateTo}
-              onChange={(e) => setFilterDateTo(e.target.value)}
-              className="al-input"
-            />
-          </div>
-
-          <div className="al-field-actions">
-            <button className="al-btn-apply" onClick={() => setCurrentPage(1)}>
-              <FiFilter size={14} /> Apply
-            </button>
-            <button
-              className="al-btn-reset"
-              onClick={handleResetFilters}
-              title="Reset Filters"
-            >
-              <FiRotateCcw size={14} />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Table Card */}
-      <section className="al-card al-table-card">
-        {/* Card Top Title & Buttons */}
-        <div className="al-table-header">
-          <h2>All Leads</h2>
-          <div className="al-header-btns">
-            <Link
-              to="/ciisUser/crm/admin/import-export-leads"
-              className="al-btn-import"
-            >
-              <FiUpload size={14} /> Import Leads
-            </Link>
-            <Link to="/ciisUser/crm/admin/add-lead" className="al-btn-add">
-              <FiPlusCircle size={14} /> Add Lead
-            </Link>
-          </div>
-        </div>
-
-        {/* Table Controls (Per Page & Search) */}
-        <div className="al-table-controls">
-          <div className="al-entries-control">
-            <select
-              value={entriesPerPage}
-              onChange={(e) => setEntriesPerPage(Number(e.target.value))}
-              className="al-entries-select"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-            <span>entries per page</span>
-          </div>
-
-          <div className="al-search-control">
-            <label>Search:</label>
-            <div className="al-search-box">
+            <div className="al-date-pair">
               <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder=""
+                type="date"
+                aria-label="Date from"
+                value={filterDateFrom}
+                onChange={(e) => setFilterDateFrom(e.target.value)}
+                className="al-input-date"
+                title="Lead date from"
+              />
+              <span className="al-date-sep">to</span>
+              <input
+                type="date"
+                aria-label="Date to"
+                value={filterDateTo}
+                onChange={(e) => setFilterDateTo(e.target.value)}
+                className="al-input-date"
+                title="Lead date to"
               />
             </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="al-btn-reset"
+                onClick={handleResetFilters}
+                title="Reset all filters"
+              >
+                <FiRotateCcw size={13} /> Reset
+              </button>
+            )}
           </div>
         </div>
 
@@ -481,125 +586,177 @@ export default function AllLeads() {
           <table className="al-table">
             <thead>
               <tr>
-                <th>SL NO. <span className="al-sort">↕</span></th>
-                <th>LEAD ID <span className="al-sort">↕</span></th>
-                <th>LEAD</th>
-                <th>PHONE</th>
-                <th>GENDER</th>
-                <th>SOURCE</th>
-                <th>TYPE</th>
-                <th>STATUS</th>
-                <th>ASSIGNED TO</th>
-                <th>ASSIGNED DATE</th>
-                <th>ASSIGNED AGE</th>
-                <th>ACTION</th>
+                <th style={{ width: 50 }}>#</th>
+                <th>Lead</th>
+                <th>Contact</th>
+                <th>Source</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Assigned To</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {!visible.length && <tr><td colSpan={12} role="status">{loading ? 'Loading leads...' : error || 'No leads found.'}</td></tr>}
-              {visible.map((item, index) => (
-                <tr key={item.id}>
-                  <td className="al-td-sl">
-                    <span className="al-sl-indicator" />
-                    {start+index+1}
-                  </td>
-                  <td className="al-td-leadid">{item.leadId}</td>
-                  <td className="al-td-lead">
-                    <strong>{item.name}</strong>
-                    <span className="al-lead-note">{item.note}</span>
-                  </td>
-                  <td className="al-td-phone">{item.phone}</td>
-                  <td>{item.gender || 'Not Specified'}</td>
-                  <td>
-                    <span
-                      className={`al-badge al-badge-source-${item.source === 'Self' ? 'purple' : 'blue'}`}
-                    >
-                      {item.source}
-                    </span>
-                    {item.marketing?.platform === 'meta' && item.marketing.channel && <span className="al-badge al-badge-source-purple">{item.marketing.channel}</span>}
-                  </td>
-                  <td>
-                    <span className="al-badge al-badge-type-green">
-                      {item.type}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      className={`al-badge al-badge-status-${item.status === 'Interested' ? 'mint' : 'blue'}`}
-                    >
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="al-td-assigned">
-                    {item.assignedTo !== '-' ? (
-                      <span className="al-assigned-pill">
-                        <FiUser size={12} /> {item.assignedTo}
-                      </span>
-                    ) : (
-                      '-'
-                    )}
-                  </td>
-                  <td className="al-td-date">
-                    {item.assignedDate !== '-' ? (
-                      <span className="al-date-pill">
-                        <FiCalendar size={12} /> {item.assignedDate}
-                      </span>
-                    ) : (
-                      '-'
-                    )}
-                  </td>
-                  <td className="al-td-age">
-                    {item.assignedAge !== '-' ? (
-                      <span className="al-age-txt">{item.assignedAge}</span>
-                    ) : (
-                      '-'
-                    )}
-                  </td>
-                  <td className="al-td-action">
-                    <div className="al-action-group">
-                      <button
-                        className="al-btn-eye"
-                        onClick={() => setSelectedLead(item)}
-                        title="View Lead Details"
-                      >
-                        <FiEye size={14} />
-                      </button>
-                      <button type="button" className="al-btn-eye" title="Edit Lead" aria-label="Edit Lead" onClick={() => openEditLead(item)}>
-                        <FiEdit2 size={14} />
-                      </button>
-                      <button type="button" className="al-btn-eye" title="Lead Activity" aria-label="Lead Activity" onClick={() => openActivity(item)}><FiActivity size={14} /></button>
-                      <button
-                        className="al-btn-assign"
-                        onClick={() => {
-                          setAssignModalLead(item);
-                          const currentId = item.assignedUserId || (item.assignedTo && item.assignedTo !== 'Unassigned' ? (teamMembers.find(u => u._id === item.assignedUserId || u.name?.toLowerCase() === item.assignedTo?.toLowerCase())?._id || '') : '');
-                          setAssignTargetUserId(currentId);
-                          setTransferReason('');
-                          setAssignError('');
-                        }}
-                        title={item.assignedTo && item.assignedTo !== 'Unassigned' ? "Reassign / Unassign Lead" : "Assign Lead"}
-                      >
-                        <FiUserCheck size={14} />
-                      </button>
-                    </div>
+              {loading && !visible.length ? (
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td colSpan={8}><div className="al-sk-row" /></td>
+                  </tr>
+                ))
+              ) : !visible.length ? (
+                <tr>
+                  <td colSpan={8} className="al-empty-cell" role="status">
+                    {error || 'No leads match the selected filters.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                visible.map((item, index) => {
+                  const isUnassigned = item.assignedTo === 'Unassigned';
+                  return (
+                    <tr key={item.id}>
+                      <td className="al-td-sl">{start + index + 1}</td>
+                      <td>
+                        <div className="al-td-lead">
+                          <div className="al-lead-name-row">
+                            <span className="al-lead-code">{item.leadId}</span>
+                            <strong>{item.name || 'Unnamed Lead'}</strong>
+                          </div>
+                          {item.note && <span className="al-lead-note" title={item.note}>{item.note}</span>}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="al-td-contact">
+                          <span className="al-td-phone">{item.phone || '-'}</span>
+                          {item.email && <span className="al-lead-email">{item.email}</span>}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="al-source-stack">
+                          <span
+                            className={`al-badge al-badge-source-${item.source === 'Self' ? 'purple' : 'blue'}`}
+                          >
+                            {item.source}
+                          </span>
+                          {item.marketing?.platform === 'meta' && item.marketing.channel && (
+                            <span className="al-badge al-badge-source-purple">{item.marketing.channel}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="al-badge al-badge-type-green">{item.type}</span>
+                      </td>
+                      <td>
+                        <span className={`al-badge ${getStatusBadgeClass(item.status)}`}>
+                          {item.status}
+                        </span>
+                      </td>
+                      <td>
+                        {isUnassigned ? (
+                          <button
+                            type="button"
+                            className="al-unassigned-pill"
+                            onClick={() => openAssignModalFor(item)}
+                            title="Click to assign lead"
+                          >
+                            + Unassigned
+                          </button>
+                        ) : (
+                          <div className="al-assignee-cell">
+                            <span className="al-assigned-pill">
+                              <FiUser size={11} /> {item.assignedTo}
+                            </span>
+                            {item.assignedDate !== '-' && (
+                              <span className="al-assigned-sub">
+                                {item.assignedDate} ({item.assignedAge})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="al-td-action">
+                        <div className="al-action-group">
+                          <button
+                            type="button"
+                            className="al-act-btn tone-blue"
+                            onClick={() => setSelectedLead(item)}
+                            title="View Lead Details"
+                            aria-label="View Lead Details"
+                          >
+                            <FiEye size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="al-act-btn tone-slate"
+                            title="Edit Lead"
+                            aria-label="Edit Lead"
+                            onClick={() => openEditLead(item)}
+                          >
+                            <FiEdit2 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="al-act-btn tone-amber"
+                            title="Lead Activity"
+                            aria-label="Lead Activity"
+                            onClick={() => openActivity(item)}
+                          >
+                            <FiActivity size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="al-act-btn tone-indigo"
+                            onClick={() => openAssignModalFor(item)}
+                            title={!isUnassigned ? 'Reassign / Unassign Lead' : 'Assign Lead'}
+                            aria-label={!isUnassigned ? 'Reassign Lead' : 'Assign Lead'}
+                          >
+                            <FiUserCheck size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
 
-        {/* Table Footer: Counter & Pagination */}
+        {/* Table Footer: Counter, Per Page & Numbered Pagination */}
         <div className="al-table-footer">
-          <div className="al-counter-txt">
-            Showing {totalEntries ? start+1 : 0} to {Math.min(start+entriesPerPage,totalEntries)} of {totalEntries} entries
+          <div className="al-footer-left">
+            <div className="al-counter-txt">
+              Showing <strong>{totalEntries ? start + 1 : 0}–{Math.min(start + entriesPerPage, totalEntries)}</strong> of <strong>{totalEntries.toLocaleString()}</strong> leads
+            </div>
+            <div className="al-entries-control">
+              <select
+                value={entriesPerPage}
+                onChange={(e) => setEntriesPerPage(Number(e.target.value))}
+                className="al-entries-select"
+                aria-label="Entries per page"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+              </select>
+            </div>
           </div>
+
           <div className="al-pagination">
-            <button className="al-pg-btn" disabled={page===1} onClick={()=>setCurrentPage(1)} aria-label="First page">&laquo;</button>
-            <button className="al-pg-btn" disabled={page===1} onClick={()=>setCurrentPage(page-1)} aria-label="Previous page">&lsaquo;</button>
-            <span>{page} / {pages}</span>
-            <button className="al-pg-btn" disabled={page===pages} onClick={()=>setCurrentPage(page+1)} aria-label="Next page">&rsaquo;</button>
-            <button className="al-pg-btn" disabled={page===pages} onClick={()=>setCurrentPage(pages)} aria-label="Last page">&raquo;</button>
+            <button type="button" className="al-pg-btn" disabled={page === 1} onClick={() => setCurrentPage(1)} aria-label="First page">&laquo;</button>
+            <button type="button" className="al-pg-btn" disabled={page === 1} onClick={() => setCurrentPage(page - 1)} aria-label="Previous page">&lsaquo;</button>
+            {pageList.map(p => (
+              <button
+                key={p}
+                type="button"
+                className={`al-pg-btn${p === page ? ' al-pg-active' : ''}`}
+                onClick={() => setCurrentPage(p)}
+              >
+                {p}
+              </button>
+            ))}
+            <button type="button" className="al-pg-btn" disabled={page === pages} onClick={() => setCurrentPage(page + 1)} aria-label="Next page">&rsaquo;</button>
+            <button type="button" className="al-pg-btn" disabled={page === pages} onClick={() => setCurrentPage(pages)} aria-label="Last page">&raquo;</button>
           </div>
         </div>
       </section>

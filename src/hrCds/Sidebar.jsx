@@ -132,6 +132,7 @@ import { sanitizeUserForStorage } from '../context/AuthContext';
 import { isCrmPage, requiresPageAccess, hasPageAccess, hasConfiguredPageAccess, getCachedPagePermissionCatalog, loadPagePermissionCatalog, loadPagePermission, getCatalogAccessPages, getManagedPermissionPath, isCompanyPageOwner, shouldRefreshPermissionsOnFocus } from '../utils/pageAccess';
 import { TELECALLER_PAGES, hasTelecallerCompanyAccess } from '../crm/telecaller/telecallerPages';
 import { CRM_PAGES } from '../config/crmPages';
+import { ADMIN_CRM_HUBS, TELECALLER_HUBS, normalizeHubPath } from '../config/crmHubs';
 import { preloadRouteByPath, preloadRouteChunks } from '../utils/routePreloader';
 import {
   CLIENT_PORTAL_SELECTED_CLIENT_KEY,
@@ -787,6 +788,10 @@ const getMenuItemIcon = (item) => {
   const path = String(item?.path || '').toLowerCase().trim().replace(/\/+$/, '');
   const name = String(item?.name || '').toLowerCase().trim();
 
+  if ((id.startsWith('crm-hub-') || id.startsWith('tc-hub-')) && item?.icon && typeof item.icon === 'string') {
+    return item.icon;
+  }
+
   // 1. Client Portal
   if (path.includes('/client/dashboard') || id === 'client-dashboard') return 'LayoutGrid';
   if (path.includes('/client/my-services') || id === 'client-my-services' || name === 'my services') return 'Sparkles';
@@ -905,16 +910,6 @@ const getMenuItemIcon = (item) => {
 
   return 'LayoutDashboard';
 };
-
-// Admin CRM sidebar scaffold. Add new page ids to a group's itemIds when its
-// route is added to the normal sidebar configuration.
-const ADMIN_CRM_MENU_GROUPS = [
-  { id: 'lead-management', name: 'Lead Management', icon: 'Target', itemIds: ['admin-crm-lead-overview', 'admin-crm-all-leads', 'admin-crm-add-lead', 'admin-crm-lead-sources', 'admin-crm-lead-types', 'admin-crm-import-export-leads'] },
-  { id: 'call-management', name: 'Call Management', icon: 'PhoneCall', itemIds: ['admin-crm-call-overview', 'admin-crm-assigned-calls', 'admin-crm-todays-calls', 'admin-crm-pending-calls', 'admin-crm-scheduled-calls', 'admin-crm-completed-calls', 'admin-crm-converted-calls', 'admin-crm-transferred-calls', 'admin-crm-call-history'] },
-  { id: 'follow-up-center', name: 'Follow-Up Center', icon: 'CalendarSync', itemIds: ['admin-crm-follow-ups'], direct: true },
-  { id: 'assignments', name: 'Assignments', icon: 'ListOrdered', itemIds: ['admin-crm-assignments', 'admin-crm-assignment-bulk', 'admin-crm-assignment-history', 'admin-crm-workload'] },
-  { id: 'reports', name: 'Reports', icon: 'BarChart3', itemIds: ['admin-crm-reports-overview', 'admin-crm-reports-leads', 'admin-crm-reports-calls', 'admin-crm-reports-follow-ups', 'admin-crm-reports-team-performance', 'admin-crm-reports-conversion-funnel', 'admin-crm-reports-user-activity'] },
-];
 
 const getIconComponent = (iconName, extraProps = {}) => {
   if (!iconName) {
@@ -2455,19 +2450,10 @@ const Sidebar = ({
     }
   });
   const [clientCompanyDropdownOpen, setClientCompanyDropdownOpen] = useState(true);
-  const [telecallerWorkspaceOpen, setTelecallerWorkspaceOpen] = useState(true);
-  useEffect(() => {
-    if (/\/telecaller\/(call-dashboard|assigned-calls|todays-calls|pending-calls|scheduled-calls|completed-calls|call-history|call-workspace|lead-detail)(\/|$)/i.test(location.pathname)) {
-      setTelecallerWorkspaceOpen(true);
-    }
-  }, [location.pathname]);
   const [payrollDropdownOpen, setPayrollDropdownOpen] = useState(() => isPayrollPath(location.pathname));
   const [adminCrmDropdownOpen, setAdminCrmDropdownOpen] = useState(() => isCrmPath(location.pathname));
   const [adminTelecallerDropdownOpen, setAdminTelecallerDropdownOpen] = useState(() => isTelecallerPath(location.pathname));
   const [openSections, setOpenSections] = useState(() => new Set());
-  const [openAdminCrmGroups, setOpenAdminCrmGroups] = useState(() => new Set(
-    location.pathname.includes('/crm/admin/add-lead') ? ['lead-management'] : ['call-management']
-  ));
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const searchInputRef = useRef(null);
@@ -3715,8 +3701,8 @@ const Sidebar = ({
     preloadRouteChunks(prefetchTargets);
   }, [loading, menuItems]);
 
-  const renderMenuItem = (item, showFull) => {
-    const selected = location.pathname === item.path;
+  const renderMenuItem = (item, showFull, selectedOverride = null) => {
+    const selected = typeof selectedOverride === 'boolean' ? selectedOverride : location.pathname === item.path;
     const itemKey = `${item.id || ''} ${item.name || ''} ${item.category || ''}`.toLowerCase();
     const isMyLeavesItem = (
       String(item.id || '').toLowerCase() === 'my-leaves' ||
@@ -3911,16 +3897,16 @@ const Sidebar = ({
   const renderTelecallerMenu = (items) => {
     if (!items || !items.length) return null;
 
-    const callSlugs = ['call-dashboard', 'assigned-calls', 'todays-calls', 'pending-calls', 'scheduled-calls', 'completed-calls', 'call-history', 'call-workspace', 'lead-detail'];
-    const getSlug = item => String(item.path || '').replace(/\/+$/, '').split('/').pop();
-    const children = callSlugs.map(slug => items.find(item => getSlug(item) === slug)).filter(Boolean);
-    const dashboard = items.find(item => getSlug(item) === 'dashboard');
-    const remaining = items.filter(item => getSlug(item) !== 'dashboard' && !callSlugs.includes(getSlug(item)));
+    const currentNormalizedPath = normalizeHubPath(location.pathname);
     const isTelecallerActive = items.some(item => location.pathname === item.path)
       || isTelecallerPath(location.pathname);
-    const selected = children.some(item => location.pathname === item.path)
-      || /\/telecaller\/(call-workspace|lead-detail)(\/|$)/i.test(location.pathname);
-    const submenuId = `telecaller-call-menu-${isMobile ? 'mobile' : 'desktop'}`;
+    const hubTabIds = new Set(TELECALLER_HUBS.flatMap(hub => hub.tabs.map(tab => tab.id)));
+    const hasMainTelecallerHubs = TELECALLER_HUBS.some(
+      hub => ['dashboard', 'calling-desk'].includes(hub.key) && hub.tabs.some(tab => items.some(item => item.id === tab.id))
+    );
+    const remaining = items.filter(
+      item => !hubTabIds.has(item.id) && !(item.id === 'admin-telecaller-add-lead' && hasMainTelecallerHubs)
+    );
 
     const toggleTelecaller = (e) => {
       const willOpen = !adminTelecallerDropdownOpen;
@@ -4031,63 +4017,35 @@ const Sidebar = ({
             borderLeft: '1.5px solid rgba(226, 232, 240, 0.9)',
             '& .MuiListItemButton-root': { minHeight: 32, width: '100%', mx: 0, py: '2px', borderRadius: '0 6px 6px 0' }
           }}>
-            {dashboard && <StyledListItem disablePadding>{renderMenuItem(dashboard, isSidebarOpen)}</StyledListItem>}
-            {children.length > 0 && (
+            {isSearching ? (
+              items.map(item => (
+                <StyledListItem key={item.id} disablePadding>{renderMenuItem(item, isSidebarOpen)}</StyledListItem>
+              ))
+            ) : (
               <>
-                <StyledListItem disablePadding>
-                  <Tooltip title={isSidebarOpen ? '' : 'Call Workspace'} placement="right">
-                    <StyledListItemButton
-                      component="button"
-                      type="button"
-                      selected={selected}
-                      isCollapsed={!isSidebarOpen}
-                      aria-label="Call Workspace"
-                      aria-expanded={isSidebarOpen && telecallerWorkspaceOpen}
-                      aria-controls={submenuId}
-                      onClick={() => setTelecallerWorkspaceOpen(open => !open)}
-                      sx={{
-                        justifyContent: isSidebarOpen ? 'flex-start' : 'center',
-                        alignItems: 'center',
-                        p: isSidebarOpen ? '5px 8px' : 0,
-                        minHeight: 32,
-                      }}
-                    >
-                      <StyledListItemIcon sx={{
-                        mr: isSidebarOpen ? 1.25 : 0,
-                        minWidth: isSidebarOpen ? 28 : 0,
-                        justifyContent: 'center',
-                        alignItems: 'center'
-                      }}>
-                        <Mic size={20} strokeWidth={1.9} />
-                      </StyledListItemIcon>
-                      {isSidebarOpen && (
-                        <>
-                          <ListItemText primary="Call Workspace" primaryTypographyProps={{ fontSize: '0.75rem', fontWeight: selected ? 600 : 500 }} />
-                          {telecallerWorkspaceOpen ? <ExpandLess sx={{ fontSize: 18 }} /> : <ExpandMore sx={{ fontSize: 18 }} />}
-                        </>
-                      )}
-                    </StyledListItemButton>
-                  </Tooltip>
-                </StyledListItem>
-                <Collapse id={submenuId} in={isSidebarOpen && telecallerWorkspaceOpen} timeout="auto">
-                  <List disablePadding sx={{
-                    ml: 1.25,
-                    mr: 0.5,
-                    my: 0.15,
-                    pl: 0.5,
-                    borderLeft: '1.5px solid rgba(226, 232, 240, 0.9)',
-                    '& .MuiListItemButton-root': { minHeight: 32, width: '100%', mx: 0, py: '2px', borderRadius: '0 6px 6px 0' }
-                  }}>
-                    {children.map(item => (
-                      <StyledListItem key={item.id} disablePadding>{renderMenuItem(item, isSidebarOpen)}</StyledListItem>
-                    ))}
-                  </List>
-                </Collapse>
+                {TELECALLER_HUBS.map(hub => {
+                  const matchedItems = hub.tabs.map(tab => items.find(item => item.id === tab.id)).filter(Boolean);
+                  if (!matchedItems.length) return null;
+                  const firstItem = matchedItems[0];
+                  const isActive = hub.tabs.some(tab => currentNormalizedPath === normalizeHubPath(tab.path))
+                    || (hub.key === 'calling-desk' && /\/telecaller\/(call-workspace|lead-detail)(\/|$)/i.test(location.pathname));
+                  return (
+                    <StyledListItem key={hub.id} disablePadding>
+                      {renderMenuItem({
+                        ...firstItem,
+                        id: hub.id,
+                        name: hub.name,
+                        icon: hub.icon,
+                        path: firstItem.path,
+                      }, isSidebarOpen, isActive)}
+                    </StyledListItem>
+                  );
+                })}
+                {remaining.map(item => (
+                  <StyledListItem key={item.id} disablePadding>{renderMenuItem(item, isSidebarOpen)}</StyledListItem>
+                ))}
               </>
             )}
-            {remaining.map(item => (
-              <StyledListItem key={item.id} disablePadding>{renderMenuItem(item, isSidebarOpen)}</StyledListItem>
-            ))}
           </List>
         </Collapse>
       </List>
@@ -4097,9 +4055,9 @@ const Sidebar = ({
   const renderAdminCrmMenu = (items) => {
     if (!items || !items.length) return null;
 
-    const dashboardItem = items.find(item => item.id === 'admin-crm-dashboard');
-    const groupedIds = new Set(ADMIN_CRM_MENU_GROUPS.flatMap(group => group.itemIds));
-    const remainingItems = items.filter(item => item.id !== 'admin-crm-dashboard' && !groupedIds.has(item.id));
+    const currentNormalizedPath = normalizeHubPath(location.pathname);
+    const hubTabIds = new Set(ADMIN_CRM_HUBS.flatMap(hub => hub.tabs.map(tab => tab.id)));
+    const remainingItems = items.filter(item => !hubTabIds.has(item.id));
     const isCrmActive = items.some(item => location.pathname === item.path)
       || isCrmPath(location.pathname);
 
@@ -4115,16 +4073,6 @@ const Sidebar = ({
           target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 80);
       }
-    };
-
-    const toggleGroup = (groupId) => {
-      setOpenAdminCrmGroups(current => {
-        const next = new Set();
-        if (!current.has(groupId)) {
-          next.add(groupId);
-        }
-        return next;
-      });
     };
 
     const isCrmDropdownOpen = isSearching || adminCrmDropdownOpen;
@@ -4222,99 +4170,41 @@ const Sidebar = ({
             borderLeft: '1.5px solid rgba(226, 232, 240, 0.9)',
             '& .MuiListItemButton-root': { minHeight: 32, width: '100%', mx: 0, py: '2px', borderRadius: '0 6px 6px 0' }
           }}>
-            {dashboardItem && (
-              <StyledListItem disablePadding>
-                {renderMenuItem({ ...dashboardItem, name: 'Dashboard' }, isSidebarOpen)}
-              </StyledListItem>
-            )}
-
-            {ADMIN_CRM_MENU_GROUPS.map(group => {
-              const children = group.itemIds.map(id => items.find(item => item.id === id)).filter(Boolean);
-              if (!children.length) return null;
-              if (group.direct) return (
-                <StyledListItem key={group.id} disablePadding>
-                  {renderMenuItem(children[0], isSidebarOpen)}
+            {isSearching ? (
+              items.map(item => (
+                <StyledListItem key={item.id} disablePadding>
+                  {renderMenuItem(item, isSidebarOpen)}
                 </StyledListItem>
-              );
-              const isOpen = isSearching || openAdminCrmGroups.has(group.id);
-              const hasSelectedChild = children.some(item => location.pathname === item.path);
-              const groupButton = (
-                <StyledListItemButton
-                  selected={hasSelectedChild}
-                  isCollapsed={!isSidebarOpen}
-                  aria-label={group.name}
-                  onClick={() => toggleGroup(group.id)}
-                  sx={{
-                    justifyContent: isSidebarOpen ? 'flex-start' : 'center',
-                    alignItems: 'center',
-                    p: isSidebarOpen ? '5px 8px' : 0,
-                    minHeight: 32,
-                  }}
-                >
-                  <StyledListItemIcon sx={{
-                    mr: isSidebarOpen ? 1.25 : 0,
-                    minWidth: isSidebarOpen ? 28 : 0,
-                    justifyContent: 'center',
-                    alignItems: 'center'
-                  }}>
-                    {getIconComponent(group.icon)}
-                  </StyledListItemIcon>
-                  {isSidebarOpen && (
-                    <>
-                      <ListItemText
-                        primary={isSearching ? highlightSearchMatch(group.name, searchQuery) : group.name}
-                        sx={{ minWidth: 0, my: 0, overflow: 'visible' }}
-                        primaryTypographyProps={{
-                          variant: 'body2',
-                          sx: {
-                            fontWeight: hasSelectedChild ? 600 : 500,
-                            fontSize: '0.78rem',
-                            lineHeight: 1.25,
-                            whiteSpace: 'normal',
-                            wordBreak: 'normal',
-                            overflow: 'visible',
-                            textOverflow: 'clip'
-                          }
-                        }}
-                      />
-                      {isOpen ? <ExpandLess sx={{ fontSize: 18 }} /> : <ExpandMore sx={{ fontSize: 18 }} />}
-                    </>
-                  )}
-                </StyledListItemButton>
-              );
-
-              return (
-                <React.Fragment key={group.id}>
-                  <StyledListItem disablePadding>
-                    {isSidebarOpen ? groupButton : (
-                      <Tooltip title={group.name} placement="right">{groupButton}</Tooltip>
-                    )}
+              ))
+            ) : (
+              <>
+                {ADMIN_CRM_HUBS.map(hub => {
+                  const matchedItems = hub.tabs.map(tab => items.find(item => item.id === tab.id)).filter(Boolean);
+                  if (!matchedItems.length) return null;
+                  const firstItem = matchedItems[0];
+                  const isActive = hub.tabs.some(tab =>
+                    currentNormalizedPath === normalizeHubPath(tab.path) ||
+                    (Array.isArray(tab.aliases) && tab.aliases.some(alias => currentNormalizedPath === normalizeHubPath(alias)))
+                  );
+                  return (
+                    <StyledListItem key={hub.id} disablePadding>
+                      {renderMenuItem({
+                        ...firstItem,
+                        id: hub.id,
+                        name: hub.name,
+                        icon: hub.icon,
+                        path: firstItem.path,
+                      }, isSidebarOpen, isActive)}
+                    </StyledListItem>
+                  );
+                })}
+                {remainingItems.map(item => (
+                  <StyledListItem key={item.id} disablePadding>
+                    {renderMenuItem(item, isSidebarOpen)}
                   </StyledListItem>
-                  <Collapse in={isSidebarOpen && isOpen} timeout="auto" unmountOnExit>
-                    <List disablePadding sx={{
-                      ml: 1.25,
-                      mr: 0.5,
-                      my: 0.15,
-                      pl: 0.5,
-                      borderLeft: '1.5px solid rgba(226, 232, 240, 0.9)',
-                      '& .MuiListItemButton-root': { minHeight: 32, width: '100%', mx: 0, py: '2px', borderRadius: '0 6px 6px 0' }
-                    }}>
-                      {children.map(item => (
-                        <StyledListItem key={item.id} disablePadding>
-                          {renderMenuItem(item, isSidebarOpen)}
-                        </StyledListItem>
-                      ))}
-                    </List>
-                  </Collapse>
-                </React.Fragment>
-              );
-            })}
-
-            {remainingItems.map(item => (
-              <StyledListItem key={item.id} disablePadding>
-                {renderMenuItem(item, isSidebarOpen)}
-              </StyledListItem>
-            ))}
+                ))}
+              </>
+            )}
           </List>
         </Collapse>
       </List>

@@ -30,4 +30,6 @@
   .haps-page-wrapper .haps-search-box input { flex: 1; min-width: 0; }
   .haps-page-wrapper .cw-nav-actions,
   .haps-page-wrapper .ld-nav-actions { flex-wrap: wrap; }
+  .haps-page-wrapper .tc-hub-bar { padding: 8px 10px; }
+  .haps-page-wrapper .haps-filters-grid { grid-template-columns: minmax(0, 1fr); }
 }

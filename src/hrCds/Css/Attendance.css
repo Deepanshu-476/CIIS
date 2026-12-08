@@ -2740,3 +2740,383 @@
   color: #16a34a;
 }
 
+/* =====================================================================
+   EXECUTIVE SAAS UI OVERHAUL (UNIFIED ACROSS ALL VIEWPORTS)
+   ===================================================================== */
+.att-wrapper {
+  background: #f4f6fb;
+  padding: 20px 24px 40px;
+}
+
+.att-wrapper svg {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Unified Deep-Indigo Hero (matches mobile/tablet luxury theme on desktop too) */
+.att-hero-header {
+  border-radius: 20px !important;
+  padding: 22px 26px !important;
+  margin-bottom: 18px !important;
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(167, 139, 250, 0.38) 0%, rgba(167, 139, 250, 0) 58%),
+    radial-gradient(90% 90% at 0% 100%, rgba(56, 189, 248, 0.24) 0%, rgba(56, 189, 248, 0) 60%),
+    linear-gradient(140deg, #1e1b4b 0%, #312e81 44%, #4f46e5 100%) !important;
+  box-shadow: 0 20px 40px -22px rgba(30, 27, 75, 0.65) !important;
+}
+
+.att-hero-header-row {
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.att-hero-title {
+  font-size: 25px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+}
+
+.att-hero-subtitle {
+  color: rgba(255, 255, 255, 0.8) !important;
+  font-size: 13.5px !important;
+}
+
+.att-hero-joined-pill {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  backdrop-filter: blur(8px);
+  padding: 7px 14px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+.att-hero-joined-pill svg {
+  color: #c7d2fe !important;
+}
+
+/* Crisp Glass-White KPI Cards inside Hero */
+.att-hero-summary {
+  gap: 12px !important;
+  margin-top: 18px !important;
+}
+
+.att-hero-summary-card {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  border-radius: 14px !important;
+  padding: 13px 14px !important;
+  min-height: 88px;
+  box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.35) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.att-hero-summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -12px rgba(15, 23, 42, 0.45) !important;
+}
+
+.att-hero-summary-card > span {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+
+.att-hero-summary-card small {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #64748b;
+}
+
+.att-hero-summary-card strong {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-hero-summary-card p {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.att-hero-summary-card.total { background: rgba(255, 255, 255, 0.97) !important; }
+.att-hero-summary-card.pending { background: rgba(255, 255, 255, 0.97) !important; }
+.att-hero-summary-card.progress { background: rgba(255, 255, 255, 0.97) !important; }
+.att-hero-summary-card.completed { background: rgba(255, 255, 255, 0.97) !important; }
+.att-hero-summary-card.overdue { background: rgba(255, 255, 255, 0.97) !important; }
+
+.att-hero-summary-card.total > span { background: #eef2ff; color: #4338ca; }
+.att-hero-summary-card.total strong { color: #312e81; }
+.att-hero-summary-card.completed > span { background: #ecfdf5; color: #059669; }
+.att-hero-summary-card.completed strong { color: #047857; }
+.att-hero-summary-card.pending > span { background: #fffbeb; color: #d97706; }
+.att-hero-summary-card.pending strong { color: #b45309; }
+.att-hero-summary-card.progress > span { background: #f5f3ff; color: #7c3aed; }
+.att-hero-summary-card.progress strong { color: #6d28d9; }
+.att-hero-summary-card.overdue > span { background: #fef2f2; color: #dc2626; }
+.att-hero-summary-card.overdue strong { color: #b91c1c; }
+
+/* Quick Break & Week-Off Strip */
+.att-quick-cards-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+  align-items: stretch;
+}
+
+.att-quick-cards-strip:empty {
+  display: none;
+}
+
+.att-quick-cards-strip > * {
+  margin-bottom: 0 !important;
+  border-radius: 16px !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Framed Filter & Export Toolbar */
+.att-controls-row {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
+.att-time-pills {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+  padding: 3px;
+  box-shadow: none;
+  gap: 2px;
+}
+
+.att-time-pill-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.att-time-pill-btn.active {
+  background: #ffffff;
+  color: #4f46e5;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(79, 70, 229, 0.14);
+}
+
+.att-status-select-btn,
+.att-month-select-btn {
+  height: 36px;
+  border-radius: 10px;
+  border-color: #cbd5e1;
+  font-size: 12.5px;
+}
+
+.att-export-btn-group {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.att-export-btn {
+  height: 30px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+/* Main 2-Column Layout tuned for Desktop + MacBook + Tablet */
+.att-main-layout {
+  grid-template-columns: minmax(0, 1fr) 318px;
+  gap: 18px;
+}
+
+@media (max-width: 1279px) {
+  .att-main-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .att-widgets-column {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+}
+
+@media (max-width: 767px) {
+  .att-wrapper {
+    padding: 12px 12px 28px;
+  }
+
+  .att-quick-cards-strip {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .att-widgets-column {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Table Card & Clean Rows */
+.att-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
+}
+
+.att-table-card-header {
+  padding: 15px 18px;
+  border-bottom-color: #f1f5f9;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+}
+
+.att-table-header-icon-box,
+.att-cal-icon-box {
+  background: #eef2ff;
+  color: #4f46e5;
+  border-radius: 10px;
+}
+
+.att-search-input-box input {
+  height: 36px;
+  border-radius: 10px;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.att-search-input-box input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+
+.att-header-ot-btn {
+  height: 36px;
+  border-radius: 10px;
+}
+
+.att-header-ot-btn.primary-ot {
+  background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.25);
+}
+
+.att-table th {
+  padding: 11px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.att-table td {
+  padding: 12px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-break-cell-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.att-status-pill {
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  padding: 3px 10px;
+}
+
+.att-status-pill.present { border-color: #bbf7d0; }
+.att-status-pill.late { border-color: #fde68a; }
+.att-status-pill.halfday { border-color: #e9d5ff; }
+.att-status-pill.absent { border-color: #fecaca; }
+.att-status-pill.holiday { border-color: #ddd6fe; }
+.att-status-pill.onleave { border-color: #bfdbfe; }
+.att-status-pill.weeklyoff { border-color: #e2e8f0; }
+
+/* Calendar & Today's Status Widgets */
+.att-calendar-card,
+.att-today-card,
+.att-ot-session-card {
+  padding: 16px;
+}
+
+.att-cal-day {
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.att-cal-day.today {
+  background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 6px 14px -6px rgba(79, 70, 229, 0.65);
+}
+
+.att-cal-day.today .att-cal-day-num {
+  color: #ffffff;
+}
+
+.att-cal-day.selected:not(.today) {
+  box-shadow: 0 0 0 2px #4f46e5;
+}
+
+.att-today-hours-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+}
+
+.att-view-log-btn {
+  border-radius: 10px;
+  border-color: #c7d2fe;
+  color: #4f46e5;
+  background: #f5f7ff;
+}
+
+.att-view-log-btn:hover {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+/* Shimmer Skeleton State */
+.att-sk {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: attSkShimmer 1.35s ease-in-out infinite;
+}
+
+.att-hero-header .att-sk {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) 25%, rgba(255, 255, 255, 0.28) 50%, rgba(255, 255, 255, 0.14) 75%);
+  background-size: 200% 100%;
+}
+
+.att-sk-title { width: 190px; height: 26px; }
+.att-sk-sub { width: 300px; max-width: 100%; height: 14px; margin-top: 8px; }
+.att-sk-pill { width: 190px; height: 32px; border-radius: 999px; }
+.att-sk-kpi { height: 88px; border-radius: 14px; }
+.att-sk-toolbar { height: 56px; border-radius: 16px; margin-bottom: 18px; }
+.att-sk-table-card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.att-sk-row { height: 42px; }
+.att-sk-widget { height: 320px; }
+.att-sk-widget-sm { height: 170px; }
+
+@keyframes attSkShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+

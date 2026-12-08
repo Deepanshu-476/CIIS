@@ -2648,7 +2648,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                 {isCameraOff || !localStream?.getVideoTracks().length ? <VideoOff size={21} /> : <Video size={21} />}
                             </button>
                         )}
-                        {isVideoCall && (
+                        {showsVideoStage && (
                             <button type="button" className={isScreenSharing ? "call-btn active" : "call-btn"} onClick={startScreenShare} title={isScreenSharing ? "Stop sharing" : "Share screen"}>
                                 {isScreenSharing ? <ScreenShareOff size={21} /> : <MonitorUp size={21} />}
                             </button>

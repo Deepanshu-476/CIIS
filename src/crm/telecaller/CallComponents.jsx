@@ -15,10 +15,12 @@ import {
   Check,
   CheckCircle,
   X,
-  ExternalLink
+  ExternalLink,
+  Search
 } from "lucide-react";
 import { TELECALLER_BASE as BASE } from "./telecallerPages";
 import { todayKey, outcomes, formatDate } from "./liveData";
+import FollowupCalendar from "./FollowupCalendar";
 import "./CallComponents.css";
 
 export const day = (value) => String(value || "").slice(0, 10);
@@ -35,12 +37,16 @@ export const dateText = (value) =>
       })
     : "—";
 
-export const followStatus = (row) =>
-  day(row.followUp) < todayKey()
+export const followStatus = (row) => {
+  const raw = String(row?.status || "").toLowerCase();
+  if (raw === "completed" || raw === "done") return "Completed";
+  if (!day(row?.followUp)) return "Upcoming";
+  return day(row.followUp) < todayKey()
     ? "Overdue"
     : day(row.followUp) === todayKey()
       ? "Today"
       : "Upcoming";
+};
 
 export const formatRelativeAge = (value) => {
   if (!value) return "—";
@@ -73,7 +79,10 @@ const getBadgeClass = (key, val) => {
   }
   if (key === "priority") return val === "High" ? "haps-badge priority-high" : "haps-badge priority-normal";
   if (key === "status") return val === "Converted" ? "haps-badge outcome-converted" : "haps-badge source-facebook";
-  if (key === "followStatus") return val === "Overdue" ? "haps-badge priority-high" : val === "Today" ? "haps-badge outcome-followup" : "haps-badge calltype-outbound";
+  if (key === "followStatus") {
+    if (val === "Completed") return "haps-badge outcome-converted";
+    return val === "Overdue" ? "haps-badge priority-high" : val === "Today" ? "haps-badge outcome-followup" : "haps-badge calltype-outbound";
+  }
   return "haps-badge";
 };
 
@@ -86,9 +95,28 @@ export function Stats({ items }) {
         const Icon = item.Icon || item[2] || Phone;
         const tone = item.tone || item[3] || "purple";
         const hasBottom = item.changeText || item.hint || item.badgeText || item[4];
+        const isClickable = typeof item.onClick === "function";
+        const isActive = Boolean(item.active);
 
         return (
-          <div className={`haps-kpi-card tone-${tone}`} key={label}>
+          <div
+            className={`haps-kpi-card tone-${tone}${isClickable ? " is-clickable" : ""}${isActive ? " is-active" : ""}`}
+            key={label}
+            role={isClickable ? "button" : undefined}
+            tabIndex={isClickable ? 0 : undefined}
+            aria-pressed={isClickable ? isActive : undefined}
+            onClick={isClickable ? item.onClick : undefined}
+            onKeyDown={
+              isClickable
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      item.onClick();
+                    }
+                  }
+                : undefined
+            }
+          >
             <div className="haps-kpi-top">
               <div className="haps-kpi-info-left">
                 <span className="haps-kpi-label">{label}</span>
@@ -125,58 +153,7 @@ export function Card({ title, children, action, className = "" }) {
   );
 }
 
-export function FollowupCalendar({ rows = [], can = () => false }) {
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
-  const [year, m] = month.split("-").map(Number);
-  const days = new Date(year, m, 0).getDate();
-  const offset = new Date(year, m - 1, 1).getDay();
-
-  return (
-    <section className="haps-card">
-      <header className="haps-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2 className="haps-card-title">Follow-Up Calendar</h2>
-        <input
-          type="month"
-          className="haps-month-picker"
-          value={month}
-          onChange={(e) => e.target.value && setMonth(e.target.value)}
-        />
-      </header>
-      <div className="haps-card-body" style={{ padding: 0 }}>
-        <div className="haps-calendar-grid">
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-            <div key={d} className="haps-cal-head">
-              {d}
-            </div>
-          ))}
-          {Array.from({ length: offset }, (_, i) => (
-            <div key={`blank-${i}`} className="haps-cal-cell blank" />
-          ))}
-          {Array.from({ length: days }, (_, i) => {
-            const date = `${month}-${String(i + 1).padStart(2, "0")}`;
-            const matches = rows.filter((row) => row.followUp && row.followUp.startsWith(date));
-            return (
-              <div key={date} className={`haps-cal-cell ${matches.length ? "has-events" : ""}`}>
-                <span className="haps-cal-num">{i + 1}</span>
-                {matches.map((row) =>
-                  can("lead-detail") ? (
-                    <Link key={row.id} to={`${BASE}/lead-detail/${row.id}`} className="haps-cal-event">
-                      {row.name}
-                    </Link>
-                  ) : (
-                    <span key={row.id} className="haps-cal-event">
-                      {row.name}
-                    </span>
-                  )
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
+export { FollowupCalendar };
 
 export function DataTable({
   rows = [],
@@ -307,10 +284,10 @@ export function DataTable({
   return (
     <section className="haps-card haps-table-card">
       <header className="haps-card-header">
-        <h2 className="haps-card-title">{title}</h2>
-        {kind === "converted" && (
-          <span className="haps-records-badge">{filtered.length} records</span>
-        )}
+        <div className="haps-card-title-row">
+          <h2 className="haps-card-title">{title}</h2>
+          <span className="haps-records-badge">{filtered.length} {filtered.length === 1 ? "record" : "records"}</span>
+        </div>
         {showViewAll && can("call-history") && (
           <Link to={`${BASE}/call-history`} className="haps-btn-view-all">
             <Eye size={13} /> View All
@@ -321,6 +298,7 @@ export function DataTable({
       {kind !== "converted" && (
         <div className="haps-table-toolbar">
           <div className="haps-entries-select">
+            <span>Show</span>
             <select
               value={size}
               onChange={(e) => {
@@ -334,17 +312,35 @@ export function DataTable({
                 </option>
               ))}
             </select>
-            <span>entries per page</span>
+            <span>entries</span>
           </div>
           <div className="haps-search-box">
-            <label>Search:</label>
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
+            <div className="haps-search-input-wrap">
+              <Search size={14} className="haps-search-icon" aria-hidden="true" />
+              <input
+                type="text"
+                placeholder="Search lead, phone, source..."
+                aria-label={`Search ${title}`}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className="haps-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(1);
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -371,15 +367,19 @@ export function DataTable({
                   </button>
                 </th>
               ))}
-              <th style={{ width: kind === "converted" ? "95px" : "80px", textAlign: "center" }}>ACTION</th>
+              <th style={{ width: kind === "converted" ? "95px" : "120px", textAlign: "center" }}>ACTION</th>
             </tr>
           </thead>
           <tbody>
             {visible.map((row, index) => (
-              <tr key={row.rowId || row.id}>
-                {kind !== "converted" && <td>{(current - 1) * size + index + 1}</td>}
-                {columns.map(([key]) => (
-                  <td key={key}>
+              <tr key={row.followUpId || row.rowId || `${row.id}-${row.followUp || index}-${index}`}>
+                {kind !== "converted" && (
+                  <td data-label="SL. NO." className="haps-td-sl">
+                    {(current - 1) * size + index + 1}
+                  </td>
+                )}
+                {columns.map(([key, colLabel]) => (
+                  <td key={key} data-label={colLabel} className={`haps-td-${key}`}>
                     {key === "id" ? (
                       can("lead-detail") ? (
                         <Link
@@ -396,24 +396,30 @@ export function DataTable({
                         </span>
                       )
                     ) : key === "name" ? (
-                      kind === "assigned" || kind === "converted" ? (
+                      <div className="haps-lead-name-wrap">
+                        <span className="haps-lead-avatar" aria-hidden="true">
+                          {(row.name || "L").trim().charAt(0).toUpperCase()}
+                        </span>
                         <div className="haps-lead-info-cell">
                           <span className="haps-lead-name">{row.name}</span>
-                          {row.missedCallAt && <span className="haps-missed-badge">📵 Missed call · call back</span>}
-                          <small className="haps-lead-sub" title={row.notes || row.remarks || ""}>
-                            {kind === "converted"
-                              ? (row.email || "—")
-                              : (row.notes || row.remarks || row.interest || row.course || "Inquiry")}
-                          </small>
+                          {row.missedCallAt && <span className="haps-missed-badge">Missed call · call back</span>}
+                          {(kind === "assigned" || kind === "converted") && (
+                            <small className="haps-lead-sub" title={row.notes || row.remarks || ""}>
+                              {kind === "converted"
+                                ? (row.email || "—")
+                                : (row.notes || row.remarks || row.interest || row.course || "Inquiry")}
+                            </small>
+                          )}
                         </div>
-                      ) : (
-                        <div className="haps-lead-info-cell">
-                          <span className="haps-lead-name">{row.name}</span>
-                          {row.missedCallAt && <span className="haps-missed-badge">📵 Missed call · call back</span>}
-                        </div>
-                      )
+                      </div>
                     ) : key === "phone" ? (
-                      <span className="haps-lead-phone">{row.phone}</span>
+                      row.phone ? (
+                        <a href={`tel:${row.phone}`} className="haps-lead-phone-link">
+                          {row.phone}
+                        </a>
+                      ) : (
+                        <span className="haps-lead-phone">—</span>
+                      )
                     ) : key === "notes" ? (
                       <span className="haps-remarks-text">{row.notes || "—"}</span>
                     ) : key === "followStatus" ? (
@@ -471,7 +477,7 @@ export function DataTable({
                     )}
                   </td>
                 ))}
-                <td style={{ textAlign: "center" }}>
+                <td data-label="ACTION" className="haps-td-action" style={{ textAlign: "center" }}>
                   {kind === "converted" ? (
                     can("lead-detail") && (
                       <Link
@@ -499,11 +505,11 @@ export function DataTable({
                     <div className="haps-actions-group">
                       {kind !== "converted" && kind !== "completed" && can("call-workspace") && (
                         <Link
-                          className="haps-icon-btn haps-call-btn"
+                          className="haps-call-pill-btn"
                           title={`Call ${row.name}`}
                           to={`${BASE}/call-workspace/${row.id}`}
                         >
-                          <Phone size={13} />
+                          <Phone size={12} /> <span>Call</span>
                         </Link>
                       )}
                       {can("lead-detail") && (
@@ -515,7 +521,7 @@ export function DataTable({
                           <Eye size={13} />
                         </Link>
                       )}
-                      {kind === "follow-ups" && onCompleteFollowUp && row.status !== "done" && (
+                      {kind === "follow-ups" && onCompleteFollowUp && row.status !== "done" && row.status !== "Completed" && (
                         <button
                           type="button"
                           className="haps-icon-btn"
@@ -766,6 +772,7 @@ export function DataTable({
 
 export function Filters({ onApply, kind, rows = [] }) {
   const [values, setValues] = useState({});
+  const activeCount = Object.values(values).filter(Boolean).length;
 
   const field = (key, label, options, type = "text", placeholder = "") => (
     <label key={key} className="haps-filter-label">
@@ -801,62 +808,75 @@ export function Filters({ onApply, kind, rows = [] }) {
         onApply(values);
       }}
     >
-      {kind === "pending" ? (
-        <>
-          {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
-          {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
-          {field("status", "Status", ["Assigned", "Interested", "Follow-up"], null, "All Status")}
-          {field("attempts", "Attempts", ["Never Called", "1–3 Calls", "4+ Calls"], null, "Any")}
-        </>
-      ) : kind === "scheduled" ? (
-        <>
-          {field("scheduledDate", "Schedule Date", null, "date", "01 Sep, 2026")}
-          {field("scheduleStatus", "Schedule Status", ["Pending", "Today", "Upcoming", "Overdue"], null, "All")}
-          {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
-          {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
-        </>
-      ) : kind === "completed" ? (
-        <>
-          {field("outcome", "Outcome", outcomes, null, "All Outcomes")}
-          {field("callType", "Call Type", ["Outbound", "Inbound"], null, "All Types")}
-          {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
-          {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
-          {field("completedDate", "Completed Date", null, "date", "01 Sep, 2026")}
-        </>
-      ) : (
-        <>
-          {kind === "history" && field("search", "Search Lead", null, "text", "Search lead...")}
-          {field("source", "Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "Select Lead Source")}
-          {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "Select Lead Type")}
-          {kind === "assigned" && field("status", "Status", ["Assigned", "Follow-up", "Interested", "Need Callback"], null, "All Statuses")}
-          {kind === "today" ? (
-            field("callType", "Call Type", ["Outbound", "Inbound"], null, "All Calls")
-          ) : (
-            ["history", "completed"].includes(kind) && field("callType", "Call Types", ["Outbound", "Inbound"])
+      <div className="haps-filters-head">
+        <div className="haps-filters-title">
+          <Filter size={14} aria-hidden="true" />
+          <span>Refine Queue</span>
+          {activeCount > 0 && (
+            <span className="haps-filters-active-badge">{activeCount} active</span>
           )}
-          {["history", "completed"].includes(kind) && field("outcome", "Outcomes", outcomes)}
-          {kind === "today" && field("timeFrom", "Time From", null, "time", "--:--")}
-          {kind === "today" && field("timeTo", "Time To", null, "time", "--:--")}
-          {kind !== "today" && field("from", kind === "scheduled" ? "Schedule From" : "Date From", null, "date", "DD-MM-YYYY")}
-          {kind !== "today" && field("to", "Date To", null, "date", "01 Sep, 2026")}
-        </>
-      )}
+        </div>
+      </div>
 
-      <div className="haps-filter-buttons">
-        <button className="haps-btn-apply" type="submit">
-          <Filter size={13} /> Apply
-        </button>
-        <button
-          type="button"
-          className="haps-btn-reset"
-          onClick={() => {
-            setValues({});
-            onApply({});
-          }}
-          title="Reset filters"
-        >
-          <RotateCcw size={13} />
-        </button>
+      <div className="haps-filters-grid">
+        {kind === "pending" ? (
+          <>
+            {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
+            {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
+            {field("status", "Status", ["Assigned", "Interested", "Follow-up"], null, "All Status")}
+            {field("attempts", "Attempts", ["Never Called", "1–3 Calls", "4+ Calls"], null, "Any")}
+          </>
+        ) : kind === "scheduled" ? (
+          <>
+            {field("scheduledDate", "Schedule Date", null, "date", "01 Sep, 2026")}
+            {field("scheduleStatus", "Schedule Status", ["Pending", "Today", "Upcoming", "Overdue"], null, "All")}
+            {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
+            {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
+          </>
+        ) : kind === "completed" ? (
+          <>
+            {field("outcome", "Outcome", outcomes, null, "All Outcomes")}
+            {field("callType", "Call Type", ["Outbound", "Inbound"], null, "All Types")}
+            {field("source", "Lead Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "All Sources")}
+            {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "All Types")}
+            {field("completedDate", "Completed Date", null, "date", "01 Sep, 2026")}
+          </>
+        ) : (
+          <>
+            {kind === "history" && field("search", "Search Lead", null, "text", "Search lead...")}
+            {field("source", "Source", [...new Set(rows.map(row => row.source).filter(Boolean))], null, "Select Lead Source")}
+            {field("type", "Lead Type", [...new Set(rows.map(row => row.type).filter(Boolean))], null, "Select Lead Type")}
+            {kind === "assigned" && field("status", "Status", ["Assigned", "Follow-up", "Interested", "Need Callback"], null, "All Statuses")}
+            {kind === "today" ? (
+              field("callType", "Call Type", ["Outbound", "Inbound"], null, "All Calls")
+            ) : (
+              ["history", "completed"].includes(kind) && field("callType", "Call Types", ["Outbound", "Inbound"])
+            )}
+            {["history", "completed"].includes(kind) && field("outcome", "Outcomes", outcomes)}
+            {kind === "today" && field("timeFrom", "Time From", null, "time", "--:--")}
+            {kind === "today" && field("timeTo", "Time To", null, "time", "--:--")}
+            {kind !== "today" && field("from", kind === "scheduled" ? "Schedule From" : "Date From", null, "date", "DD-MM-YYYY")}
+            {kind !== "today" && field("to", "Date To", null, "date", "01 Sep, 2026")}
+          </>
+        )}
+
+        <div className="haps-filter-buttons">
+          <button className="haps-btn-apply" type="submit">
+            <Filter size={13} /> Apply Filters
+          </button>
+          <button
+            type="button"
+            className="haps-btn-reset"
+            onClick={() => {
+              setValues({});
+              onApply({});
+            }}
+            title="Reset filters"
+            aria-label="Reset filters"
+          >
+            <RotateCcw size={13} />
+          </button>
+        </div>
       </div>
     </form>
   );

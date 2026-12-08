@@ -143,7 +143,7 @@ const Login = () => {
     const { name, value } = e.target;
     setForm((prev) => ({
       ...prev,
-      [name]: value
+      [name]: name === 'companyCode' ? value.toUpperCase() : value
     }));
 
     if (errors[name]) {
@@ -1051,6 +1051,7 @@ const Login = () => {
                           onChange={handleChange}
                           disabled={loading}
                           autoComplete="organization"
+                          autoCapitalize="characters"
                           className={`login-input ${errors.companyCode ? 'input-error' : ''}`}
                           placeholder="Enter company code"
                         />

@@ -120,7 +120,6 @@ const TelecallerLeadDetail = lazy(() => import("./crm/telecaller/LeadDetail.jsx"
 const CallLogs = lazy(() => import("./admin/page/CallLogs.jsx"));
 const AdminCrmDashboard = lazy(() => import("./crm/admin/AdminCrmDashboard.jsx"));
 const AddLead = lazy(() => import("./crm/admin/AddLead.jsx"));
-const MarketingAds = lazy(() => import("./crm/admin/MarketingAds.jsx"));
 const LeadSources = lazy(() => import("./crm/admin/LeadSources.jsx"));
 const LeadTypes = lazy(() => import("./crm/admin/LeadTypes.jsx"));
 const ImportExportLeads = lazy(() => import("./crm/admin/ImportExportLeads.jsx"));
@@ -482,8 +481,7 @@ function App() {
               <Route path="crm/lead-overview" element={<Navigate to="/ciisUser/crm/admin/lead-overview" replace />} />
               <Route path="crm/leads/overview" element={<Navigate to="/ciisUser/crm/admin/lead-overview" replace />} />
               <Route path="crm/admin/add-lead" element={<AddLead />} />
-              {/* Marketing Ads Integrations inherits Lead Sources page access. */}
-              <Route path="crm/admin/marketing-ads" element={<MarketingAds />} />
+              <Route path="crm/admin/marketing-ads" element={<Navigate to="/ciisUser/crm/admin/lead-sources" replace />} />
               <Route path="crm/admin/lead-sources" element={<LeadSources />} />
               <Route path="crm/admin/lead-types" element={<LeadTypes />} />
               <Route path="crm/admin/import-export-leads" element={<ImportExportLeads />} />

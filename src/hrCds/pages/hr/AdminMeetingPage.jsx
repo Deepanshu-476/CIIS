@@ -7,6 +7,7 @@ import "./AdminMeetingPage.css";
 import { useSocket } from '../../../context/SocketContext';
 import { useNotification } from '../../../context/NotificationContext';
 import { useCall } from "../../../context/CallContext";
+import { useNavigate } from "react-router-dom";
 
 export default function AdminMeetingPage() {
   const [meetingAudience, setMeetingAudience] = useState("employee");
@@ -32,6 +33,10 @@ export default function AdminMeetingPage() {
   
   const { showToast } = useNotification();
   const { startCall } = useCall();
+  const navigate = useNavigate();
+  const [shareModal, setShareModal] = useState(null);
+  const [attendanceModal, setAttendanceModal] = useState(null);
+  const [instantLoading, setInstantLoading] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -42,6 +47,10 @@ export default function AdminMeetingPage() {
     recurring: "No",
     attendees: [],
     link: "", 
+    mode: "ciis",
+    duration: "30",
+    waitingRoom: true,
+    minAttendMinutes: "5",
   });
 
   const [clientForm, setClientForm] = useState({
@@ -327,7 +336,11 @@ export default function AdminMeetingPage() {
       time: meeting.time || "",
       recurring: meeting.recurring || "No",
       attendees: Array.isArray(meeting.attendees) ? meeting.attendees.map(a => typeof a === 'object' ? (a._id || a.id) : a) : [],
-      link: meeting.link || "",
+      link: meeting.mode === "ciis" ? "" : (meeting.link || ""),
+      mode: meeting.mode === "ciis" ? "ciis" : "external",
+      duration: String(meeting.duration || 30),
+      waitingRoom: meeting.settings?.waitingRoom !== false,
+      minAttendMinutes: String(meeting.settings?.minAttendMinutes ?? 5),
     });
   };
 
@@ -341,6 +354,185 @@ export default function AdminMeetingPage() {
   }, [companyCode]);
 
   
+  // ---- CIIS Meet helpers ----
+  const isCiisMeeting = (meeting) => meeting?.mode === "ciis" && !!meeting?.meetingCode;
+  const meetPath = (meeting) => `/ciisUser/meet/${meeting.meetingCode}`;
+  const meetLink = (meeting) => {
+    if (meeting?.link && /^https?:\/\//i.test(meeting.link)) return meeting.link;
+    return `${window.location.origin}${meetPath(meeting)}`;
+  };
+  const copyMeetLink = async (meeting) => {
+    const link = meetLink(meeting);
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch (_) {
+      const area = document.createElement("textarea");
+      area.value = link;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    toast.success("Meeting link copied");
+  };
+  const shareOnWhatsApp = (meeting) => {
+    const text = `Join "${meeting.title || "Meeting"}" on CIIS Meet: ${meetLink(meeting)}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  };
+  const meetingOptionsPayload = (source) => ({
+    mode: source.mode === "ciis" ? "ciis" : "external",
+    duration: Number(source.duration) || 30,
+    settings: {
+      waitingRoom: source.waitingRoom !== false,
+      minAttendMinutes: Number(source.minAttendMinutes) >= 0 ? Number(source.minAttendMinutes) : 5,
+    },
+  });
+
+  const startInstantMeeting = async () => {
+    if (instantLoading) return;
+    setInstantLoading(true);
+    try {
+      const res = await axios.post(`${API_URL}/meetings/instant`, {
+        title: form.title || undefined,
+        description: form.description || "",
+        attendees: form.attendees,
+        ...meetingOptionsPayload(form),
+        mode: "ciis",
+      });
+      const meeting = res.data?.meeting;
+      if (!meeting?.meetingCode) throw new Error("No meeting code");
+      fetchMeetings();
+      navigate(meetPath(meeting));
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.response?.data?.message || "Could not start the meeting");
+    } finally {
+      setInstantLoading(false);
+    }
+  };
+
+  const showAttendance = async (meeting) => {
+    const meetingId = meeting._id || meeting.id;
+    setAttendanceModal({ title: meeting.title, loading: true, sessions: [] });
+    try {
+      const res = await axios.get(`${API_URL}/meetings/${meetingId}/sessions`);
+      setAttendanceModal({ title: meeting.title, loading: false, sessions: res.data?.sessions || [] });
+    } catch (err) {
+      setAttendanceModal(null);
+      toast.error(err.response?.data?.error || "Could not load attendance");
+    }
+  };
+
+  // Attendance report (CSV opens in Excel / Google Sheets), one row per person per meeting day.
+  const downloadAttendance = () => {
+    if (!attendanceModal?.sessions?.length) return;
+    const quote = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const time = value => (value ? new Date(value).toLocaleString() : "");
+    const rows = [["Meeting", "Date", "Name", "Status", "Invited", "First joined", "Last left", "Minutes in meeting"]];
+    attendanceModal.sessions.forEach(session => {
+      const day = new Date(session.scheduledStart).toLocaleDateString();
+      session.attended.forEach(person => rows.push([
+        attendanceModal.title, day, person.name, "Joined", person.invited ? "Yes" : "No (guest)",
+        time(person.firstJoinedAt), time(person.lastLeftAt), Math.round((person.totalSeconds || 0) / 60),
+      ]));
+      session.absent.forEach(person => rows.push([attendanceModal.title, day, person.name, "Did not join", "Yes", "", "", 0]));
+    });
+    const csv = "\uFEFF" + rows.map(row => row.map(quote).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${String(attendanceModal.title || "meeting").replace(/[^a-z0-9]+/gi, "-")}-attendance.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const formatMinutes = (seconds) => {
+    const minutes = Math.round((Number(seconds) || 0) / 60);
+    return minutes < 1 ? "under 1 min" : `${minutes} min`;
+  };
+  const formatClock = (value) => value
+    ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : "-";
+
+  const renderMeetOptions = (source, update) => (
+    <>
+      <div className="amp-form-group" style={{ marginTop: '15px' }}>
+        <label className="amp-label">Where will the meeting happen?</label>
+        <div className="amp-meet-mode">
+          <button
+            type="button"
+            className={source.mode === "ciis" ? "amp-meet-mode-btn active" : "amp-meet-mode-btn"}
+            onClick={() => update({ mode: "ciis" })}
+          >
+            <strong>🎥 CIIS Meet</strong>
+            <span>Video meeting inside the portal, link is made for you</span>
+          </button>
+          <button
+            type="button"
+            className={source.mode !== "ciis" ? "amp-meet-mode-btn active" : "amp-meet-mode-btn"}
+            onClick={() => update({ mode: "external" })}
+          >
+            <strong>🔗 Other link</strong>
+            <span>Google Meet, Zoom or any other link</span>
+          </button>
+        </div>
+      </div>
+
+      {source.mode === "ciis" ? (
+        <div className="amp-meet-settings">
+          <div className="amp-form-group">
+            <label className="amp-label">Duration</label>
+            <select
+              value={String(source.duration || "30")}
+              onChange={(e) => update({ duration: e.target.value })}
+              className="amp-select"
+            >
+              {["15", "30", "45", "60", "90", "120"].map(value => (
+                <option key={value} value={value}>{value} minutes</option>
+              ))}
+            </select>
+          </div>
+          <div className="amp-form-group">
+            <label className="amp-label">Task done after</label>
+            <select
+              value={String(source.minAttendMinutes ?? "5")}
+              onChange={(e) => update({ minAttendMinutes: e.target.value })}
+              className="amp-select"
+            >
+              {["0", "5", "10", "15", "30"].map(value => (
+                <option key={value} value={value}>{value === "0" ? "Any time in the meeting" : `${value} min in the meeting`}</option>
+              ))}
+            </select>
+          </div>
+          <label className="amp-meet-check">
+            <input
+              type="checkbox"
+              checked={source.waitingRoom !== false}
+              onChange={(e) => update({ waitingRoom: e.target.checked })}
+            />
+            <span>People who are not invited must wait until you let them in</span>
+          </label>
+        </div>
+      ) : (
+        <div className="amp-form-group" style={{ marginTop: '15px' }}>
+          <label className="amp-label">Meeting Join Link (e.g. Google Meet, Zoom)</label>
+          <div className="amp-input-icon-wrapper">
+            <span className="amp-input-icon">🔗</span>
+            <input
+              type="url"
+              name="link"
+              placeholder="https://meet.google.com/abc-defg-hij"
+              value={source.link || ""}
+              onChange={(e) => update({ link: e.target.value })}
+              className="amp-input amp-input-with-icon"
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -496,7 +688,8 @@ export default function AdminMeetingPage() {
         time: form.time,
         recurring: form.recurring,
         attendees: form.attendees,
-        link: form.link,
+        link: form.mode === "ciis" ? "" : form.link,
+        ...meetingOptionsPayload(form),
         createdBy: adminId,
         companyCode: currentCompanyCode,
         company: currentCompanyCode,
@@ -508,6 +701,8 @@ export default function AdminMeetingPage() {
       const res = await axios.post(`${API_URL}/meetings/create`, payload);
       if (res.data.success) {
         toast.success("✅ Meeting(s) scheduled successfully!");
+        const createdMeeting = res.data.meeting;
+        if (isCiisMeeting(createdMeeting)) setShareModal(createdMeeting);
         
         
         if (socket && typeof socket.emit === 'function') {
@@ -542,6 +737,10 @@ export default function AdminMeetingPage() {
           recurring: "No",
           attendees: [],
           link: "",
+          mode: form.mode,
+          duration: form.duration,
+          waitingRoom: form.waitingRoom,
+          minAttendMinutes: form.minAttendMinutes,
         });
         setCurrentDateInput("");
         fetchMeetings();
@@ -625,7 +824,8 @@ export default function AdminMeetingPage() {
         time: editingMeeting.time,
         recurring: editingMeeting.recurring,
         attendees: editingMeeting.attendees,
-        link: editingMeeting.link,
+        ...meetingOptionsPayload(editingMeeting),
+        ...(editingMeeting.mode === "ciis" ? {} : { link: editingMeeting.link }),
         companyCode: currentCompanyCode,
       };
 
@@ -1035,20 +1235,7 @@ export default function AdminMeetingPage() {
                     </div>
                   </div>
 
-                  <div className="amp-form-group" style={{ marginTop: '15px' }}>
-                    <label className="amp-label">Meeting Join Link (e.g. Google Meet, Zoom)</label>
-                    <div className="amp-input-icon-wrapper">
-                      <span className="amp-input-icon">🔗</span>
-                      <input
-                        type="url"
-                        name="link"
-                        placeholder="https://meet.google.com/abc-defg-hij"
-                        value={form.link}
-                        onChange={handleChange}
-                        className="amp-input amp-input-with-icon"
-                      />
-                    </div>
-                  </div>
+                  {renderMeetOptions(form, (changes) => setForm(prev => ({ ...prev, ...changes })))}
                 </div>
 
                 
@@ -1160,17 +1347,30 @@ export default function AdminMeetingPage() {
                   type="button"
                   className="amp-btn amp-btn-secondary"
                   onClick={() => {
-                    setForm({
+                    setForm(prev => ({
+                      ...prev,
                       title: "",
                       description: "",
                       date: "",
+                      dates: [],
                       time: "",
                       recurring: "No",
                       attendees: [],
-                    });
+                      link: "",
+                    }));
+                    setCurrentDateInput("");
                   }}
                 >
                   Clear Form
+                </button>
+                <button
+                  type="button"
+                  className="amp-btn amp-btn-secondary amp-instant-btn"
+                  onClick={startInstantMeeting}
+                  disabled={instantLoading}
+                  title="Start a CIIS Meet right now with the selected people"
+                >
+                  {instantLoading ? "Starting..." : "🎥 Start meeting now"}
                 </button>
                 <button 
                   type="submit" 
@@ -1459,6 +1659,14 @@ export default function AdminMeetingPage() {
                           <h3 className="amp-meeting-title">{meeting.title || "Untitled Meeting"}</h3>
                         </div>
                         <div className="amp-meeting-badges">
+                          {meeting.live?.participantsCount > 0 && (
+                            <span className="amp-badge amp-badge-live">
+                              ● Live · {meeting.live.participantsCount}
+                            </span>
+                          )}
+                          {isCiisMeeting(meeting) && (
+                            <span className="amp-badge amp-badge-ciis">🎥 CIIS Meet</span>
+                          )}
                           {meeting.recurring && meeting.recurring !== "No" && (
                             <span className="amp-badge amp-badge-recurring">
                               🔁 {meeting.recurring}
@@ -1502,7 +1710,12 @@ export default function AdminMeetingPage() {
                           <span className="amp-detail-icon">👥</span>
                           <span className="amp-detail-text">{attendeeCount} attendees</span>
                         </div>
-                        {meeting.link && (
+                        {isCiisMeeting(meeting) ? (
+                          <div className="amp-detail-item">
+                            <span className="amp-detail-icon">🔗</span>
+                            <span className="amp-detail-text amp-meet-code">{meeting.meetingCode}</span>
+                          </div>
+                        ) : meeting.link && (
                           <div className="amp-detail-item">
                             <span className="amp-detail-icon">🔗</span>
                             <span className="amp-detail-text">
@@ -1525,13 +1738,41 @@ export default function AdminMeetingPage() {
                         </div>
                         
                         <div className="amp-meeting-actions">
-                          <button
-                            onClick={() => startInternalMeetingCall(meeting)}
-                            className="amp-action-btn amp-action-call"
-                            title="Start Video Meeting"
-                          >
-                            Video
-                          </button>
+                          {isCiisMeeting(meeting) ? (
+                            <>
+                              <button
+                                onClick={() => navigate(meetPath(meeting))}
+                                className="amp-action-btn amp-action-call"
+                                title={meeting.live?.participantsCount ? "Join the meeting" : "Start the meeting"}
+                              >
+                                {meeting.live?.participantsCount ? "Join" : "Start"}
+                              </button>
+                              <button
+                                onClick={() => copyMeetLink(meeting)}
+                                className="amp-action-btn"
+                                style={{ background: '#e0e7ff', color: '#3730a3' }}
+                                title="Copy meeting link"
+                              >
+                                🔗
+                              </button>
+                              <button
+                                onClick={() => showAttendance(meeting)}
+                                className="amp-action-btn"
+                                style={{ background: '#dcfce7', color: '#166534' }}
+                                title="Who joined"
+                              >
+                                🧾
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              onClick={() => startInternalMeetingCall(meeting)}
+                              className="amp-action-btn amp-action-call"
+                              title="Start Video Meeting"
+                            >
+                              Video
+                            </button>
+                          )}
                           <button 
                             onClick={() => showStatus(meetingId, meeting.title)}
                             className="amp-action-btn amp-action-view"
@@ -1858,7 +2099,83 @@ export default function AdminMeetingPage() {
         </div>
       )}
 
-      
+      {shareModal && (
+        <div className="amp-modal-overlay" onClick={() => setShareModal(null)}>
+          <div className="amp-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px' }}>
+            <div className="amp-modal-header">
+              <div className="amp-modal-title-wrapper">
+                <span className="amp-modal-icon">🎥</span>
+                <h3 className="amp-modal-title">Meeting is ready</h3>
+              </div>
+              <button onClick={() => setShareModal(null)} className="amp-modal-close">✕</button>
+            </div>
+            <div className="amp-modal-content">
+              <p className="amp-share-text">
+                Everyone you invited got a task for <strong>{shareModal.title}</strong>. Share this link with anyone else from your company.
+              </p>
+              <div className="amp-share-link">
+                <span>{meetLink(shareModal)}</span>
+                <button type="button" onClick={() => copyMeetLink(shareModal)}>Copy</button>
+              </div>
+            </div>
+            <div className="amp-modal-footer">
+              <button onClick={() => shareOnWhatsApp(shareModal)} className="amp-btn amp-btn-secondary">
+                WhatsApp
+              </button>
+              <button onClick={() => { const meeting = shareModal; setShareModal(null); navigate(meetPath(meeting)); }} className="amp-btn amp-btn-primary">
+                Open meeting
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {attendanceModal && (
+        <div className="amp-modal-overlay" onClick={() => setAttendanceModal(null)}>
+          <div className="amp-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px' }}>
+            <div className="amp-modal-header">
+              <div className="amp-modal-title-wrapper">
+                <span className="amp-modal-icon">🧾</span>
+                <h3 className="amp-modal-title">Who joined · {attendanceModal.title}</h3>
+              </div>
+              <button onClick={() => setAttendanceModal(null)} className="amp-modal-close">✕</button>
+            </div>
+            <div className="amp-modal-content" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
+              {attendanceModal.loading ? (
+                <p className="amp-share-text">Loading...</p>
+              ) : !attendanceModal.sessions.length ? (
+                <p className="amp-share-text">This meeting has not happened yet.</p>
+              ) : attendanceModal.sessions.map(session => (
+                <div key={session._id} className="amp-session">
+                  <div className="amp-session-head">
+                    <strong>{new Date(session.scheduledStart).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</strong>
+                    <span>{session.endedAt ? "Ended" : session.startedAt ? "Live / not ended" : "Not started"}</span>
+                  </div>
+                  {session.attended.map(person => (
+                    <div key={person.user} className="amp-session-row">
+                      <span>✅ {person.name}{person.invited ? "" : " (guest)"}</span>
+                      <span>{formatClock(person.firstJoinedAt)} – {formatClock(person.lastLeftAt)} · {formatMinutes(person.totalSeconds)}</span>
+                    </div>
+                  ))}
+                  {session.absent.map(person => (
+                    <div key={person._id} className="amp-session-row amp-session-absent">
+                      <span>❌ {person.name}</span>
+                      <span>Did not join</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div className="amp-modal-footer">
+              {attendanceModal.sessions?.length > 0 && (
+                <button onClick={downloadAttendance} className="amp-btn amp-btn-secondary">⬇ Download report</button>
+              )}
+              <button onClick={() => setAttendanceModal(null)} className="amp-btn amp-btn-secondary">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {editingMeeting && (
         <div className="amp-modal-overlay" onClick={() => setEditingMeeting(null)}>
           <div className="amp-modal amp-modal-lg" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '800px' }}>
@@ -1941,16 +2258,7 @@ export default function AdminMeetingPage() {
                       </select>
                     </div>
 
-                    <div className="amp-form-group">
-                      <label className="amp-label">Meeting Join Link (e.g. Google Meet, Zoom)</label>
-                      <input
-                        type="url"
-                        placeholder="https://meet.google.com/abc-defg-hij"
-                        value={editingMeeting.link}
-                        onChange={(e) => setEditingMeeting({ ...editingMeeting, link: e.target.value })}
-                        className="amp-input"
-                      />
-                    </div>
+                    {renderMeetOptions(editingMeeting, (changes) => setEditingMeeting(prev => ({ ...prev, ...changes })))}
                   </div>
 
                   

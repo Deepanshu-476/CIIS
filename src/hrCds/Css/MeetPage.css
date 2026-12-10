@@ -1,0 +1,514 @@
+/* CIIS Meet: meeting link page (lobby, waiting, left/ended screens) */
+.meetp-page {
+  min-height: calc(100vh - 120px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  font-family: 'CIIS Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #0f172a;
+}
+
+.meetp-page *,
+.meetp-page *::before,
+.meetp-page *::after {
+  box-sizing: border-box;
+}
+
+.meetp-center {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.meetp-spin {
+  animation: meetpSpin 0.9s linear infinite;
+}
+
+@keyframes meetpSpin {
+  to { transform: rotate(360deg); }
+}
+
+.meetp-lobby {
+  width: min(1060px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 32px;
+  align-items: center;
+}
+
+.meetp-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.meetp-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0f172a;
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.25);
+}
+
+.meetp-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.meetp-preview.is-off video {
+  visibility: hidden;
+}
+
+.meetp-preview-off {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.meetp-preview-error {
+  max-width: 360px;
+  color: #fecaca;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.meetp-preview-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  display: flex;
+  gap: 14px;
+  transform: translateX(-50%);
+}
+
+.meetp-round {
+  width: 50px;
+  height: 50px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.35);
+  color: #ffffff;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.meetp-round.off {
+  border-color: #dc2626;
+  background: #dc2626;
+}
+
+.meetp-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.meetp-devices label {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #475569;
+}
+
+.meetp-devices select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  outline: none;
+}
+
+.meetp-join {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.meetp-join h1 {
+  margin: 0 0 4px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.meetp-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #475569;
+  font-size: 14px;
+}
+
+.meetp-desc {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.meetp-live {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  color: #334155;
+  font-size: 14px;
+}
+
+.meetp-live svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.meetp-alert {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.meetp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.meetp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #1e293b;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.meetp-btn:hover {
+  background: #f8fafc;
+}
+
+.meetp-btn.primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.meetp-btn.primary:hover {
+  background: #1d4ed8;
+}
+
+.meetp-btn.big {
+  min-width: 150px;
+  height: 48px;
+  font-size: 15px;
+}
+
+.meetp-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.meetp-note {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+.meetp-card {
+  width: min(460px, 100%);
+  padding: 32px 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+}
+
+.meetp-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.meetp-message h1 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.meetp-message p {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.meetp-message-meeting {
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.meetp-message-icon {
+  width: 56px;
+  height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.meetp-message .meetp-actions {
+  justify-content: center;
+}
+
+@media (max-width: 860px) {
+  .meetp-page {
+    align-items: flex-start;
+    padding: 14px 12px 24px;
+  }
+
+  .meetp-lobby {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .meetp-join h1 {
+    font-size: 22px;
+  }
+
+  .meetp-actions .meetp-btn.big {
+    flex: 1 1 100%;
+  }
+}
+
+/* ===== Meeting lobby, video-meeting style ===== */
+.meetp-page {
+  background: #fff;
+  font-family: Roboto, "Segoe UI", Arial, sans-serif;
+  color: #202124;
+}
+
+.meetp-lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 740px) minmax(260px, 360px);
+  align-items: center;
+  justify-content: center;
+  gap: 48px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+.meetp-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #202124;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
+}
+
+.meetp-preview video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.meetp-preview-off {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #202124;
+  color: #fff;
+  font-size: 22px;
+}
+
+.meetp-preview-name {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  z-index: 2;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.meetp-preview-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 2;
+  display: flex;
+  gap: 24px;
+  transform: translateX(-50%);
+}
+
+.meetp-round {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.meetp-round:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.meetp-round.off {
+  border-color: #ea4335;
+  background: #ea4335;
+}
+
+.meetp-round.off:hover {
+  background: #ee675c;
+}
+
+.meetp-devices {
+  margin-top: 12px;
+}
+
+.meetp-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.meetp-join h1 {
+  margin: 0 0 6px;
+  color: #202124;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.meetp-title {
+  margin-bottom: 10px;
+  color: #3c4043;
+  font-size: 16px;
+}
+
+.meetp-join .meetp-meta,
+.meetp-join .meetp-desc {
+  justify-content: center;
+  color: #5f6368;
+  font-size: 14px;
+}
+
+.meetp-join .meetp-live {
+  justify-content: center;
+  margin: 10px 0 20px;
+  color: #3c4043;
+  font-size: 14px;
+}
+
+.meetp-join .meetp-actions {
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.meetp-btn.primary.big {
+  min-width: 240px;
+  height: 52px;
+  border: 0;
+  border-radius: 26px;
+  background: #1a73e8;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.meetp-btn.primary.big:hover:not(:disabled) {
+  background: #1765cc;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.3);
+}
+
+.meetp-join .meetp-actions .meetp-btn:not(.primary) {
+  border: 0;
+  background: transparent;
+  color: #1a73e8;
+  font-weight: 500;
+}
+
+.meetp-join .meetp-note {
+  color: #5f6368;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .meetp-lobby {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 16px;
+  }
+
+  .meetp-join h1 {
+    font-size: 26px;
+  }
+
+  .meetp-round {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+.meetp-page {
+  min-height: 100vh;
+}

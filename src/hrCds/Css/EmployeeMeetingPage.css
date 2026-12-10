@@ -847,3 +847,45 @@
     display: none;
   }
 }
+
+/* ---- CIIS Meet ---- */
+.emp-meeting-live-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.emp-meeting-join-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.emp-meeting-join-button:hover {
+  background: #1d4ed8;
+}
+
+.emp-meeting-join-button.live {
+  background: #16a34a;
+}
+
+.emp-meeting-join-button.live:hover {
+  background: #15803d;
+}

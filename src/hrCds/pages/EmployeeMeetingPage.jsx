@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import axios from "../../utils/axiosConfig";
 import API_URL from "../../config";
 import { toast } from "react-toastify";
+import { useNavigate } from "react-router-dom";
 import '../Css/EmployeeMeetingPage.css';
 
 // QA B06: the API sends `date` as a full ISO timestamp ("2026-05-25T00:00:00.000Z"), so the old
@@ -43,6 +44,7 @@ const getMeetingDateTime = (meeting = {}, now = new Date()) => {
 };
 
 export default function EmployeeMeetingPage() {
+  const navigate = useNavigate();
   const [userId, setUserId] = useState(null);
   const [userName, setUserName] = useState("");
   const [meetings, setMeetings] = useState([]);
@@ -360,6 +362,8 @@ export default function EmployeeMeetingPage() {
               const isToday = status.type === "today";
               const isUpcoming = status.type === "upcoming";
               const isPast = status.type === "past";
+              const isCiisMeet = meeting.mode === "ciis" && !!meeting.meetingCode;
+              const liveCount = meeting.live?.participantsCount || 0;
               
               return (
                 <div key={meeting._id} className="emp-meeting-card">
@@ -375,6 +379,9 @@ export default function EmployeeMeetingPage() {
                           >
                             {status.text}
                           </span>
+                          {liveCount > 0 && (
+                            <span className="emp-meeting-live-badge">● Live · {liveCount}</span>
+                          )}
                           <span className={`emp-meeting-view-badge ${meeting.viewed ? "viewed" : "unseen"}`}>
                             {meeting.viewed ? "✓ Seen" : "👁 Unseen"}
                           </span>
@@ -418,7 +425,15 @@ export default function EmployeeMeetingPage() {
                         </div>
                       )}
                       
-                      {meeting.link && (
+                      {isCiisMeet ? (
+                        <button
+                          type="button"
+                          className={liveCount > 0 ? "emp-meeting-join-button live" : "emp-meeting-join-button"}
+                          onClick={() => navigate(`/ciisUser/meet/${meeting.meetingCode}`)}
+                        >
+                          🎥 {liveCount > 0 ? "Join now" : "Join meeting"}
+                        </button>
+                      ) : meeting.link && (
                         <div className="emp-meeting-detail-item" style={{ marginTop: '10px' }}>
                           <span className="emp-meeting-detail-icon">🔗</span>
                           <div>

@@ -1,14 +1,32 @@
 import { accountStorage } from '../utils/authSession';
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
+    BarChart3,
+    Captions,
+    CaptionsOff,
+    Check,
+    DoorOpen,
+    Hand,
+    Link2,
+    Lock,
     Maximize2,
+    MessageSquare,
     Mic,
     MicOff,
     Minimize2,
     MonitorUp,
+    MoreVertical,
+    PenLine,
     Phone,
     PhoneOff,
+    Pin,
+    PinOff,
     ScreenShareOff,
+    Send,
+    Settings,
+    ShieldCheck,
+    Smile,
+    Unlock,
     UserMinus,
     UserPlus,
     Users,
@@ -21,6 +39,61 @@ import { resolveAvatarUrl } from "./messageUtils";
 import { findPresenter, isPresenterTile, presenterLabel } from "./callStage";
 import { getCompanyUsers } from "../services/chatService";
 import "../Pages/Chat/chat.css";
+import "./MeetingOverlay.css";
+import MeetingSettingsPanel from "./meeting/MeetingSettingsPanel";
+import MeetingPollsPanel from "./meeting/MeetingPollsPanel";
+import MeetingBreakoutPanel from "./meeting/MeetingBreakoutPanel";
+import MeetingWhiteboard from "./meeting/MeetingWhiteboard";
+import useMeetingCaptions, { captionsSupported } from "./meeting/useMeetingCaptions";
+import { createEffectTrack, isBlurSupported } from "./meeting/backgroundBlur";
+import MeetingRoom from "./meeting/MeetingRoom";
+
+const CAPTION_LANG_KEY = "ciis-meet-caption-lang";
+const readCaptionLang = () => {
+    try {
+        return window.localStorage.getItem(CAPTION_LANG_KEY) || "en-IN";
+    } catch (_) {
+        return "en-IN";
+    }
+};
+// Breakout room of a person in the meeting state ("" = main room).
+const breakoutGroupOf = (breakout, userId) => {
+    if (!breakout?.active) return "";
+    const found = (breakout.rooms || []).find(room => (room.members || []).map(String).includes(String(userId)));
+    return found ? found.id : "";
+};
+const AUDIO_PROCESSING = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+// Short meeting sounds made in the browser (no sound files): chat message, someone asking to join.
+let meetingSoundCtx = null;
+const playMeetingSound = (kind = "chat") => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        meetingSoundCtx = meetingSoundCtx || new AudioCtx();
+        const ctx = meetingSoundCtx;
+        ctx.resume?.().catch(() => {});
+        const notes = kind === "knock" ? [[660, 0], [880, 0.16], [660, 0.32]] : [[880, 0], [1175, 0.1]];
+        notes.forEach(([frequency, delay]) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = frequency;
+            const start = ctx.currentTime + delay;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(0.12, start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.25);
+        });
+    } catch (_) {
+        void 0;
+    }
+};
+
+const MEETING_REACTIONS = ["💖", "👍", "🎉", "👏", "😂", "😮", "😢", "🤔", "👎"];
+const isMeetingCallId = callId => String(callId || "").startsWith("meet-");
 
 const getFallbackIceServers = () => {
     return [
@@ -300,7 +373,7 @@ const useAudioActivity = (stream, enabled = true) => {
     return isSpeaking;
 };
 
-const RemoteVideoTile = ({ participant, muted, cameraOff, isPresenter = false }) => {
+const RemoteVideoTile = ({ participant, muted, cameraOff, isPresenter = false, pinned = false, onTogglePin = null }) => {
     const videoRef = useRef(null);
     const audioRef = useRef(null);
     const [trackMuted, setTrackMuted] = useState(true);
@@ -343,8 +416,19 @@ const RemoteVideoTile = ({ participant, muted, cameraOff, isPresenter = false })
     const participantName = participant.user?.name || "Participant";
 
     return (
-        <div className={`call-remote-tile ${isSpeaking ? "is-speaking" : ""} ${isPresenter ? "is-presenter" : ""}`}>
+        <div className={`call-remote-tile ${isSpeaking ? "is-speaking" : ""} ${isPresenter ? "is-presenter" : ""} ${pinned ? "is-pinned" : ""}`}>
             <audio ref={audioRef} autoPlay playsInline />
+            {onTogglePin && (
+                <button
+                    type="button"
+                    className={pinned ? "meet-pin-btn active" : "meet-pin-btn"}
+                    onClick={onTogglePin}
+                    title={pinned ? "Unpin" : `Pin ${participantName}`}
+                    aria-label={pinned ? "Unpin" : `Pin ${participantName}`}
+                >
+                    {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                </button>
+            )}
             {participant.stream && <video ref={videoRef} autoPlay playsInline className="call-remote-video" style={{ display: cameraOff && !isPresenter ? 'none' : undefined }} />}
             {(!participant.stream || (cameraOff && !isPresenter)) && (
                 <div className={`call-avatar-large ${isSpeaking ? "speaking-pulse" : ""}`}>
@@ -473,6 +557,37 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     // Group call roster from the server: who is in, ringing, missed, left or removed (and by whom).
     const [callRoster, setCallRoster] = useState([]);
     const [showRoster, setShowRoster] = useState(false);
+    // CIIS Meet (a call room entered through a meeting link)
+    const [meetingState, setMeetingState] = useState(null);
+    const [meetingChat, setMeetingChat] = useState([]);
+    const [meetingPanel, setMeetingPanel] = useState("");
+    const [meetingUnread, setMeetingUnread] = useState(0);
+    const [meetingWaiting, setMeetingWaiting] = useState([]);
+    const [meetingReactions, setMeetingReactions] = useState([]);
+    const [showReactionPicker, setShowReactionPicker] = useState(false);
+    const [meetingChatText, setMeetingChatText] = useState("");
+    const [linkCopied, setLinkCopied] = useState(false);
+    const meetingPanelRef = useRef("");
+    const meetingChatEndRef = useRef(null);
+    const [pinnedUserId, setPinnedUserId] = useState("");
+    const [meetingPolls, setMeetingPolls] = useState([]);
+    const [pollsUnread, setPollsUnread] = useState(0);
+    const [showMoreMenu, setShowMoreMenu] = useState(false);
+    const [captionsOn, setCaptionsOn] = useState(false);
+    const [captionLang, setCaptionLang] = useState(readCaptionLang);
+    const [captionLines, setCaptionLines] = useState([]);
+    const [deviceIds, setDeviceIds] = useState({ audio: "", video: "", speaker: "" });
+    const [noiseReduction, setNoiseReduction] = useState(true);
+    const [blurOn, setBlurOn] = useState(false);
+    const [blurBusy, setBlurBusy] = useState(false);
+    const [videoEffect, setVideoEffect] = useState("none");
+    const [meetingQuestions, setMeetingQuestions] = useState([]);
+    const [qaUnread, setQaUnread] = useState(0);
+    const [meetingToasts, setMeetingToasts] = useState([]);
+    const blurRef = useRef(null);
+    const boardStrokesRef = useRef([]);
+    const breakoutRef = useRef(null);
+    const breakoutKeyRef = useRef(null);
     const [callNotices, setCallNotices] = useState([]);
     const [availableUsers, setAvailableUsers] = useState([]);
     const [selectedInviteIds, setSelectedInviteIds] = useState([]);
@@ -488,6 +603,11 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     const localStreamRef = useRef(null);
     const cameraVideoTrackRef = useRef(null);
     const screenTrackRef = useRef(null);
+    // Meetings: my shared screen (video + optional tab audio) is its own stream next to my camera.
+    const screenStreamRef = useRef(null);
+    const [myScreenStream, setMyScreenStream] = useState(null);
+    const cameraStreamIdsRef = useRef(new Map());
+    const screenStreamIdsRef = useRef(new Map());
     const candidateQueuesRef = useRef(new Map());
     const activeCallRef = useRef(null);
     const audioContextRef = useRef(null);
@@ -600,6 +720,30 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
     };
 
     const stopScreenShare = async ({ restoreCamera = true } = {}) => {
+        // Meetings: take the screen stream off every connection; the camera never stopped.
+        if (screenStreamRef.current) {
+            const shared = screenStreamRef.current;
+            screenStreamRef.current = null;
+            screenTrackRef.current = null;
+            setMyScreenStream(null);
+            const sharedCallId = activeCallRef.current?.callId;
+            if (sharedCallId) socket?.emit("call:screen-share", { callId: sharedCallId, sharing: false });
+            const tracks = shared.getTracks();
+            tracks.forEach(track => {
+                track.onended = null;
+                try { track.stop(); } catch (_) { void 0; }
+            });
+            peerConnectionsRef.current.forEach(peerConnection => {
+                peerConnection.getSenders()
+                    .filter(sender => sender.track && tracks.includes(sender.track))
+                    .forEach(sender => {
+                        try { peerConnection.removeTrack(sender); } catch (_) { void 0; }
+                    });
+            });
+            setIsScreenSharing(false);
+            await renegotiatePeers();
+            return;
+        }
         const screenTrack = screenTrackRef.current;
         const sharedCallId = activeCallRef.current?.callId;
         if (sharedCallId) socket?.emit("call:screen-share", { callId: sharedCallId, sharing: false });
@@ -804,6 +948,21 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             }
             screenTrackRef.current = null;
         }
+        if (screenStreamRef.current) {
+            screenStreamRef.current.getTracks().forEach(track => {
+                track.onended = null;
+                try { track.stop(); } catch (_) { void 0; }
+            });
+            screenStreamRef.current = null;
+            setMyScreenStream(null);
+        }
+        cameraStreamIdsRef.current.clear();
+        screenStreamIdsRef.current.clear();
+        if (blurRef.current) {
+            try { blurRef.current.stop(); } catch (_) { void 0; }
+            try { blurRef.current.rawTrack?.stop(); } catch (_) { void 0; }
+            blurRef.current = null;
+        }
         localStreamRef.current?.getTracks().forEach(track => track.stop());
         localStreamRef.current = null;
         setLocalStream(null);
@@ -819,7 +978,43 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         iceRestartAttemptsRef.current.clear();
     };
 
+    const resetMeetingUi = () => {
+        setMeetingState(null);
+        setMeetingChat([]);
+        setMeetingPanel("");
+        meetingPanelRef.current = "";
+        setMeetingUnread(0);
+        setMeetingWaiting([]);
+        setMeetingReactions([]);
+        setShowReactionPicker(false);
+        setMeetingChatText("");
+        setPinnedUserId("");
+        setMeetingPolls([]);
+        setPollsUnread(0);
+        setShowMoreMenu(false);
+        setCaptionsOn(false);
+        setCaptionLines([]);
+        setDeviceIds({ audio: "", video: "", speaker: "" });
+        setNoiseReduction(true);
+        setBlurOn(false);
+        setBlurBusy(false);
+        setVideoEffect("none");
+        setMeetingQuestions([]);
+        setQaUnread(0);
+        setMeetingToasts([]);
+        boardStrokesRef.current = [];
+        breakoutRef.current = null;
+        breakoutKeyRef.current = null;
+    };
+
     const resetCall = () => {
+        const closingCall = activeCallRef.current;
+        if (closingCall?.meeting || isMeetingCallId(closingCall?.callId)) {
+            window.dispatchEvent(new CustomEvent("ciis:meeting-call-closed", {
+                detail: { callId: closingCall.callId, code: closingCall.meeting?.code || "" },
+            }));
+        }
+        resetMeetingUi();
         stopRingtone();
         window.clearTimeout(callTimeoutRef.current);
         callTimeoutRef.current = null;
@@ -1034,10 +1229,25 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             });
             const [stream] = event.streams;
             if (stream) {
-                upsertRemoteParticipant(peerUserId, {
-                    user: peerUser || getKnownParticipantUser(activeCallRef.current?.peerUser, peerUserId),
-                    stream,
-                });
+                const inMeetingCall = Boolean(activeCallRef.current?.meeting || isMeetingCallId(activeCallRef.current?.callId));
+                const knownCameraId = cameraStreamIdsRef.current.get(String(peerUserId));
+                const announcedScreenId = screenStreamIdsRef.current.get(String(peerUserId));
+                // In a meeting a second stream from the same person is their shared screen.
+                const isScreen = inMeetingCall && (stream.id === announcedScreenId || (knownCameraId && stream.id !== knownCameraId));
+                if (isScreen) {
+                    upsertRemoteParticipant(peerUserId, { screenStream: stream });
+                    const clear = () => setRemoteParticipants(prev => prev.map(participant => (
+                        participant.userId === peerUserId && participant.screenStream === stream ? { ...participant, screenStream: null } : participant
+                    )));
+                    stream.onremovetrack = () => { if (!stream.getVideoTracks().length) clear(); };
+                    event.track.onended = clear;
+                } else {
+                    if (!knownCameraId) cameraStreamIdsRef.current.set(String(peerUserId), stream.id);
+                    upsertRemoteParticipant(peerUserId, {
+                        user: peerUser || getKnownParticipantUser(activeCallRef.current?.peerUser, peerUserId),
+                        stream,
+                    });
+                }
             }
         };
 
@@ -1076,7 +1286,9 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         localStreamRef.current?.getTracks().forEach(track => {
             peerConnection.addTrack(track, localStreamRef.current);
         });
-        if (screenTrackRef.current) {
+        if (screenStreamRef.current) {
+            screenStreamRef.current.getTracks().forEach(track => peerConnection.addTrack(track, screenStreamRef.current));
+        } else if (screenTrackRef.current) {
             peerConnection.addTrack(screenTrackRef.current, new MediaStream([screenTrackRef.current]));
         }
 
@@ -1110,6 +1322,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         }
         candidateQueuesRef.current.delete(id);
         iceRestartAttemptsRef.current.delete(id);
+        cameraStreamIdsRef.current.delete(id);
         setRemoteParticipants(prev => prev.filter(participant => String(participant.userId) !== id));
     };
 
@@ -1137,7 +1350,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         }
     };
 
-    const getMediaStream = async (callType) => {
+    const getMediaStream = async (callType, devices = {}) => {
         try {
             if (!isSecureMediaContext()) {
                 const insecureError = new Error("Insecure context");
@@ -1148,9 +1361,12 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                 throw new Error("Media devices are not supported in this browser.");
             }
 
+            // A meeting lobby can pick the microphone and camera to use.
             const stream = await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: callType === "video",
+                audio: devices.audioDeviceId ? { deviceId: { exact: devices.audioDeviceId }, ...AUDIO_PROCESSING } : AUDIO_PROCESSING,
+                video: callType === "video"
+                    ? (devices.videoDeviceId ? { deviceId: { exact: devices.videoDeviceId } } : true)
+                    : false,
             });
             cameraVideoTrackRef.current = stream.getVideoTracks()[0] || null;
             attachLocalStream(stream);
@@ -1414,6 +1630,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             isGroupCall,
             conversationId: callInfo.conversationId || "",
             title: callInfo.title || (isGroupCall ? "Group call" : "Call"),
+            meeting: isMeetingCallId(callId) ? { code: callInfo.meetingCode || "" } : null,
         };
 
         activeCallRef.current = nextCall;
@@ -1448,11 +1665,490 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         }
     };
 
+    // CIIS Meet: enter the meeting behind a link. Resolves with the server's answer so the meeting
+    // page can show "waiting for the host", "other company" and so on.
+    const joinMeeting = async ({ code, title, muted = false, cameraOff = false, audioDeviceId = "", videoDeviceId = "" } = {}) => {
+        if (!code || !socket) return { success: false, message: "Not connected. Please refresh and try again." };
+        if (activeCallRef.current) {
+            const current = activeCallRef.current;
+            if (current.meeting?.code === code && current.status === "active") return { success: true, alreadyIn: true };
+            return { success: false, reason: "busy", message: "You are already in another call. End it to join this meeting." };
+        }
+        const nextCall = {
+            callId: "",
+            type: "video",
+            status: "connecting",
+            peerUser: null,
+            peerUserId: "",
+            participantIds: [],
+            isCaller: false,
+            isGroupCall: true,
+            conversationId: "",
+            title: title || "Meeting",
+            meeting: { code },
+        };
+        activeCallRef.current = nextCall;
+        setCall(nextCall);
+        setConnectionStatus("Joining meeting...");
+        setIsMinimized(false);
+        setError("");
+        try {
+            await loadIceServers();
+            await getMediaStream("video", { audioDeviceId, videoDeviceId });
+        } catch (mediaError) {
+            // No camera: join with the microphone only.
+            try {
+                await getMediaStream("audio", { audioDeviceId });
+                setError("");
+            } catch (_) {
+                resetCall();
+                return { success: false, reason: "media", message: mediaError?.userMessage || "Allow microphone and camera to join." };
+            }
+        }
+        isMutedRef.current = Boolean(muted);
+        localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !muted; });
+        setIsMuted(Boolean(muted));
+        if (cameraOff) {
+            localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = false; });
+            setIsCameraOff(true);
+        }
+        stopRingtone();
+        setDeviceIds(prev => ({ ...prev, audio: audioDeviceId || "", video: videoDeviceId || "" }));
+        return new Promise(resolve => {
+            socket.emit("meeting:join", { code, muted: Boolean(muted), cameraOff: Boolean(cameraOff) }, res => {
+                if (!res?.success) {
+                    resetCall();
+                    resolve(res || { success: false, message: "Could not join the meeting." });
+                    return;
+                }
+                const joinedCall = { ...activeCallRef.current, callId: res.callId, title: res.title || nextCall.title };
+                activeCallRef.current = joinedCall;
+                setCall(joinedCall);
+                if (res.meeting) setMeetingState(res.meeting);
+                (res.participants || []).forEach(p => {
+                    if (p.userId && String(p.userId) !== String(currentUserId)) {
+                        upsertRemoteParticipant(String(p.userId), { user: p.user });
+                    }
+                });
+                resolve(res);
+            });
+        });
+    };
+
+    const activeMeetingCallId = () => {
+        const active = activeCallRef.current;
+        return active && (active.meeting || isMeetingCallId(active.callId)) ? active.callId : "";
+    };
+    const emitMeeting = (event, payload = {}) => new Promise(resolve => {
+        const callId = activeMeetingCallId();
+        if (!callId || !socket) return resolve({ success: false });
+        socket.emit(event, { callId, ...payload }, res => resolve(res || { success: true }));
+    });
+    const openMeetingPanel = (panel) => {
+        const next = meetingPanelRef.current === panel ? "" : panel;
+        meetingPanelRef.current = next;
+        setMeetingPanel(next);
+        if (next === "chat") setMeetingUnread(0);
+        setShowReactionPicker(false);
+        if (next) setShowRoster(false);
+    };
+    const sendMeetingChat = async (event) => {
+        event?.preventDefault?.();
+        const text = meetingChatText.trim();
+        if (!text) return;
+        setMeetingChatText("");
+        const res = await emitMeeting("meeting:chat", { text });
+        if (!res?.success) setError("Message not sent. Please try again.");
+    };
+    const toggleHand = () => {
+        const raised = (meetingState?.hands || []).includes(String(currentUserId));
+        socket?.emit("meeting:hand", { callId: activeMeetingCallId(), raised: !raised });
+    };
+    const sendReaction = (emoji) => {
+        socket?.emit("meeting:reaction", { callId: activeMeetingCallId(), emoji });
+        setShowReactionPicker(false);
+    };
+    const copyMeetingLink = async () => {
+        const code = meetingState?.meetingCode || activeCallRef.current?.meeting?.code;
+        if (!code) return;
+        const link = `${window.location.origin}/ciisUser/meet/${code}`;
+        try {
+            await navigator.clipboard.writeText(link);
+        } catch (_) {
+            window.prompt("Copy the meeting link", link);
+        }
+        setLinkCopied(true);
+        window.setTimeout(() => setLinkCopied(false), 2000);
+    };
+    const admitFromWaiting = async (userId, allow) => {
+        const res = await emitMeeting("meeting:admit", { userId, allow });
+        if (!res?.success) setError(res?.message || "Could not update the waiting list.");
+    };
+    const endMeetingForAll = async () => {
+        if (!window.confirm("End the meeting for everyone?")) return;
+        const res = await emitMeeting("meeting:end-all");
+        if (!res?.success) setError(res?.message || "Could not end the meeting.");
+    };
+
+    // ---------- Meeting: devices, noise, blur ----------
+    // Puts a new microphone or camera track in place of the old one for me and for everyone.
+    const replaceOutgoingTrack = async (kind, newTrack, { stopOld = true } = {}) => {
+        const stream = localStreamRef.current;
+        if (!stream || !newTrack) return;
+        const oldTrack = kind === "video" ? cameraVideoTrackRef.current || stream.getVideoTracks()[0] : stream.getAudioTracks()[0];
+        newTrack.enabled = oldTrack ? oldTrack.enabled : (kind === "audio" ? !isMutedRef.current : !isCameraOff);
+        if (oldTrack) stream.removeTrack(oldTrack);
+        stream.addTrack(newTrack);
+        if (kind === "video") cameraVideoTrackRef.current = newTrack;
+        let needsOffer = false;
+        await Promise.all([...peerConnectionsRef.current.values()].map(async peerConnection => {
+            const senders = peerConnection.getSenders();
+            const sender = (oldTrack && senders.find(item => item.track === oldTrack))
+                || senders.find(item => item.track?.kind === kind && item.track !== screenTrackRef.current);
+            // While sharing my screen the video sender carries the screen; the camera waits.
+            if (kind === "video" && screenTrackRef.current && sender?.track === screenTrackRef.current) return;
+            if (sender) {
+                await sender.replaceTrack(newTrack).catch(() => {});
+            } else {
+                peerConnection.addTrack(newTrack, stream);
+                needsOffer = true;
+            }
+        }));
+        if (needsOffer) await renegotiatePeers();
+        if (stopOld && oldTrack && oldTrack !== newTrack) {
+            try { oldTrack.stop(); } catch (_) { void 0; }
+        }
+        setLocalStream(new MediaStream(stream.getTracks()));
+        if (localVideoRef.current && !screenTrackRef.current) localVideoRef.current.srcObject = stream;
+    };
+
+    const changeMicrophone = async (deviceId, { noise = noiseReduction } = {}) => {
+        try {
+            const fresh = await navigator.mediaDevices.getUserMedia({
+                audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: noise, autoGainControl: true },
+                video: false,
+            });
+            await replaceOutgoingTrack("audio", fresh.getAudioTracks()[0]);
+            setDeviceIds(prev => ({ ...prev, audio: deviceId }));
+        } catch (mediaError) {
+            setError(describeMediaError(mediaError, "audio"));
+        }
+    };
+
+    const changeCamera = async (deviceId) => {
+        try {
+            const fresh = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId } } : true, audio: false });
+            const rawTrack = fresh.getVideoTracks()[0];
+            if (blurRef.current) {
+                const previous = blurRef.current;
+                const blurred = await createEffectTrack(rawTrack, videoEffect);
+                blurRef.current = { ...blurred, rawTrack };
+                await replaceOutgoingTrack("video", blurred.track);
+                previous.stop();
+                try { previous.rawTrack?.stop(); } catch (_) { void 0; }
+            } else {
+                await replaceOutgoingTrack("video", rawTrack);
+            }
+            setDeviceIds(prev => ({ ...prev, video: deviceId }));
+        } catch (mediaError) {
+            setError(mediaError?.message && !mediaError.name ? mediaError.message : describeMediaError(mediaError, "video"));
+        }
+    };
+
+    // Browsers do not change noise suppression on a running mic, so the mic is opened again.
+    const changeNoiseReduction = async (on) => {
+        setNoiseReduction(on);
+        const track = localStreamRef.current?.getAudioTracks()[0];
+        const deviceId = deviceIds.audio || track?.getSettings?.().deviceId || "";
+        // Chrome shares one mic between tracks, so the old track must close before the new opens.
+        try { track?.stop(); } catch (_) { void 0; }
+        await changeMicrophone(deviceId, { noise: on });
+    };
+
+    // Backgrounds and effects: "none", a blur, or a background picture.
+    const changeEffect = async (effectId) => {
+        if (blurBusy || effectId === videoEffect) return;
+        const current = blurRef.current;
+        if (effectId === "none") {
+            if (current) {
+                blurRef.current = null;
+                await replaceOutgoingTrack("video", current.rawTrack, { stopOld: false });
+                current.stop();
+            }
+            setVideoEffect("none");
+            setBlurOn(false);
+            return;
+        }
+        const rawTrack = current?.rawTrack || cameraVideoTrackRef.current;
+        if (!rawTrack) {
+            setError("Turn your camera on to change your background.");
+            return;
+        }
+        setBlurBusy(true);
+        try {
+            const processed = await createEffectTrack(rawTrack, effectId);
+            blurRef.current = { ...processed, rawTrack };
+            await replaceOutgoingTrack("video", processed.track, { stopOld: false });
+            current?.stop();
+            setVideoEffect(effectId);
+            setBlurOn(true);
+        } catch (blurError) {
+            setError(blurError?.message || "Background effect could not start on this device.");
+        } finally {
+            setBlurBusy(false);
+        }
+    };
+    const changeBlur = (on) => changeEffect(on ? "blur" : "none");
+
+    // ---------- Meeting: host management, Q&A ----------
+    const setMeetingPermissions = async (permissions, extra = {}) => {
+        const res = await emitMeeting("meeting:permissions", { permissions, ...extra });
+        if (res?.success === false) setError(res.message || "Could not change this setting.");
+    };
+    const askQuestion = (text) => emitMeeting("meeting:qa-ask", { text });
+    const voteQuestion = (id) => socket?.emit("meeting:qa-vote", { callId: activeMeetingCallId(), id });
+    const updateQuestion = (id, change) => emitMeeting("meeting:qa-update", { id, ...change });
+
+    const changeCaptionLang = (lang) => {
+        setCaptionLang(lang);
+        try { window.localStorage.setItem(CAPTION_LANG_KEY, lang); } catch (_) { void 0; }
+    };
+
+    // ---------- Meeting: captions, polls, breakout, whiteboard ----------
+    const toggleCaptions = () => {
+        const next = !captionsOn;
+        setCaptionsOn(next);
+        if (!next) setCaptionLines([]);
+        socket?.emit("meeting:captions", { callId: activeMeetingCallId(), on: next });
+        setShowMoreMenu(false);
+    };
+    const createPoll = (poll) => emitMeeting("meeting:poll-create", poll);
+    const votePoll = (pollId, option) => emitMeeting("meeting:poll-vote", { pollId, option });
+    const endPoll = (pollId) => emitMeeting("meeting:poll-close", { pollId });
+    const startBreakout = (rooms) => emitMeeting("meeting:breakout-start", { rooms });
+    const moveToBreakout = (userId, roomId) => emitMeeting("meeting:breakout-move", { userId, roomId });
+    const endBreakout = () => emitMeeting("meeting:breakout-end");
+    const setBoardOpen = async (open) => {
+        setShowMoreMenu(false);
+        const res = await emitMeeting("meeting:board-open", { open });
+        if (res?.success === false) setError(res.message || "Could not update the whiteboard.");
+    };
+    const openFromMoreMenu = (panel) => {
+        setShowMoreMenu(false);
+        if (panel === "polls") setPollsUnread(0);
+        openMeetingPanel(panel);
+    };
+
     useImperativeHandle(ref, () => ({
         startCall,
         rejoinCall,
+        joinMeeting,
         getActiveCall: () => activeCallRef.current,
     }));
+
+    // CIIS Meet events for the meeting I am in.
+    useEffect(() => {
+        if (!socket) return undefined;
+        const isMine = data => data?.callId && data.callId === activeCallRef.current?.callId;
+        const handleState = data => {
+            if (!isMine(data)) return;
+            setMeetingState(prev => ({ ...(prev || {}), ...data }));
+        };
+        const handleWaiting = data => {
+            if (!isMine(data)) return;
+            setMeetingWaiting(Array.isArray(data.waiting) ? data.waiting : []);
+        };
+        const handleChat = data => {
+            if (!isMine(data) || !data.message) return;
+            setMeetingChat(prev => (prev.some(item => item._id === data.message._id) ? prev : [...prev.slice(-299), data.message]));
+            if (meetingPanelRef.current !== "chat" && String(data.message.user) !== String(currentUserId)) {
+                setMeetingUnread(count => count + 1);
+                // Like Meet: a small message bubble and a soft sound when chat is closed.
+                const toast = { id: `${data.message._id}-t`, name: data.message.name, text: data.message.text };
+                setMeetingToasts(prev => [...prev.slice(-2), toast]);
+                window.setTimeout(() => setMeetingToasts(prev => prev.filter(item => item.id !== toast.id)), 5000);
+                playMeetingSound("chat");
+            }
+        };
+        const handleReaction = data => {
+            if (!isMine(data)) return;
+            const id = `${data.at || Date.now()}-${Math.random()}`;
+            setMeetingReactions(prev => [...prev.slice(-11), { id, emoji: data.emoji, name: data.name, userId: String(data.userId || ""), left: 8 + Math.random() * 30 }]);
+            window.setTimeout(() => setMeetingReactions(prev => prev.filter(item => item.id !== id)), 3600);
+        };
+        const handleEnded = data => {
+            if (!isMine(data)) return;
+            window.dispatchEvent(new CustomEvent("ciis:meeting-ended", {
+                detail: { callId: data.callId, byName: data.byName || "The host" },
+            }));
+            completeCall("ended");
+            resetCall();
+        };
+        const handlePolls = data => {
+            if (!isMine(data)) return;
+            setMeetingPolls(prev => {
+                const known = new Set(prev.map(poll => poll.id));
+                const next = Array.isArray(data.polls) ? data.polls : [];
+                if (next.some(poll => !known.has(poll.id)) && meetingPanelRef.current !== "polls") setPollsUnread(count => count + 1);
+                return next;
+            });
+        };
+        const handleCaption = data => {
+            if (!isMine(data) || !data.text) return;
+            setCaptionLines(prev => {
+                const others = prev.filter(line => line.userId !== String(data.userId));
+                return [...others, { userId: String(data.userId), name: data.name, text: data.text, at: Date.now() }].slice(-3);
+            });
+        };
+        const handleBoard = data => {
+            if (!isMine(data)) return;
+            if (data.type === "sync") boardStrokesRef.current = (data.strokes || []).map(stroke => ({ ...stroke, points: [...stroke.points] }));
+            else if (data.type === "clear") boardStrokesRef.current = [];
+            else if (data.type === "remove") boardStrokesRef.current = boardStrokesRef.current.filter(stroke => !(stroke.id === data.id && stroke.user === data.user));
+            else if (data.type === "stroke" && data.stroke) {
+                const existing = boardStrokesRef.current.find(stroke => stroke.id === data.stroke.id && stroke.user === data.stroke.user);
+                if (existing) existing.points.push(...data.stroke.points);
+                else boardStrokesRef.current.push({ ...data.stroke, points: [...data.stroke.points] });
+            }
+        };
+        const handleQa = data => {
+            if (!isMine(data)) return;
+            setMeetingQuestions(prev => {
+                const known = new Set(prev.map(item => item.id));
+                const next = Array.isArray(data.questions) ? data.questions : [];
+                if (next.some(item => !known.has(item.id) && String(item.user) !== String(currentUserId)) && meetingPanelRef.current !== "qa") {
+                    setQaUnread(count => count + 1);
+                }
+                return next;
+            });
+        };
+        socket.on("meeting:qa", handleQa);
+        socket.on("meeting:polls", handlePolls);
+        socket.on("meeting:caption", handleCaption);
+        socket.on("meeting:board", handleBoard);
+        socket.on("meeting:state", handleState);
+        socket.on("meeting:waiting", handleWaiting);
+        socket.on("meeting:chat", handleChat);
+        socket.on("meeting:reaction", handleReaction);
+        socket.on("meeting:ended", handleEnded);
+        return () => {
+            socket.off("meeting:qa", handleQa);
+            socket.off("meeting:polls", handlePolls);
+            socket.off("meeting:caption", handleCaption);
+            socket.off("meeting:board", handleBoard);
+            socket.off("meeting:state", handleState);
+            socket.off("meeting:waiting", handleWaiting);
+            socket.off("meeting:chat", handleChat);
+            socket.off("meeting:reaction", handleReaction);
+            socket.off("meeting:ended", handleEnded);
+        };
+    }, [socket, currentUserId]);
+
+    // Load hands, chat history and the waiting list once I am in a meeting (also after a rejoin).
+    useEffect(() => {
+        const callId = call?.callId;
+        if (!socket || !callId || call?.status !== "active" || !(call?.meeting || isMeetingCallId(callId))) return;
+        socket.emit("meeting:get-state", { callId }, res => {
+            if (!res || activeCallRef.current?.callId !== callId) return;
+            const { chat, waiting, polls, board, questions, ...state } = res;
+            setMeetingQuestions(Array.isArray(questions) ? questions : []);
+            setMeetingState(state);
+            setMeetingPolls(Array.isArray(polls) ? polls : []);
+            boardStrokesRef.current = (board?.strokes || []).map(stroke => ({ ...stroke, points: [...stroke.points] }));
+            setMeetingChat(Array.isArray(chat) ? chat : []);
+            setMeetingWaiting(Array.isArray(waiting) ? waiting : []);
+            if (state.meetingCode && !activeCallRef.current?.meeting?.code) {
+                const withCode = { ...activeCallRef.current, meeting: { code: state.meetingCode } };
+                activeCallRef.current = withCode;
+                setCall(withCode);
+            }
+        });
+    }, [socket, call?.callId, call?.status]);
+
+    useEffect(() => {
+        if (meetingPanel === "chat") meetingChatEndRef.current?.scrollIntoView({ block: "end" });
+    }, [meetingChat.length, meetingPanel]);
+
+    // Live captions: my speech becomes text while anyone in the meeting wants captions.
+    useMeetingCaptions({
+        socket,
+        callId: call?.status === "active" && (call?.meeting || isMeetingCallId(call?.callId)) ? call.callId : "",
+        active: Boolean(meetingState?.captionsActive),
+        muted: isMuted,
+        lang: captionLang,
+    });
+
+    // Caption lines fade out a few seconds after the person stops talking.
+    useEffect(() => {
+        if (!captionLines.length) return undefined;
+        const timer = window.setInterval(() => {
+            setCaptionLines(prev => prev.filter(line => Date.now() - line.at < 6000));
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [captionLines.length]);
+
+    // Speaker choice applies to every remote voice and video in the call.
+    useEffect(() => {
+        const sinkId = deviceIds.speaker;
+        const elements = document.querySelectorAll(".call-overlay audio, .call-overlay video:not(.call-local-video)");
+        elements.forEach(element => {
+            if (typeof element.setSinkId === "function" && element.sinkId !== (sinkId || "")) {
+                element.setSinkId(sinkId || "").catch(() => {});
+            }
+        });
+    });
+
+    // Host management: when the host turns off mics, cameras or screen sharing, follow it here.
+    const meetingIAmHost = Boolean(meetingState) && (
+        String(meetingState.hostUserId || "") === String(currentUserId)
+        || (meetingState.cohosts || []).map(String).includes(String(currentUserId))
+    );
+    useEffect(() => {
+        const permissions = meetingState?.permissions;
+        if (!permissions || meetingIAmHost || call?.status !== "active") return;
+        if (permissions.mic === false && !isMutedRef.current) toggleMute();
+        if (permissions.video === false && localStreamRef.current?.getVideoTracks().some(track => track.enabled)) {
+            localStreamRef.current.getVideoTracks().forEach(track => { track.enabled = false; });
+            setIsCameraOff(true);
+        }
+        if (permissions.screen === false && screenTrackRef.current) stopScreenShare();
+    }, [JSON.stringify(meetingState?.permissions || null), meetingIAmHost, call?.status]);
+
+    // A knock sound for the host when someone new asks to join.
+    const waitingCountRef = useRef(0);
+    useEffect(() => {
+        if (meetingWaiting.length > waitingCountRef.current) playMeetingSound("knock");
+        waitingCountRef.current = meetingWaiting.length;
+    }, [meetingWaiting.length]);
+
+    // Breakout rooms: I keep audio/video only with the people in my room.
+    useEffect(() => {
+        const breakout = meetingState?.breakout || null;
+        breakoutRef.current = breakout;
+        if (!call?.callId || call?.status !== "active" || !(call?.meeting || isMeetingCallId(call?.callId))) return;
+        // Only a real change of rooms re-wires connections; joining the meeting is handled by the
+        // normal call flow (re-offering then made two offers cross).
+        const key = `${call.callId}|${JSON.stringify(breakout?.active ? breakout : null)}`;
+        const previousKey = breakoutKeyRef.current;
+        breakoutKeyRef.current = key;
+        if (previousKey === null || !previousKey.startsWith(`${call.callId}|`) || previousKey === key) return;
+        const myGroup = breakoutGroupOf(breakout, currentUserId);
+        [...peerConnectionsRef.current.keys()].forEach(peerUserId => {
+            if (breakoutGroupOf(breakout, peerUserId) !== myGroup) removePeer(peerUserId);
+        });
+        callRoster
+            .filter(person => person.status === "joined" && String(person.userId) !== String(currentUserId))
+            .filter(person => breakoutGroupOf(breakout, person.userId) === myGroup)
+            .forEach(person => {
+                const peerUserId = String(person.userId);
+                if (peerConnectionsRef.current.has(peerUserId)) return;
+                upsertRemoteParticipant(peerUserId, { user: person.user });
+                // One side starts the connection so the two offers never cross.
+                if (String(currentUserId) < peerUserId) {
+                    createOfferForPeer(peerUserId, person.user).catch(error => logCall("Breakout reconnect failed", error));
+                }
+            });
+    }, [JSON.stringify(meetingState?.breakout || null), call?.callId, call?.status]);
 
     const acceptCall = async () => {
         const activeCall = activeCallRef.current;
@@ -1558,13 +2254,44 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
 
     const startScreenShare = async () => {
         if (isScreenSharing) {
+            const meetingShare = Boolean(screenStreamRef.current);
             await stopScreenShare();
-            await renegotiatePeers();
+            if (!meetingShare) await renegotiatePeers();
             return;
         }
 
         if (!navigator.mediaDevices?.getDisplayMedia) {
             setError("Screen sharing is not supported in this browser.");
+            return;
+        }
+
+        // Meetings: share the screen (and a tab's sound, if chosen) as a second stream, so everyone
+        // still sees my camera next to the presentation.
+        const activeForShare = activeCallRef.current;
+        if (activeForShare?.meeting || isMeetingCallId(activeForShare?.callId)) {
+            try {
+                const displayStream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { frameRate: { ideal: 15, max: 30 } },
+                    audio: true,
+                });
+                const [screenTrack] = displayStream.getVideoTracks();
+                if (!screenTrack) throw new Error("No screen video track selected");
+                if ("contentHint" in screenTrack) screenTrack.contentHint = "detail";
+                screenStreamRef.current = displayStream;
+                screenTrackRef.current = screenTrack;
+                setMyScreenStream(displayStream);
+                screenTrack.onended = () => { stopScreenShare(); };
+                const callId = activeCallRef.current?.callId;
+                if (callId) socket?.emit("call:screen-share", { callId, sharing: true, streamId: displayStream.id });
+                peerConnectionsRef.current.forEach(peerConnection => {
+                    displayStream.getTracks().forEach(track => peerConnection.addTrack(track, displayStream));
+                });
+                setIsScreenSharing(true);
+                await renegotiatePeers();
+            } catch (shareError) {
+                logCall("Screen share failed", shareError);
+                if (shareError?.name !== "NotAllowedError") setError("Unable to start screen sharing.");
+            }
             return;
         }
 
@@ -1735,7 +2462,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
 
             const connectedAt = data.answeredAt ? new Date(data.answeredAt).toISOString() : undefined;
             const activeNextCall = activateCall(activeCall, connectedAt ? { connectedAt } : {});
-            applyScreenShareUserId(data.screenShareUserId);
+            applyScreenShareUserId(data.screenShareUserId, data.screenStreamId);
             publishMuteState();
 
             (data.participants || []).forEach(participant => {
@@ -1747,6 +2474,11 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             try {
                 const activeCall = activeCallRef.current;
                 if (!activeCall || activeCall.callId !== data.callId || !data.fromUserId || data.fromUserId === currentUserId) return;
+                // In breakout rooms only people in my room connect to me.
+                if (breakoutGroupOf(breakoutRef.current, data.fromUserId) !== breakoutGroupOf(breakoutRef.current, currentUserId)) {
+                    upsertRemoteParticipant(data.fromUserId, { user: data.fromUser });
+                    return;
+                }
 
                 const connectedAt = data.answeredAt ? new Date(data.answeredAt).toISOString() : undefined;
                 // Someone added mid-call turns a one-to-one call into a group call for everyone.
@@ -1770,6 +2502,7 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             try {
                 const activeCall = activeCallRef.current;
                 if (!activeCall || activeCall.callId !== data.callId || !data.fromUserId) return;
+                if (breakoutGroupOf(breakoutRef.current, data.fromUserId) !== breakoutGroupOf(breakoutRef.current, currentUserId)) return;
 
                 const peerConnection = createPeerConnection(data.fromUserId, data.fromUser);
                 if (peerConnection.signalingState === "have-local-offer") {
@@ -1858,21 +2591,28 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
             handleCallClosed({ ...data, status: "missed" });
         };
 
-        const applyScreenShareUserId = (value) => {
+        const applyScreenShareUserId = (value, streamId = null) => {
             const sharerId = value ? String(value) : "";
             // My own share is already on my screen; only someone else's becomes the stage here.
             setScreenShareUserId(sharerId && sharerId !== String(currentUserId) ? sharerId : null);
+            if (sharerId && streamId) screenStreamIdsRef.current.set(sharerId, String(streamId));
+            // Only the current presenter keeps a presentation on screen.
+            setRemoteParticipants(prev => (prev.some(participant => participant.screenStream && String(participant.userId) !== sharerId)
+                ? prev.map(participant => (participant.screenStream && String(participant.userId) !== sharerId ? { ...participant, screenStream: null } : participant))
+                : prev));
+            // Someone else took over the presentation: stop mine, like a meeting app does.
+            if (sharerId && sharerId !== String(currentUserId) && screenStreamRef.current) stopScreenShare();
         };
 
         const handleRoster = (data) => {
             if (!data?.callId || activeCallRef.current?.callId !== data.callId) return;
             setCallRoster(Array.isArray(data.participants) ? data.participants : []);
-            applyScreenShareUserId(data.screenShareUserId);
+            applyScreenShareUserId(data.screenShareUserId, data.screenStreamId);
         };
 
         const handleScreenShare = (data) => {
             if (!data?.callId || activeCallRef.current?.callId !== data.callId) return;
-            applyScreenShareUserId(data.screenShareUserId);
+            applyScreenShareUserId(data.screenShareUserId, data.screenStreamId);
         };
 
         const handleNotice = (data) => {
@@ -2374,6 +3114,40 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         const userId = getUserId(user);
         return userId && !invitedIds.has(userId);
     });
+    const inMeeting = Boolean(call.meeting || isMeetingCallId(call.callId));
+    const meetingHostId = String(meetingState?.hostUserId || "");
+    const meetingCohosts = (meetingState?.cohosts || []).map(String);
+    const meetingIsMainHost = inMeeting && meetingHostId === String(currentUserId);
+    const meetingIsHost = inMeeting && (meetingIsMainHost || meetingCohosts.includes(String(currentUserId)));
+    const handsUp = inMeeting ? (meetingState?.hands || []).map(String) : [];
+    const myHandUp = handsUp.includes(String(currentUserId));
+    const meetingNameOf = id => {
+        if (String(id) === String(currentUserId)) return "You";
+        return callRoster.find(person => String(person.userId) === String(id))?.user?.name
+            || remoteParticipants.find(participant => String(participant.userId) === String(id))?.user?.name
+            || "Someone";
+    };
+    const meetingJoined = callRoster.filter(person => person.status === "joined" && String(person.userId) !== String(currentUserId));
+    const meetingBreakout = inMeeting ? meetingState?.breakout || null : null;
+    const myBreakoutGroup = breakoutGroupOf(meetingBreakout, currentUserId);
+    const myBreakoutRoom = (meetingBreakout?.rooms || []).find(room => room.id === myBreakoutGroup) || null;
+    // In a breakout room I only see the people in my room.
+    const stageParticipants = inMeeting && meetingBreakout?.active
+        ? remoteParticipants.filter(participant => breakoutGroupOf(meetingBreakout, participant.userId) === myBreakoutGroup)
+        : remoteParticipants;
+    const pinnedParticipant = inMeeting && pinnedUserId
+        ? stageParticipants.find(participant => String(participant.userId) === String(pinnedUserId)) || null
+        : null;
+    const orderedStageParticipants = pinnedParticipant
+        ? [pinnedParticipant, ...stageParticipants.filter(participant => participant !== pinnedParticipant)]
+        : stageParticipants;
+    const boardOpen = inMeeting && Boolean(meetingState?.boardOpen);
+    const breakoutPeople = inMeeting
+        ? [
+            { userId: String(currentUserId), name: localUserName },
+            ...meetingJoined.map(person => ({ userId: String(person.userId), name: person.user?.name || "Participant" })),
+        ]
+        : [];
 
     const startFloatingDrag = (event) => {
         if (!isMinimized) return;
@@ -2445,12 +3219,173 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
         : "";
     const cameraOffByUserId = new Map(callRoster.map(person => [String(person.userId), person.cameraOff]));
 
+    // CIIS Meet gets its own full-screen meeting room; one-to-one and group chat calls keep the call card.
+    if (inMeeting && call.status === "active") {
+        const meetingCode = meetingState?.meetingCode || call.meeting?.code || "";
+        const room = {
+            call,
+            callId: call.callId,
+            socket,
+            currentUserId: String(currentUserId),
+            title: meetingState?.title || call.title || "Meeting",
+            meetingCode,
+            meetingLink: meetingCode ? `${window.location.origin}/ciisUser/meet/${meetingCode}` : "",
+            localUser: { name: localUserName, avatar: localAvatarSrc },
+            localStream,
+            localVideoRef,
+            isMuted,
+            isCameraOff: isCameraOff || !localStream?.getVideoTracks().length,
+            isScreenSharing,
+            myScreenStream,
+            presenterName: presenter ? (presenter.user?.name || "Someone") : "",
+            participants: stageParticipants.map(participant => ({
+                ...participant,
+                avatar: getAvatarSrc(participant.user?.avatar || participant.user?.profileImage || participant.user?.image),
+            })),
+            mutedById: mutedByUserId,
+            cameraOffById: cameraOffByUserId,
+            presenterId: presenter ? String(presenter.userId) : "",
+            pinnedUserId,
+            setPinnedUserId,
+            handsUp,
+            myHandUp,
+            nameOf: meetingNameOf,
+            hostUserId: meetingHostId,
+            isHost: meetingIsHost,
+            isMainHost: meetingIsMainHost,
+            cohosts: meetingCohosts,
+            joinedPeople: meetingJoined,
+            waiting: meetingWaiting,
+            locked: meetingState?.locked,
+            chat: meetingChat,
+            chatText: meetingChatText,
+            setChatText: setMeetingChatText,
+            sendChat: sendMeetingChat,
+            chatUnread: meetingUnread,
+            chatEndRef: meetingChatEndRef,
+            reactions: meetingReactions,
+            sendReaction,
+            captionsOn,
+            captionLines,
+            toggleCaptions,
+            panel: meetingPanel,
+            openPanel: (panel) => {
+                if (panel === "polls" || panel === "activities") setPollsUnread(0);
+                if (panel === "qa") setQaUnread(0);
+                openMeetingPanel(panel);
+            },
+            polls: meetingPolls,
+            pollsUnread,
+            createPoll,
+            votePoll,
+            endPoll,
+            breakout: meetingBreakout,
+            myBreakoutRoom,
+            breakoutPeople,
+            startBreakout,
+            moveToBreakout,
+            endBreakout,
+            boardOpen,
+            setBoardOpen,
+            boardStrokes: boardStrokesRef.current,
+            notices: callNotices,
+            error,
+            toggleMute,
+            toggleCamera,
+            toggleScreenShare: startScreenShare,
+            toggleHand,
+            leave: endCall,
+            endForAll: endMeetingForAll,
+            copyLink: copyMeetingLink,
+            linkCopied,
+            toggleLock: () => emitMeeting("meeting:lock", { locked: !meetingState?.locked }),
+            muteAll: () => emitMeeting("meeting:mute-all"),
+            admit: admitFromWaiting,
+            setCohost: (userId, value) => emitMeeting("meeting:cohost", { userId, value }),
+            muteParticipant: muteCallParticipant,
+            removeParticipant: removeCallParticipant,
+            lowerHand: (userId) => socket?.emit("meeting:lower-hand", { callId: call.callId, userId }),
+            lowerAllHands: () => handsUp.forEach(userId => socket?.emit("meeting:lower-hand", { callId: call.callId, userId })),
+            minimize: () => setIsMinimized(true),
+            permissions: { screen: true, chat: true, reactions: true, mic: true, video: true, ...(meetingState?.permissions || {}) },
+            waitingRoom: meetingState?.waitingRoom !== false,
+            setPermissions: setMeetingPermissions,
+            questions: meetingQuestions,
+            qaUnread,
+            clearQaUnread: () => setQaUnread(0),
+            askQuestion,
+            voteQuestion,
+            updateQuestion,
+            toasts: meetingToasts,
+            settingsProps: {
+                audioDeviceId: deviceIds.audio,
+                videoDeviceId: deviceIds.video,
+                speakerDeviceId: deviceIds.speaker,
+                onChangeMic: changeMicrophone,
+                onChangeCamera: changeCamera,
+                onChangeSpeaker: speaker => setDeviceIds(prev => ({ ...prev, speaker })),
+                noiseReduction,
+                onToggleNoise: changeNoiseReduction,
+                effect: videoEffect,
+                blurBusy,
+                blurSupported: isBlurSupported(),
+                onChangeEffect: changeEffect,
+                captionLang,
+                onCaptionLang: changeCaptionLang,
+                captionsSupported: captionsSupported(),
+            },
+        };
+        return <MeetingRoom m={room} />;
+    }
+
     return (
-        <div className={showsVideoStage ? "call-overlay video-call" : "call-overlay voice-call"}>
-            <div className="call-panel">
+        <div className={`${showsVideoStage ? "call-overlay video-call" : "call-overlay voice-call"}${inMeeting ? " meeting-call" : ""}`}>
+            <div className={inMeeting && meetingPanel ? "call-panel meet-panel-open" : "call-panel"}>
                 <div className="call-topbar">
-                    <span>{callDuration}</span>
+                    <span>
+                        {callDuration}
+                        {inMeeting && (
+                            <span className="meet-topbar-title">
+                                {meetingState?.locked && <Lock size={12} aria-label="Locked" />}
+                                {call.title || "Meeting"}
+                            </span>
+                        )}
+                    </span>
                     <div>
+                        {inMeeting && (
+                            <>
+                                <button
+                                    type="button"
+                                    className={linkCopied ? "call-icon-btn meet-top-btn active" : "call-icon-btn meet-top-btn"}
+                                    onClick={copyMeetingLink}
+                                    title={linkCopied ? "Link copied" : "Copy meeting link"}
+                                >
+                                    {linkCopied ? <Check size={17} /> : <Link2 size={17} />}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={meetingPanel === "chat" ? "call-icon-btn meet-top-btn active" : "call-icon-btn meet-top-btn"}
+                                    onClick={() => openMeetingPanel("chat")}
+                                    title="Meeting chat"
+                                    aria-expanded={meetingPanel === "chat"}
+                                >
+                                    <MessageSquare size={17} />
+                                    {meetingUnread > 0 && <span className="meet-badge">{meetingUnread > 9 ? "9+" : meetingUnread}</span>}
+                                </button>
+                                {meetingIsHost && (
+                                    <button
+                                        type="button"
+                                        className={meetingPanel === "host" ? "call-icon-btn meet-top-btn active" : "call-icon-btn meet-top-btn"}
+                                        onClick={() => openMeetingPanel("host")}
+                                        title="Host controls"
+                                        aria-expanded={meetingPanel === "host"}
+                                    >
+                                        <ShieldCheck size={17} />
+                                        {meetingWaiting.length > 0 && <span className="meet-badge warn">{meetingWaiting.length}</span>}
+                                    </button>
+                                )}
+                            </>
+                        )}
                         {rosterOthers.length > 0 && (
                             <button
                                 type="button"
@@ -2524,7 +3459,12 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                             )}
                                         </span>
                                         <span className="call-roster-info">
-                                            <strong>{name}</strong>
+                                            <strong>
+                                                {name}
+                                                {inMeeting && handsUp.includes(String(person.userId)) && <span className="meet-roster-hand" title="Hand raised"> ✋</span>}
+                                                {inMeeting && String(person.userId) === meetingHostId && <span className="meet-roster-tag">Host</span>}
+                                                {inMeeting && meetingCohosts.includes(String(person.userId)) && <span className="meet-roster-tag">Co-host</span>}
+                                            </strong>
                                             <small>
                                                 <span className={`call-roster-status tone-${status.tone}`}>{status.label}</span>
                                                 {detail ? ` · ${detail}` : ""}
@@ -2555,6 +3495,56 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                     call.isGroupCall ? "group-stage" : "",
                     presenter ? "has-presenter" : "",
                 ].filter(Boolean).join(" ")}>
+                    {inMeeting && handsUp.length > 0 && (
+                        <div className="meet-hands-pill" role="status">
+                            <Hand size={14} />
+                            <span>{handsUp.map(meetingNameOf).join(", ")}</span>
+                            {meetingIsHost && (
+                                <button
+                                    type="button"
+                                    onClick={() => handsUp.forEach(userId => socket?.emit("meeting:lower-hand", { callId: call.callId, userId }))}
+                                >
+                                    Lower all
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {inMeeting && meetingReactions.length > 0 && (
+                        <div className="meet-reactions-layer" aria-hidden="true">
+                            {meetingReactions.map(item => (
+                                <span key={item.id} className="meet-reaction-float" style={{ left: `${item.left}%` }}>
+                                    <b>{item.emoji}</b>
+                                    <small>{item.name}</small>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    {inMeeting && meetingBreakout?.active && (
+                        <div className="meet-breakout-banner" role="status">
+                            <DoorOpen size={14} />
+                            <span>{myBreakoutRoom ? `You are in ${myBreakoutRoom.name}` : "Breakout rooms are open · you are in the main room"}</span>
+                        </div>
+                    )}
+                    {boardOpen && (
+                        <MeetingWhiteboard
+                            socket={socket}
+                            callId={call.callId}
+                            currentUserId={currentUserId}
+                            isHost={meetingIsHost}
+                            initialStrokes={boardStrokesRef.current}
+                            onClose={() => setBoardOpen(false)}
+                        />
+                    )}
+                    {inMeeting && captionsOn && captionLines.length > 0 && (
+                        <div className="meet-captions" aria-live="polite">
+                            {captionLines.map(line => (
+                                <div key={line.userId} className="meet-caption-line">
+                                    <strong>{String(line.userId) === String(currentUserId) ? "You" : line.name}</strong>
+                                    <span>{line.text}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     {presenter && (
                         <div className="call-presenting-pill" role="status">
                             <MonitorUp size={13} />
@@ -2562,20 +3552,24 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                         </div>
                     )}
                     {showsVideoStage ? (
-                        remoteParticipants.length > 0 ? (
-                            <div className="call-video-grid" tabIndex={0} role="region" aria-label="Call participants">
-                                {remoteParticipants.map(participant => (
+                        orderedStageParticipants.length > 0 ? (
+                            <div className={pinnedParticipant ? "call-video-grid meet-has-pinned" : "call-video-grid"} tabIndex={0} role="region" aria-label="Call participants">
+                                {orderedStageParticipants.map(participant => (
                                     <RemoteVideoTile
                                         key={participant.userId}
                                         participant={participant}
                                         muted={mutedByUserId.get(String(participant.userId))}
                                         cameraOff={cameraOffByUserId.get(String(participant.userId))}
                                         isPresenter={isPresenterTile(participant, presenter)}
+                                        pinned={pinnedParticipant === participant}
+                                        onTogglePin={inMeeting && stageParticipants.length > 1
+                                            ? () => setPinnedUserId(current => (String(current) === String(participant.userId) ? "" : String(participant.userId)))
+                                            : null}
                                     />
                                 ))}
                             </div>
                         ) : (
-                            <div className="call-waiting-text">Waiting for participants...</div>
+                            <div className="call-waiting-text">{myBreakoutRoom ? `You are in ${myBreakoutRoom.name}. Waiting for others...` : "Waiting for participants..."}</div>
                         )
 ) : (
                         <div className="call-voice-stage-grid">
@@ -2668,15 +3662,202 @@ const CallOverlay = forwardRef(({ socket, currentUser, onCallEvent }, ref) => {
                                 {isScreenSharing ? <ScreenShareOff size={21} /> : <MonitorUp size={21} />}
                             </button>
                         )}
-                        <button type="button" className="call-btn" onClick={openAddPeople} title="Add people">
-                            <UserPlus size={21} />
-                        </button>
+                        {inMeeting && (
+                            <button type="button" className={myHandUp ? "call-btn active meet-hand-on" : "call-btn"} onClick={toggleHand} title={myHandUp ? "Lower hand" : "Raise hand"}>
+                                <Hand size={21} />
+                            </button>
+                        )}
+                        {inMeeting && (
+                            <div className="meet-reaction-wrap">
+                                <button type="button" className={showReactionPicker ? "call-btn active" : "call-btn"} onClick={() => setShowReactionPicker(open => !open)} title="Send a reaction">
+                                    <Smile size={21} />
+                                </button>
+                                {showReactionPicker && (
+                                    <div className="meet-reaction-picker" role="menu">
+                                        {MEETING_REACTIONS.map(emoji => (
+                                            <button key={emoji} type="button" onClick={() => sendReaction(emoji)} aria-label={`React ${emoji}`}>{emoji}</button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {inMeeting && (
+                            <button type="button" className={captionsOn ? "call-btn active" : "call-btn"} onClick={toggleCaptions} title={captionsOn ? "Turn off captions" : "Turn on captions"}>
+                                {captionsOn ? <CaptionsOff size={21} /> : <Captions size={21} />}
+                            </button>
+                        )}
+                        {inMeeting && (
+                            <div className="meet-reaction-wrap">
+                                <button type="button" className={showMoreMenu ? "call-btn active" : "call-btn"} onClick={() => { setShowMoreMenu(open => !open); setShowReactionPicker(false); }} title="More options" aria-expanded={showMoreMenu}>
+                                    <MoreVertical size={21} />
+                                    {pollsUnread > 0 && <span className="meet-badge">{pollsUnread}</span>}
+                                </button>
+                                {showMoreMenu && (
+                                    <div className="meet-more-menu" role="menu">
+                                        <button type="button" role="menuitem" onClick={() => openFromMoreMenu("settings")}><Settings size={16} /> Settings</button>
+                                        <button type="button" role="menuitem" onClick={() => openFromMoreMenu("polls")}>
+                                            <BarChart3 size={16} /> Polls{pollsUnread > 0 ? ` (${pollsUnread} new)` : ""}
+                                        </button>
+                                        {(!boardOpen || meetingIsHost) && (
+                                            <button type="button" role="menuitem" onClick={() => setBoardOpen(!boardOpen)}>
+                                                <PenLine size={16} /> {boardOpen ? "Close whiteboard" : "Whiteboard"}
+                                            </button>
+                                        )}
+                                        {meetingIsHost && (
+                                            <button type="button" role="menuitem" onClick={() => openFromMoreMenu("breakout")}><DoorOpen size={16} /> Breakout rooms</button>
+                                        )}
+                                        {!inMeeting ? null : (
+                                            <button type="button" role="menuitem" onClick={() => { setShowMoreMenu(false); openAddPeople(); }}><UserPlus size={16} /> Add people</button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {!inMeeting && (
+                            <button type="button" className="call-btn" onClick={openAddPeople} title="Add people">
+                                <UserPlus size={21} />
+                            </button>
+                        )}
                         <button type="button" className="call-btn" onClick={toggleFullscreen} title="Fullscreen">
                             <Maximize2 size={21} />
                         </button>
-                        <button type="button" className="call-btn decline" onClick={endCall} title="End call">
+                        <button type="button" className="call-btn decline" onClick={endCall} title={inMeeting ? "Leave meeting" : "End call"}>
                             <PhoneOff size={22} />
                         </button>
+                    </div>
+                )}
+                {inMeeting && meetingPanel === "chat" && (
+                    <div className="meet-side-panel" role="dialog" aria-label="Meeting chat">
+                        <div className="meet-side-header">
+                            <strong>Meeting chat</strong>
+                            <button type="button" onClick={() => openMeetingPanel("chat")} aria-label="Close chat"><X size={16} /></button>
+                        </div>
+                        <div className="meet-chat-list">
+                            {meetingChat.length === 0 ? (
+                                <div className="meet-empty">Messages here are seen by everyone in the meeting and saved with it.</div>
+                            ) : meetingChat.map(message => {
+                                const mine = String(message.user) === String(currentUserId);
+                                return (
+                                    <div key={message._id} className={mine ? "meet-chat-msg mine" : "meet-chat-msg"}>
+                                        <div className="meet-chat-meta">
+                                            <strong>{mine ? "You" : message.name || "Someone"}</strong>
+                                            <span>{new Date(message.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                                        </div>
+                                        <div className="meet-chat-text">{message.text}</div>
+                                    </div>
+                                );
+                            })}
+                            <div ref={meetingChatEndRef} />
+                        </div>
+                        <form className="meet-chat-form" onSubmit={sendMeetingChat}>
+                            <input
+                                value={meetingChatText}
+                                onChange={event => setMeetingChatText(event.target.value)}
+                                placeholder="Send a message to everyone"
+                                maxLength={2000}
+                                aria-label="Message"
+                            />
+                            <button type="submit" disabled={!meetingChatText.trim()} aria-label="Send"><Send size={16} /></button>
+                        </form>
+                    </div>
+                )}
+                {inMeeting && meetingPanel === "settings" && (
+                    <MeetingSettingsPanel
+                        onClose={() => openMeetingPanel("settings")}
+                        audioDeviceId={deviceIds.audio}
+                        videoDeviceId={deviceIds.video}
+                        speakerDeviceId={deviceIds.speaker}
+                        onChangeMic={changeMicrophone}
+                        onChangeCamera={changeCamera}
+                        onChangeSpeaker={speaker => setDeviceIds(prev => ({ ...prev, speaker }))}
+                        noiseReduction={noiseReduction}
+                        onToggleNoise={changeNoiseReduction}
+                        effect={videoEffect}
+                        blurBusy={blurBusy}
+                        blurSupported={isBlurSupported()}
+                        onChangeEffect={changeEffect}
+                        captionLang={captionLang}
+                        onCaptionLang={changeCaptionLang}
+                        captionsSupported={captionsSupported()}
+                    />
+                )}
+                {inMeeting && meetingPanel === "polls" && (
+                    <MeetingPollsPanel
+                        polls={meetingPolls}
+                        isHost={meetingIsHost}
+                        onCreate={createPoll}
+                        onVote={votePoll}
+                        onEnd={endPoll}
+                        onClose={() => openMeetingPanel("polls")}
+                    />
+                )}
+                {inMeeting && meetingPanel === "breakout" && meetingIsHost && (
+                    <MeetingBreakoutPanel
+                        breakout={meetingBreakout}
+                        people={breakoutPeople}
+                        myUserId={String(currentUserId)}
+                        onStart={startBreakout}
+                        onMove={moveToBreakout}
+                        onEnd={endBreakout}
+                        onClose={() => openMeetingPanel("breakout")}
+                    />
+                )}
+                {inMeeting && meetingPanel === "host" && meetingIsHost && (
+                    <div className="meet-side-panel" role="dialog" aria-label="Host controls">
+                        <div className="meet-side-header">
+                            <strong>Host controls</strong>
+                            <button type="button" onClick={() => openMeetingPanel("host")} aria-label="Close host controls"><X size={16} /></button>
+                        </div>
+                        <div className="meet-host-body">
+                            <section>
+                                <h4>Waiting to join ({meetingWaiting.length})</h4>
+                                {meetingWaiting.length === 0 ? (
+                                    <div className="meet-empty">Nobody is waiting. People from your company who were not invited wait here until you let them in.</div>
+                                ) : meetingWaiting.map(person => (
+                                    <div key={person.userId} className="meet-waiting-row">
+                                        <span className="meet-avatar">{(person.user?.name || "U").charAt(0).toUpperCase()}</span>
+                                        <span className="meet-waiting-name">{person.user?.name || "Someone"}</span>
+                                        <button type="button" className="meet-btn deny" onClick={() => admitFromWaiting(person.userId, false)}>Deny</button>
+                                        <button type="button" className="meet-btn admit" onClick={() => admitFromWaiting(person.userId, true)}>Admit</button>
+                                    </div>
+                                ))}
+                            </section>
+                            <section>
+                                <h4>Meeting</h4>
+                                <button type="button" className="meet-host-action" onClick={() => emitMeeting("meeting:lock", { locked: !meetingState?.locked })}>
+                                    {meetingState?.locked ? <Unlock size={16} /> : <Lock size={16} />}
+                                    <span>{meetingState?.locked ? "Unlock meeting" : "Lock meeting"}<small>{meetingState?.locked ? "People can ask to join again" : "Nobody new can ask to join"}</small></span>
+                                </button>
+                                <button type="button" className="meet-host-action" onClick={() => emitMeeting("meeting:mute-all")}>
+                                    <MicOff size={16} />
+                                    <span>Mute everyone<small>They can unmute themselves</small></span>
+                                </button>
+                                <button type="button" className="meet-host-action" onClick={copyMeetingLink}>
+                                    <Link2 size={16} />
+                                    <span>{linkCopied ? "Link copied" : "Copy meeting link"}<small>Share it in chat or on WhatsApp</small></span>
+                                </button>
+                            </section>
+                            {meetingIsMainHost && meetingJoined.length > 0 && (
+                                <section>
+                                    <h4>Co-hosts</h4>
+                                    {meetingJoined.map(person => {
+                                        const isCohost = meetingCohosts.includes(String(person.userId));
+                                        return (
+                                            <div key={person.userId} className="meet-waiting-row">
+                                                <span className="meet-avatar">{(person.user?.name || "U").charAt(0).toUpperCase()}</span>
+                                                <span className="meet-waiting-name">{person.user?.name || "Participant"}</span>
+                                                <button type="button" className={isCohost ? "meet-btn deny" : "meet-btn admit"} onClick={() => emitMeeting("meeting:cohost", { userId: person.userId, value: !isCohost })}>
+                                                    {isCohost ? "Remove co-host" : "Make co-host"}
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </section>
+                            )}
+                            <button type="button" className="meet-end-all" onClick={endMeetingForAll}>
+                                <PhoneOff size={16} /> End meeting for everyone
+                            </button>
+                        </div>
                     </div>
                 )}
                 {showAddPeople && (

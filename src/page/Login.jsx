@@ -8,6 +8,7 @@ import { toast } from 'react-toastify';
 import './Login.css'; 
 import { getSidebarConfigParams, saveSidebarConfig } from '../utils/sidebarConfigStore';
 import ResetOtpResend, { ResetOtpSendNote, useResetOtpLimit } from '../components/ResetOtpResend';
+import { takePostLoginRedirect } from '../utils/postLoginRedirect';
 import PublicPromoPopup from '../promotions/PublicPromoPopup';
 
 const getCompanyAuthPath = (companyIdentifier, action) => {
@@ -283,6 +284,9 @@ const Login = () => {
         redirectPath = '/client/dashboard';
       } else if (userRole === 'admin') {
         redirectPath = '/admin/dashboard';
+      } else {
+        // Opened a meeting link before logging in: go straight back to it.
+        redirectPath = takePostLoginRedirect() || redirectPath;
       }
 
       notifyAuthChanged();
@@ -455,6 +459,8 @@ const Login = () => {
           redirectPath = '/client/dashboard';
         } else if (userRole === 'admin') {
           redirectPath = '/admin/dashboard';
+        } else {
+          redirectPath = takePostLoginRedirect() || redirectPath;
         }
 
         notifyAuthChanged();

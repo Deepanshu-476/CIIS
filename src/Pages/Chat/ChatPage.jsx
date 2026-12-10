@@ -1248,7 +1248,10 @@ const ChatPage = () => {
     if (!currentUserId) return true;
     const memberIds = (group.members || group.users || group.memberIds || group.membersIds || []).map(getEntityId);
     const creatorId = getEntityId(group.createdBy);
-    return memberIds.includes(currentUserId) || creatorId === currentUserId;
+    if (memberIds.includes(currentUserId) || creatorId === currentUserId) return true;
+    // Project / client channels the server returned with the user's own conversation (or that
+    // already appear in the user's conversations) are accessible: the header Messenger shows them.
+    return Boolean(group.conversation || findGroupConversation(group));
   };
 
   const visibleGroups = groups.filter(isVisibleGroupForCurrentUser);

@@ -704,8 +704,9 @@ const EmployeeLeaves = () => {
       if (isCurrentUserPendingApprover(leave)) {
         return true;
       }
-      // Or if current user has been configured as an approver in Page Management / is Owner
-      if (isExplicitApprover || isOwner) {
+      // Backend already lists every approver whose branch/department scope covers
+      // this employee; anyone else (except the Owner) is outside scope.
+      if (isOwner) {
         // As long as the user hasn't already actioned on this leave
         const existingStep = leave.approvalSteps.find(
           (step) => getApprovalUserId(step) === String(currentUserId)

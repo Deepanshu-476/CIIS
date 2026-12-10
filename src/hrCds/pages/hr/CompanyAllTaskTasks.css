@@ -8146,3 +8146,79 @@
     animation: none;
   }
 }
+
+/* Row overlap fix: long assignee names/departments used to spill into Task Progress. */
+.task-row-center-area {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.task-row-center-area .task-assignee-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 160px;
+}
+
+.task-row-center-area .chip-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.task-row-center-area .chip-name,
+.task-row-center-area .chip-role {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-row-center-area .task-progress-block {
+  flex: 0 0 110px;
+}
+
+.task-time-spent-block .time-label,
+.task-time-spent-block .time-val {
+  white-space: nowrap;
+}
+
+.task-row-bottom-right {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+  min-width: 0;
+}
+
+/* Performance: Shift vs Work */
+.perf-shift-work {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.perf-shift-work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.perf-shift-work-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.perf-shift-work-grid strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}

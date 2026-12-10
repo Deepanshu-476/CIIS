@@ -80,7 +80,8 @@ const SuperAdminHeader = ({ toggleSidebar, isSidebarOpen }) => {
         loginType: 'Company',
         logo: logo
     });
-    
+    const [failedLogo, setFailedLogo] = useState(null);
+
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
@@ -204,7 +205,11 @@ const SuperAdminHeader = ({ toggleSidebar, isSidebarOpen }) => {
                         onFocus={() => preloadRouteChunk('/Ciis-network/company-details')}
                     >
                         <img
-                            src={userData.logo}
+                            src={failedLogo === userData.logo ? logo : userData.logo}
+                            onError={() => {
+                                // Stored company logo can point to a dead host; fall back to the bundled logo.
+                                if (userData.logo !== logo) setFailedLogo(userData.logo);
+                            }}
                             alt="Logo"
                             style={{
                                 height: isMobile ? '35px' : '45px',

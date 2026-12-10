@@ -29,6 +29,7 @@ import {
 import axios from '../../utils/axiosConfig';
 import API_URL, { API_URL_IMG } from '../../config';
 import { getStoredUploadUrl } from '../utils/storedUploadUrl';
+import { getCheckpointTimings } from '../../utils/checkpointTiming';
 import './TaskDetailsModal.css';
 
 // Helper to format seconds into "Xh Ym" or "Ym Zs" or "Xs"
@@ -788,6 +789,12 @@ const TaskDetailsModal = ({
     : staticTrackedSeconds;
 
   const totalTrackedSeconds = displayTrackedSeconds;
+
+  // Per-checkpoint time (liveSessionSeconds ticks every second, so the running row stays live).
+  const checkpointTiming = useMemo(
+    () => getCheckpointTimings(task, [], Date.now()),
+    [task, liveSessionSeconds]
+  );
 
   // Dynamic Hold Time
   const totalHoldSeconds = useMemo(() => {
@@ -1742,6 +1749,51 @@ const TaskDetailsModal = ({
                   </div>
                 </div>
               </div>
+
+              {/* CHECKPOINT TIME CARD: time taken for each checkpoint, in the order they were ticked */}
+              {checkpointTiming.hasCheckpoints && (
+                <div className="card-box work-sessions-card">
+                  <div className="card-box-header">
+                    <div className="card-header-title">
+                      <FiCheck size={15} className="card-header-icon" />
+                      <h3>Checkpoint Time</h3>
+                    </div>
+                  </div>
+                  <div className="work-sessions-body">
+                    <div className="sessions-list">
+                      {checkpointTiming.rows.map(row => (
+                        <div className="session-item-row" key={row.key}>
+                          <div className="session-left">
+                            <span className="session-title">{row.order}. {row.title}</span>
+                            <span className="session-timeframe">
+                              {row.order === 1 ? 'From In Progress' : `From checkpoint ${row.order - 1}`} &nbsp;–&nbsp; done {formatFullDateTime(row.completedAt)}
+                            </span>
+                          </div>
+                          <div className="session-right">
+                            <strong className="session-duration">{row.label}</strong>
+                          </div>
+                        </div>
+                      ))}
+                      {checkpointTiming.running && (
+                        <div className="session-item-row ongoing-session">
+                          <div className="session-left">
+                            <span className="session-title">Now: {checkpointTiming.running.title}</span>
+                            <span className="session-timeframe text-blue">
+                              In progress · {checkpointTiming.running.remaining} left
+                            </span>
+                          </div>
+                          <div className="session-right">
+                            <strong className="session-duration text-blue">{checkpointTiming.running.label}</strong>
+                          </div>
+                        </div>
+                      )}
+                      {!checkpointTiming.rows.length && !checkpointTiming.running && (
+                        <div className="work-sessions-empty-state">No checkpoint completed yet.</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* WORK DISTRIBUTION CARD (100% Dynamic) */}
               <div className="card-box work-distribution-card">

@@ -6,6 +6,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBackendReport } from "../../../utils/exportUtils";
 import TaskDetailsModal from "../../components/TaskDetailsModal";
+import CheckpointTimeSummary from "../../components/CheckpointTimeSummary";
 import ExtensionRequestsPanel from "../../components/ExtensionRequestsPanel";
 import { useSocket } from '../../../context/SocketContext';
 import { createConversation, sendMessage } from "../../../services/chatService";
@@ -2412,7 +2413,7 @@ const CompanyAllTaskTasks = () => {
   };
 
   const toggleCheckpoints = (taskId) => {
-    setExpandedCheckpoints((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+    setExpandedCheckpoints((prev) => ({ ...prev, [taskId]: prev[taskId] === false }));
   };
 
   const handleEditSubmit = async (event) => {
@@ -3045,6 +3046,42 @@ const CompanyAllTaskTasks = () => {
     });
     totalWorkingDays = presentCount + lateCount + halfdayCount + absentCount;
 
+    // Shift hours vs worked hours from the same attendance records (used until the server report loads).
+    const hhmmToMinutes = (value) => {
+      const match = String(value || "").trim().match(/^(\d{1,3}):(\d{2})(?::(\d{2}))?$/);
+      return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+    };
+    const shiftLength = (start, end) => {
+      const s = hhmmToMinutes(start);
+      const e = hhmmToMinutes(end);
+      if (!start || !end || s === e) return 0;
+      return e > s ? e - s : e + 1440 - s;
+    };
+    let fallbackShiftMinutes = 0;
+    let fallbackShiftDays = 0;
+    let fallbackWorkedMinutes = 0;
+    periodAttendance.forEach((record) => {
+      const status = String(record?.status || "").trim().toUpperCase();
+      if (status === "HOLIDAY" || status === "WEEKEND" || status === "LEAVE") return;
+      const dayShift = shiftLength(record?.shiftStart, record?.shiftEnd);
+      if (dayShift > 0) {
+        fallbackShiftMinutes += dayShift;
+        fallbackShiftDays += 1;
+      }
+      fallbackWorkedMinutes += hhmmToMinutes(record?.totalTime);
+    });
+    const fallbackShiftSummary = {
+      shiftDays: fallbackShiftDays,
+      shiftPerDayMinutes: fallbackShiftDays ? Math.round(fallbackShiftMinutes / fallbackShiftDays) : 0,
+      shiftMinutes: fallbackShiftMinutes,
+      workedMinutes: fallbackWorkedMinutes,
+      workVsShiftRate: fallbackShiftMinutes > 0 ? Math.round((fallbackWorkedMinutes / fallbackShiftMinutes) * 100) : null,
+      shortfallMinutes: Math.max(0, fallbackShiftMinutes - fallbackWorkedMinutes),
+      extraMinutes: Math.max(0, fallbackWorkedMinutes - fallbackShiftMinutes),
+      trackedTaskMinutes: Math.round(Number(activeWorkSummary?.trackedTaskSeconds || 0) / 60),
+      completedTasks,
+    };
+
     const disciplineRate = totalWorkingDays > 0
       ? Math.round(((presentCount * 1.0 + lateCount * 0.70 + halfdayCount * 0.50) / totalWorkingDays) * 100)
       : 0;
@@ -3208,6 +3245,7 @@ const CompanyAllTaskTasks = () => {
       },
       timeUtilRate,
       trackedHoursLabel: activeWorkSummary?.trackedTaskLabel || "0m",
+      shiftSummary: fallbackShiftSummary,
       effort: null,
       quality: null,
       comparison: null,
@@ -3339,6 +3377,8 @@ const CompanyAllTaskTasks = () => {
       trackedHoursLabel: backendCur.trackedWorkLabel || "0m",
       trackedWorkHours: backendCur.trackedWorkHours || 0,
       trackedHoursPerCompletedPoint: backendCur.trackedHoursPerCompletedPoint ?? null,
+      // Older saved reports have no shiftSummary; fall back to the attendance records.
+      shiftSummary: backendCur.shiftSummary || fallbackShiftSummary,
       effort: backendCur.effort || null,
       quality: backendCur.quality || null,
       sourceBreakdown: backendCur.sourceBreakdown || null,
@@ -5001,7 +5041,8 @@ const CompanyAllTaskTasks = () => {
                               : dispStatus === "in-progress"
                                 ? 30
                                 : 0;
-                        const isCPExpanded = Boolean(expandedCheckpoints[task._id]);
+                        // Checkpoints are shown by default; the user can collapse them per task.
+                        const isCPExpanded = expandedCheckpoints[task._id] !== false;
 
                         // Retrospective tasks can arrive with a page-level workTime value copied to
                         // every task.  Their status history is the authoritative per-task interval,
@@ -5143,8 +5184,8 @@ const CompanyAllTaskTasks = () => {
                                       {getInitials(employeeName)}
                                     </div>
                                     <div className="chip-info">
-                                      <span className="chip-name">{employeeName}</span>
-                                      <span className="chip-role">{employeeRole}</span>
+                                      <span className="chip-name" title={employeeName}>{employeeName}</span>
+                                      <span className="chip-role" title={employeeRole}>{employeeRole}</span>
                                     </div>
                                   </div>
 
@@ -6883,6 +6924,76 @@ const CompanyAllTaskTasks = () => {
                   </div>
                 </div>
 
+                {/* Shift vs Work: shift hours, hours actually worked, and tasks completed */}
+                {(() => {
+                  const ss = detailedPerformance.shiftSummary || {};
+                  const fmt = (minutes) => {
+                    const total = Math.max(0, Math.round(Number(minutes) || 0));
+                    const h = Math.floor(total / 60);
+                    return h ? `${h}h ${total % 60}m` : `${total % 60}m`;
+                  };
+                  const rate = ss.workVsShiftRate;
+                  const hasShift = Number(ss.shiftMinutes) > 0;
+                  return (
+                    <div className="perf-shift-work">
+                      <div className="eff-att-header-row">
+                        <span className="eff-att-title">Shift vs Work</span>
+                        <span className="eff-att-badge">
+                          {rate == null ? "No shift data" : `${rate}% of shift worked`}
+                        </span>
+                      </div>
+                      {hasShift && (
+                        <div className="progress-track att-discipline-track">
+                          <div
+                            className="progress-fill att-discipline-fill"
+                            style={{
+                              width: `${Math.min(100, rate || 0)}%`,
+                              backgroundColor: rate >= 90 ? "#10b981" : rate >= 70 ? "#3b82f6" : "#f59e0b",
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="perf-shift-work-grid">
+                        <div>
+                          <span className="eff-tile-label">Shift</span>
+                          <strong>{hasShift ? fmt(ss.shiftMinutes) : "—"}</strong>
+                          <span className="eff-tile-sub">
+                            {hasShift ? `${fmt(ss.shiftPerDayMinutes)} × ${ss.shiftDays} day(s)` : "Shift not set"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="eff-tile-label">Worked</span>
+                          <strong className="text-blue">{fmt(ss.workedMinutes)}</strong>
+                          <span className="eff-tile-sub">Clock-in to clock-out, minus breaks</span>
+                        </div>
+                        <div>
+                          <span className="eff-tile-label">{ss.extraMinutes > 0 ? "Extra" : "Short by"}</span>
+                          <strong className={ss.extraMinutes > 0 ? "text-green" : (ss.shortfallMinutes > 0 ? "text-red" : "")}>
+                            {hasShift ? fmt(ss.extraMinutes > 0 ? ss.extraMinutes : ss.shortfallMinutes) : "—"}
+                          </strong>
+                          <span className="eff-tile-sub">Compared with shift hours</span>
+                        </div>
+                        <div>
+                          <span className="eff-tile-label">On Tasks</span>
+                          <strong>{fmt(ss.trackedTaskMinutes)}</strong>
+                          <span className="eff-tile-sub">
+                            {Number(ss.workedMinutes) > 0
+                              ? `${Math.min(100, Math.round((Number(ss.trackedTaskMinutes || 0) / Number(ss.workedMinutes)) * 100))}% of worked time`
+                              : "Tracked task time"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="eff-tile-label">Tasks Done</span>
+                          <strong className="text-green">{Number(ss.completedTasks || 0)}</strong>
+                          <span className="eff-tile-sub">
+                            {ss.shiftDays ? `${(Number(ss.completedTasks || 0) / ss.shiftDays).toFixed(1)} per shift day` : "Completed in period"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Attendance Discipline Visual Progress Meter */}
                 <div className="perf-eff-attendance-section">
                   <div className="eff-att-header-row">
@@ -7558,6 +7669,7 @@ const CompanyAllTaskTasks = () => {
 
               {/* Timeline Body */}
               <div className="task-activity-modal-body">
+                <CheckpointTimeSummary task={activityModal.task} logs={activityModal.logs || []} />
                 {activityModal.logs?.length ? (
                   <div className="task-activity-timeline">
                     {activityModal.logs.map((log, i) => {

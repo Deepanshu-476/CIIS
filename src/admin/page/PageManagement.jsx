@@ -880,10 +880,27 @@ const PageManagement = () => {
   );
 
   const activeUserIdSet = useMemo(() => new Set(activeIds), [activeIds]);
+  // The role filter only narrows who is suggested. Anyone already holding any
+  // access to the page, or ticked now, is always listed: otherwise the list
+  // counted users the dialog never showed, and they could not be removed.
+  const assignedUserIdSet = useMemo(() => new Set([
+    ...draftPermissions.viewIds,
+    ...draftPermissions.editIds,
+    ...draftPermissions.deleteIds,
+    ...draftPermissions.approverIds,
+    ...draftPermissions.generateIds,
+    ...draftPermissions.lockIds,
+    ...draftPermissions.unlockIds,
+    ...candidateSelection,
+  ]), [candidateSelection, draftPermissions]);
   const modalUsers = useMemo(() => {
     const query = candidateSearch.trim().toLowerCase();
-    const sourceUsers = visibleUsers;
-    
+    const visibleIds = new Set(visibleUsers.map(getRecordId));
+    const sourceUsers = users.filter((user) => {
+      const id = getRecordId(user);
+      return visibleIds.has(id) || assignedUserIdSet.has(id);
+    });
+
     const filtered = !query
       ? sourceUsers
       : sourceUsers.filter((user) =>
@@ -900,7 +917,7 @@ const PageManagement = () => {
       if (leftSelected === rightSelected) return 0;
       return leftSelected ? -1 : 1;
     });
-  }, [candidateSearch, candidateSelection, visibleUsers]);
+  }, [assignedUserIdSet, candidateSearch, candidateSelection, users, visibleUsers]);
 
   const stats = useMemo(() => {
     const totalPages = pages.length;

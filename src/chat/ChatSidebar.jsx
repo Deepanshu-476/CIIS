@@ -225,6 +225,21 @@ const ChatSidebar = ({
         });
     }, [users, searchTerm, activeFilter, unreadCounts]);
 
+    // One list, newest activity first (same as the header Messenger "All" tab), so group /
+    // project / client updates are not pushed below every direct chat.
+    const getActivityTime = item => {
+        const value = item?.lastMessage?.createdAt || item?.conversation?.lastMessage?.createdAt || item?.conversation?.updatedAt || item?.updatedAt || 0;
+        const time = new Date(value).getTime();
+        return Number.isFinite(time) ? time : 0;
+    };
+
+    const mergedItems = useMemo(() => (
+        [
+            ...filteredUsers.map(item => ({ type: "user", item })),
+            ...filteredGroups.map(item => ({ type: "group", item })),
+        ].sort((first, second) => getActivityTime(second.item) - getActivityTime(first.item))
+    ), [filteredUsers, filteredGroups]);
+
     const sortedCompanyUsers = useMemo(() => (
         [...companyUsers].sort((first, second) => (
             String(first?.name || "").localeCompare(String(second?.name || ""))
@@ -415,7 +430,7 @@ const ChatSidebar = ({
                     {loadError && <div role="alert" style={{ padding: 12, color: "#b42318" }}>
                         Some chats could not load. <button type="button" onClick={onRetry}>Retry</button>
                     </div>}
-                    {filteredUsers.map((user, index) => (
+                    {mergedItems.map(({ type, item }) => type === "user" ? ((user) => (
                         <div
                             key={user._id}
                             className={
@@ -488,9 +503,7 @@ const ChatSidebar = ({
                                 </div>
                             </div>
                         </div>
-                    ))}
-
-                    {filteredGroups.map((group, index) => {
+                    ))(item) : ((group) => {
                         const groupId = (group._id || group.id || "").toString();
                         const isSelected = (selectedUser?._id || selectedUser?.id || "").toString() === groupId;
                         const avatarSrc = getAvatarSrc(group.groupImage || group.profileImage || group.avatar || group.image);
@@ -564,9 +577,9 @@ const ChatSidebar = ({
                                 </div>
                             </div>
                         );
-                    })}
+                    })(item))}
 
-                    {filteredGroups.length === 0 && filteredUsers.length === 0 && (
+                    {mergedItems.length === 0 && (
                         <div className="chat-sidebar-empty">No conversations found</div>
                     )}
                 </div>

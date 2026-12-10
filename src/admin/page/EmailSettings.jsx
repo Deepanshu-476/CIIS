@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   FormControlLabel,
   IconButton,
   InputAdornment,
@@ -15,6 +16,7 @@ import {
   Switch,
   MenuItem,
   TextField,
+  Tooltip,
   Typography
 } from '@mui/material';
 import EmailIcon from '@mui/icons-material/Email';
@@ -28,6 +30,15 @@ import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import axios from '../../utils/axiosConfig';
 import { toast, ToastContainer } from 'react-toastify';
+
+const GoogleLogo = () => (
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
 
 const defaultForm = {
   enabled: true,
@@ -190,6 +201,35 @@ function EmailSettings() {
     fetchSettings();
   }, []);
 
+  // Back from Google: show the result once, then drop it from the address bar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('googleSender');
+    if (!result) return;
+    if (result === 'connected') {
+      toast.success(`${params.get('googleEmail') || 'Google account'} connected and set as the active sender`);
+    } else {
+      toast.error(params.get('googleError') || 'Google sign-in failed');
+    }
+    ['googleSender', 'googleEmail', 'googleError'].forEach(key => params.delete(key));
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }, []);
+
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
+  const connectWithGoogle = async () => {
+    setConnectingGoogle(true);
+    try {
+      const returnTo = `${window.location.origin}${window.location.pathname}`;
+      const response = await axios.get('/email-settings/google/start', { params: { returnTo }, _skipErrorNotify: true });
+      if (!response.data?.url) throw new Error('Google sign-in could not start');
+      window.location.assign(response.data.url);
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.message || 'Google sign-in could not start');
+      setConnectingGoogle(false);
+    }
+  };
+
   const updateField = (field, value) => {
     setForm(prev => ({ ...prev, [field]: value }));
   };
@@ -247,7 +287,9 @@ function EmailSettings() {
     }
 
     const selectedProfile = senderProfiles.find(profile => profile.profileId === nextForm.activeSenderProfileId);
-    const selectedHasPassword = nextForm.createSenderProfile ? false : (selectedProfile?.hasPassword ?? meta?.hasPassword);
+    const selectedHasPassword = nextForm.createSenderProfile
+      ? false
+      : Boolean(selectedProfile?.googleConnected || (selectedProfile?.hasPassword ?? meta?.hasPassword));
 
     if (nextForm.enabled && !selectedHasPassword && !nextForm.emailPass.trim()) {
       toast.error('Email password/app password is required');
@@ -698,14 +740,42 @@ function EmailSettings() {
                         Saved accounts are shown below. Select any account to load its setup and make it active.
                       </Typography>
                     </Box>
-                    <Button
-                      variant="outlined"
-                      startIcon={<EmailIcon />}
-                      onClick={startNewSenderProfile}
-                      sx={{ borderRadius: 1.5, textTransform: 'none', fontWeight: 900 }}
-                    >
-                      Add New Sender
-                    </Button>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                      <Tooltip
+                        title={meta?.googleOAuthConfigured === false
+                          ? 'Google sign-in is not set up on the server yet'
+                          : 'Sign in with a Gmail account to send from it. No app password needed.'}
+                      >
+                        <span>
+                          <Button
+                            variant="outlined"
+                            startIcon={connectingGoogle ? <CircularProgress size={16} /> : <GoogleLogo />}
+                            onClick={connectWithGoogle}
+                            disabled={connectingGoogle || meta?.googleOAuthConfigured === false}
+                            sx={{
+                              borderRadius: 1.5,
+                              textTransform: 'none',
+                              fontWeight: 800,
+                              color: '#1f1f1f',
+                              borderColor: '#dadce0',
+                              bgcolor: '#fff',
+                              width: '100%',
+                              '&:hover': { bgcolor: '#f8f9fa', borderColor: '#d2e3fc' },
+                            }}
+                          >
+                            Continue with Google
+                          </Button>
+                        </span>
+                      </Tooltip>
+                      <Button
+                        variant="outlined"
+                        startIcon={<EmailIcon />}
+                        onClick={startNewSenderProfile}
+                        sx={{ borderRadius: 1.5, textTransform: 'none', fontWeight: 900 }}
+                      >
+                        Add New Sender
+                      </Button>
+                    </Stack>
                   </Stack>
 
                   {senderProfiles.length > 0 && (
@@ -735,7 +805,9 @@ function EmailSettings() {
                                     <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                                       <Typography sx={{ fontWeight: 900 }}>{profile.label || profile.emailUser || 'Sender Account'}</Typography>
                                       {profile.active && <Chip size="small" color="primary" label="Active" sx={{ height: 22, fontWeight: 800 }} />}
-                                      {profile.hasPassword && <Chip size="small" label="Password saved" sx={{ height: 22, fontWeight: 800 }} />}
+                                      {profile.googleConnected
+                                        ? <Chip size="small" icon={<GoogleLogo />} label="Google connected" sx={{ height: 22, fontWeight: 800, bgcolor: '#fff', border: '1px solid #dadce0' }} />
+                                        : profile.hasPassword && <Chip size="small" label="Password saved" sx={{ height: 22, fontWeight: 800 }} />}
                                     </Stack>
                                     <Typography color="text.secondary" sx={{ fontSize: 13 }}>
                                       {profile.emailUser || 'No email set'} {profile.emailHost ? `- ${profile.emailHost}:${profile.emailPort}` : `- ${profile.emailService || 'Gmail'}`}
@@ -800,7 +872,9 @@ function EmailSettings() {
                     value={form.emailPass}
                     onChange={(event) => updateField('emailPass', event.target.value)}
                     helperText={
-                      selectedSenderProfile?.hasPassword
+                      selectedSenderProfile?.googleConnected && !form.createSenderProfile
+                        ? 'Connected with Google, no password needed. Entering an app password here switches this sender to password login.'
+                        : selectedSenderProfile?.hasPassword
                         ? `Leave blank to keep saved password (${selectedSenderProfile.maskedPassword})`
                         : form.emailHostType === 'hosting'
                           ? 'Use your hosting mailbox password'
@@ -939,7 +1013,9 @@ function EmailSettings() {
                               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', mb: 0.5 }}>
                                 <Typography sx={{ fontWeight: 900 }}>{profile.label || profile.emailUser || 'Sender Account'}</Typography>
                                 {profile.active && <Chip size="small" color="primary" label="Active" sx={{ height: 22, fontWeight: 800 }} />}
-                                {profile.hasPassword && <Chip size="small" label="Password saved" sx={{ height: 22, fontWeight: 800 }} />}
+                                {profile.googleConnected
+                                        ? <Chip size="small" icon={<GoogleLogo />} label="Google connected" sx={{ height: 22, fontWeight: 800, bgcolor: '#fff', border: '1px solid #dadce0' }} />
+                                        : profile.hasPassword && <Chip size="small" label="Password saved" sx={{ height: 22, fontWeight: 800 }} />}
                               </Stack>
                               <Typography color="text.secondary" sx={{ fontSize: 13 }}>
                                 {profile.emailUser || 'No email set'}

@@ -19,6 +19,7 @@ import {
 import "../Css/TaskManagement.css";
 import "../Css/TaskManagementPolish.css";
 import TaskDetailsModal from '../components/TaskDetailsModal';
+import CheckpointTimeSummary from '../components/CheckpointTimeSummary';
 import ExtensionRequestModal from '../components/ExtensionRequestModal';
 import { ExtensionStatusPill, ExtensionStatusNote } from '../components/ExtensionStatusPill';
 import DownwardStatusSelect from '../components/DownwardStatusSelect';
@@ -4682,7 +4683,7 @@ const UserCreateTask = () => {
   };
 
   
-  const fetchActivityLogs = async (taskOrId, taskSource = taskViewMode, refresh = false) => {
+  const fetchActivityLogs = async (taskOrId, taskSource = taskViewMode, refresh = false, taskForTiming = null) => {
     const requestId = ++activityRequestRef.current;
     try {
       const { task, taskId, projectId } = getProjectTaskContext(taskOrId);
@@ -4703,7 +4704,7 @@ const UserCreateTask = () => {
       const cachedLogs = activityCacheRef.current.get(cacheKey);
       if (!refresh) {
         setActivityLogs(cachedLogs || []);
-        setActivityDialog({ open: true, taskId, taskOrId, source });
+        setActivityDialog({ open: true, taskId, taskOrId, source, task: taskForTiming || task });
         setIsLoadingActivity(!cachedLogs);
       }
 
@@ -7693,7 +7694,7 @@ const UserCreateTask = () => {
 
                                     <button 
                                       className="user-create-task-action-button"
-                                      onClick={() => fetchActivityLogs(taskSource === 'project' ? task : task._id, taskSource)}
+                                      onClick={() => fetchActivityLogs(taskSource === 'project' ? task : task._id, taskSource, false, task)}
                                       title="Activity Logs"
                                     >
                                       <FiActivity size={14} />
@@ -8061,7 +8062,7 @@ const UserCreateTask = () => {
 
                                   <button 
                                     className="user-create-task-action-button"
-                                    onClick={() => fetchActivityLogs(taskSource === 'project' ? task : (task._sourceTaskId || task._id), taskSource)}
+                                    onClick={() => fetchActivityLogs(taskSource === 'project' ? task : (task._sourceTaskId || task._id), taskSource, false, task)}
                                     title="Activity Logs"
                                   >
                                     <FiActivity size={isMobile ? 14 : 16} />
@@ -9421,6 +9422,7 @@ const UserCreateTask = () => {
               <button type="button" className="personal-task-close" onClick={() => setActivityDialog({ open: false, taskId: null })}><FiX /></button>
             </div>
             <div className="user-create-task-dialog-content">
+              <CheckpointTimeSummary task={activityDialog.task} logs={activityLogs} />
               {isLoadingActivity ? (
                 <div className="task-dialog-loading task-dialog-loading-centered" role="status">
                   <span className="task-dialog-loading-spinner" />

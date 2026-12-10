@@ -15,6 +15,7 @@ import {
 import axiosInstance from "../../utils/axiosConfig";
 import { CRM_PAGES } from "../../config/crmPages";
 import { TELECALLER_PAGES } from "../../crm/telecaller/telecallerPages";
+import { collapseToCrmHubs, expandAllowedPagesWithCrmHubs, getHubSelectionState } from "../../config/crmHubGroups";
 import "./JobRoleManagement.css";
 import "./PlanManagement.css";
 
@@ -118,6 +119,18 @@ const categoryNames = {
   owner: "Owner Only",
 };
 
+// What the page picker shows: CRM pages folded into their sidebar hubs.
+const PLAN_PAGE_ITEMS = collapseToCrmHubs(APP_ROUTES);
+
+// Items of the picker a plan opens. Any page of a CRM hub opens the whole hub,
+// so a hub counts once.
+const countPlanPageItems = (allowedPages = []) => {
+  const selected = Array.isArray(allowedPages) ? allowedPages : [];
+  return PLAN_PAGE_ITEMS.filter(item => (
+    item._memberIds ? getHubSelectionState(item, selected) !== "none" : selected.includes(item.id)
+  )).length;
+};
+
 const emptyForm = {
   name: "",
   price: "",
@@ -153,8 +166,9 @@ export default function PlanManagement() {
   const [notice, setNotice] = useState(null);
   const [showPlanForm, setShowPlanForm] = useState(false);
 
-  const selectedPercent = APP_ROUTES.length
-    ? Math.round((form.allowedPages.length / APP_ROUTES.length) * 100)
+  const selectedPageCount = countPlanPageItems(form.allowedPages);
+  const selectedPercent = PLAN_PAGE_ITEMS.length
+    ? Math.round((selectedPageCount / PLAN_PAGE_ITEMS.length) * 100)
     : 0;
   const selectedSuperAdminPercent = SUPER_ADMIN_ROUTES.length
     ? Math.round((form.allowedSuperAdminPages.length / SUPER_ADMIN_ROUTES.length) * 100)
@@ -162,9 +176,11 @@ export default function PlanManagement() {
 
   const groupedRoutes = useMemo(() => {
     const cleanSearch = search.trim().toLowerCase();
-    return APP_ROUTES.filter(route => {
+    // CRM pages show as their hubs (same as the sidebar); each hub keeps its page ids.
+    return collapseToCrmHubs(APP_ROUTES).filter(route => {
       if (!cleanSearch) return true;
-      return `${route.name} ${route.path} ${route.category}`.toLowerCase().includes(cleanSearch);
+      const memberText = (route._members || []).map(member => `${member.name} ${member.path}`).join(" ");
+      return `${route.name} ${route.path} ${route.category} ${memberText}`.toLowerCase().includes(cleanSearch);
     }).reduce((groups, route) => {
       if (!groups[route.category]) groups[route.category] = [];
       groups[route.category].push(route);
@@ -212,7 +228,7 @@ export default function PlanManagement() {
   };
 
   const toggleCategory = routes => {
-    const ids = routes.map(route => route.id);
+    const ids = routes.flatMap(route => route._memberIds || [route.id]);
     const allSelected = ids.every(id => form.allowedPages.includes(id));
     setForm(prev => ({
       ...prev,
@@ -267,7 +283,10 @@ export default function PlanManagement() {
       aiDailyTokenLimit: tokenLim,
       aiDailyCallLimit: callLim,
       aiDailySttLimit: sttLim,
-      allowedPages: Array.isArray(plan.allowedPages) ? [...new Set(plan.allowedPages.map(canonicalAssetPageKey))] : [],
+      // One page of a CRM hub opens the whole hub, so older plans load with the full hub.
+      allowedPages: Array.isArray(plan.allowedPages)
+        ? expandAllowedPagesWithCrmHubs([...new Set(plan.allowedPages.map(canonicalAssetPageKey))])
+        : [],
       allowedSuperAdminPages: Array.isArray(plan.allowedSuperAdminPages) ? plan.allowedSuperAdminPages : [],
       isActive: plan.isActive !== false,
     });
@@ -368,8 +387,8 @@ export default function PlanManagement() {
         {[
           { label: "Plans", value: plans.length, chip: "Total", icon: <PlanIcon />, color: "JobRoleManagement-stat-blue" },
           { label: "Active Plans", value: plans.filter(plan => plan.isActive).length, chip: "Live", icon: <CheckCircleIcon />, color: "JobRoleManagement-stat-green" },
-          { label: "Selected Pages", value: form.allowedPages.length, chip: `${selectedPercent}%`, icon: <AppsIcon />, color: "JobRoleManagement-stat-red" },
-          { label: "Available Pages", value: APP_ROUTES.length, chip: "Routes", icon: <EventAvailableIcon />, color: "JobRoleManagement-stat-blue" },
+          { label: "Selected Pages", value: selectedPageCount, chip: `${selectedPercent}%`, icon: <AppsIcon />, color: "JobRoleManagement-stat-red" },
+          { label: "Available Pages", value: PLAN_PAGE_ITEMS.length, chip: "Routes", icon: <EventAvailableIcon />, color: "JobRoleManagement-stat-blue" },
         ].map(card => (
           <div className={`JobRoleManagement-stat-card ${card.color}`} key={card.label}>
             <div className="JobRoleManagement-stat-content">
@@ -541,7 +560,7 @@ export default function PlanManagement() {
             <AppsIcon className="JobRoleManagement-info-icon" />
             <div style={{ width: "100%" }}>
               <div className="JobRoleManagement-info-title">
-                {form.allowedPages.length} employee pages selected. Company users will see only these pages after choosing this plan.
+                {selectedPageCount} of {PLAN_PAGE_ITEMS.length} employee pages selected (each CRM hub counts as one). Company users will see only these pages after choosing this plan.
               </div>
               <LinearProgress variant="determinate" value={selectedPercent} sx={{ height: 7, mt: 1, borderRadius: 99, bgcolor: "#d7e9fb" }} />
             </div>
@@ -560,7 +579,9 @@ export default function PlanManagement() {
 
           <Stack spacing={2}>
             {Object.entries(groupedRoutes).map(([category, routes]) => {
-              const selectedCount = routes.filter(route => form.allowedPages.includes(route.id)).length;
+              const selectedCount = routes.filter(route => (
+                route._memberIds ? getHubSelectionState(route, form.allowedPages) === "all" : form.allowedPages.includes(route.id)
+              )).length;
               return (
                 <div className="JobRoleManagement-mobile-card" key={category}>
                   <div className="JobRoleManagement-mobile-card-content">
@@ -577,14 +598,35 @@ export default function PlanManagement() {
                     </div>
                     <Grid container spacing={1.2}>
                       {routes.map(route => {
-                        const selected = form.allowedPages.includes(route.id);
+                        const hubState = route._memberIds ? getHubSelectionState(route, form.allowedPages) : null;
+                        const selected = hubState ? hubState === "all" : form.allowedPages.includes(route.id);
+                        const partial = hubState === "some";
                         return (
                           <Grid item xs={12} sm={6} lg={4} key={route.id}>
-                            <button type="button" className="JobRoleManagement-menu-item" onClick={() => togglePage(route.id)}>
+                            <button type="button" className="JobRoleManagement-menu-item" onClick={() => (route._memberIds ? toggleCategory([route]) : togglePage(route.id))}>
                               <span className="JobRoleManagement-menu-icon">{selected ? <CheckCircleIcon fontSize="small" /> : <AppsIcon fontSize="small" />}</span>
                               <span className="JobRoleManagement-menu-text">
-                                <span className="JobRoleManagement-menu-title">{route.name}</span>
-                                <span className="JobRoleManagement-menu-subtitle">/{route.path}</span>
+                                <span className="JobRoleManagement-menu-title">
+                                  {route.name}
+                                  {route._memberIds && (
+                                    <span
+                                      style={{
+                                        marginLeft: 6,
+                                        padding: "1px 7px",
+                                        borderRadius: 999,
+                                        background: partial ? "#fef3c7" : "#eef2ff",
+                                        color: partial ? "#b45309" : "#4338ca",
+                                        fontSize: 10,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {partial
+                                        ? `${route._memberIds.filter(id => form.allowedPages.includes(id)).length}/${route.hubPageCount} pages`
+                                        : `${route.hubPageCount} ${route.hubPageCount === 1 ? "page" : "pages"}`}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="JobRoleManagement-menu-subtitle">{route._memberIds ? route.path : `/${route.path}`}</span>
                               </span>
                             </button>
                           </Grid>
@@ -715,7 +757,7 @@ export default function PlanManagement() {
                   <div className="JobRoleManagement-mobile-card-description">
                     <PaymentsIcon className="JobRoleManagement-description-icon" />
                     <span className="JobRoleManagement-description-text">
-                      {plan.allowedPages?.length || 0} employee pages, {plan.allowedSuperAdminPages?.length || 0} super admin pages, {plan.features?.length || 0} features
+                      {countPlanPageItems(plan.allowedPages)} employee pages, {plan.allowedSuperAdminPages?.length || 0} super admin pages, {plan.features?.length || 0} features
                     </span>
                   </div>
                   <div style={{ marginTop: 8, marginBottom: 10, display: "flex", gap: "6px", flexWrap: "wrap" }}>

@@ -739,6 +739,23 @@
   color: #4338ca;
 }
 
+/* Same icon size on every row: a long, wrapping page name must not squeeze it,
+   and the row's text-span styles below must not reach it. */
+.pm-page-cell > .pm-page-icon {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  margin-top: 0;
+}
+
+.pm-page-cell > .pm-page-icon svg {
+  font-size: 20px;
+}
+
+.pm-page-cell > div {
+  min-width: 0;
+}
+
 .pm-page-cell strong {
   display: block;
   font-size: 14px;

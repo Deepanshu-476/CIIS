@@ -34,6 +34,8 @@ const normalizePlanKey = value => String(value || "")
   .replace(/^ciisuser\//, "");
 
 const PLAN_FREE_PATHS = new Set([
+  // CIIS Meet links: the server checks company and invite itself.
+  "meet",
   // Promotions: the server checks access itself (owner or Sidebar Management).
   "promotions",
   // User Activity: owner/admin always; others need View in Page Management (checked by the server).
@@ -260,6 +262,10 @@ export const isKnownAppRoute = (pathname = "") => {
   }
 
   if (["project", "project-details"].includes(slug)) {
+    return parts.length === 3;
+  }
+
+  if (slug === "meet") {
     return parts.length === 3;
   }
 

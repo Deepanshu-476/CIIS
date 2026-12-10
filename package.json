@@ -12,7 +12,7 @@
     "dev:all": "concurrently -k \"vite\" \"npm --prefix ../CIISBackend start\"",
     "electron:dev": "concurrently -k \"npm run dev:all\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "electron:preview": "npm run build && electron .",
-    "build": "vite build",
+    "build": "node --max-old-space-size=8192 node_modules/vite/bin/vite.js build",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win nsis",

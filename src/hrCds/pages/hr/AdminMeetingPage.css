@@ -1412,3 +1412,179 @@
     max-height: 90vh;
   }
 }
+
+/* ---- CIIS Meet ---- */
+.amp-meet-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.amp-meet-mode-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.amp-meet-mode-btn strong {
+  font-size: 14px;
+  color: #111827;
+}
+
+.amp-meet-mode-btn span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #6b7280;
+}
+
+.amp-meet-mode-btn.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.amp-meet-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  margin-top: 12px;
+}
+
+.amp-meet-settings .amp-form-group {
+  margin: 0;
+}
+
+.amp-meet-check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+}
+
+.amp-meet-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+}
+
+.amp-badge.amp-badge-live {
+  background: #dcfce7;
+  color: #15803d;
+  font-weight: 700;
+}
+
+.amp-badge.amp-badge-ciis {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.amp-meet-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: #1d4ed8;
+}
+
+.amp-share-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #374151;
+}
+
+.amp-share-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #f9fafb;
+}
+
+.amp-share-link span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: #1d4ed8;
+}
+
+.amp-share-link button {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.amp-session {
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.amp-session-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.amp-session-head span {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.amp-session-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid #f3f4f6;
+  font-size: 13px;
+  color: #111827;
+}
+
+.amp-session-row span:last-child {
+  color: #4b5563;
+  text-align: right;
+}
+
+.amp-session-absent {
+  color: #9ca3af;
+}
+
+@media (max-width: 640px) {
+  .amp-meet-mode,
+  .amp-meet-settings {
+    grid-template-columns: 1fr;
+  }
+
+  .amp-instant-btn {
+    width: 100%;
+  }
+
+  .amp-session-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .amp-session-row span:last-child {
+    text-align: left;
+  }
+}

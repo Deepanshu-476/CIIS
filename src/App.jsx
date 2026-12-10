@@ -56,6 +56,7 @@ const DashboardOverview = lazy(() => import("./hrCds/pages/DashboardOverview"));
 const DashboardOverviewPreview = lazy(() => import("./hrCds/pages/DashboardOverviewPreview.jsx"));
 const TaskManagement = lazy(() => import("./hrCds/pages/TaskManagement"));
 const EmployeeMeetingPage = lazy(() => import("./hrCds/pages/EmployeeMeetingPage"));
+const MeetPage = lazy(() => import("./hrCds/pages/MeetPage"));
 const EmployeeProject = lazy(() => import("./hrCds/pages/EmployeeProject"));
 const ProjectDetailsPage = lazy(() => import("./hrCds/pages/ProjectDetailsPage"));
 const ClientMeeting = lazy(() => import("./hrCds/pages/ClientMeeting"));
@@ -424,6 +425,7 @@ function App() {
                 )}
               />
               <Route path="employee-meeting" element={<EmployeeMeetingPage />} />
+              <Route path="meet/:code" element={<MeetPage />} />
               <Route path="client-meeting" element={<ClientMeeting />} />
               <Route path="create-user" element={<CreateUser />} />
               <Route path="register-request" element={<RegisterRequest />} />

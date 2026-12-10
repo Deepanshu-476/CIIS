@@ -5,6 +5,7 @@ import { useSocket } from "./SocketContext";
 
 const CallContext = createContext({
   startCall: () => {},
+  joinMeeting: () => Promise.resolve({ success: false }),
 });
 
 export const useCall = () => useContext(CallContext);
@@ -28,6 +29,11 @@ export const CallProvider = ({ children }) => {
     rejoinCall: (callInfo) => {
       callOverlayRef.current?.rejoinCall(callInfo);
     },
+    joinMeeting: (meetingInfo) => (
+      callOverlayRef.current?.joinMeeting
+        ? callOverlayRef.current.joinMeeting(meetingInfo)
+        : Promise.resolve({ success: false, message: "Calling is not ready yet. Please try again." })
+    ),
     getActiveCall: () => callOverlayRef.current?.getActiveCall(),
   }), []);
 

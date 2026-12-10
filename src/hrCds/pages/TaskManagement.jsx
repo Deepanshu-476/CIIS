@@ -17,6 +17,23 @@ import {
   FiRepeat
 } from 'react-icons/fi';
 import "../Css/TaskManagement.css";
+
+// Meeting tasks carry their CIIS Meet link in the description ("Join here: .../ciisUser/meet/abc-defg-hij").
+const meetingCodeFromTask = (task) => {
+  const match = String(task?.description || '').match(/\/ciisUser\/meet\/([a-z]{3}-[a-z]{4}-[a-z]{3})/i);
+  return match ? match[1].toLowerCase() : '';
+};
+const meetingJoinButtonStyle = {
+  marginTop: '6px',
+  padding: '4px 10px',
+  border: 0,
+  borderRadius: '6px',
+  background: '#2563eb',
+  color: '#fff',
+  fontSize: '12px',
+  fontWeight: 600,
+  cursor: 'pointer',
+};
 import "../Css/TaskManagementPolish.css";
 import TaskDetailsModal from '../components/TaskDetailsModal';
 import ExtensionRequestModal from '../components/ExtensionRequestModal';
@@ -7546,6 +7563,15 @@ const UserCreateTask = () => {
                                     <div className="user-create-task-mobile-card-title" title={task.title || task.name || 'Untitled'}>
                                       {task.title || task.name || 'Untitled'}
                                     </div>
+                                    {meetingCodeFromTask(task) && !['completed', 'cancelled'].includes(String(task.status || '').toLowerCase()) && (
+                                      <button
+                                        type="button"
+                                        style={meetingJoinButtonStyle}
+                                        onClick={(event) => { event.stopPropagation(); navigate(`/ciisUser/meet/${meetingCodeFromTask(task)}`); }}
+                                      >
+                                        🎥 Join meeting
+                                      </button>
+                                    )}
                                     {Boolean(task.isRecurring || (task.repeatPattern && task.repeatPattern !== 'none')) && (
                                       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
                                         {task.isRecurringPreview && (
@@ -7817,6 +7843,15 @@ const UserCreateTask = () => {
                                 <div className="task-table-title" title={task.title || task.name || 'Untitled'} style={{ fontWeight: 600, fontSize: isMobile ? '13px' : '14px' }}>
                                   {task.title || task.name || 'Untitled'}
                                 </div>
+                                {meetingCodeFromTask(task) && !['completed', 'cancelled'].includes(String(task.status || '').toLowerCase()) && (
+                                  <button
+                                    type="button"
+                                    style={meetingJoinButtonStyle}
+                                    onClick={(event) => { event.stopPropagation(); navigate(`/ciisUser/meet/${meetingCodeFromTask(task)}`); }}
+                                  >
+                                    🎥 Join meeting
+                                  </button>
+                                )}
                                 {isMobile && (
                                   <div style={{ fontSize: '12px', color: '#666', marginTop: '4px' }}>
                                     {(task.description || '').length > 50 

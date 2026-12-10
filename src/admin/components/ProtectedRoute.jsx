@@ -1,5 +1,6 @@
 import { accountStorage } from '../../utils/authSession';
 import { Navigate, useLocation } from 'react-router-dom';
+import { isMeetingPath, rememberPostLoginRedirect } from '../../utils/postLoginRedirect';
 
 const ProtectedRoute = ({ children }) => {
   const location = useLocation();
@@ -11,6 +12,11 @@ const ProtectedRoute = ({ children }) => {
 
   if (!token) {
     const companyCode = accountStorage.getItem('companyCode') || accountStorage.getItem('companyIdentifier');
+    // A meeting link: log in first, then come back to the meeting.
+    if (isMeetingPath(path)) {
+      rememberPostLoginRedirect(`${path}${location.search || ''}`);
+      return <Navigate to={companyCode ? `/company/${companyCode}/login` : '/login'} replace />;
+    }
 
     if (isSuperAdminRoute) {
       return <Navigate to="/SuperAdminLogin" replace />;

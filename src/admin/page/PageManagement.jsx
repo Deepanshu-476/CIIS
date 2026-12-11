@@ -216,6 +216,11 @@ const getUserRoleText = (value) => {
 
 const isCompanyEmployeeUser = (user) => {
   if (!user) return false;
+  if (user.isActive === false || user.isDeleted === true || Boolean(user.deletedAt)) return false;
+  const regStatus = String(user.registrationStatus || "").trim().toLowerCase();
+  if (regStatus === "pending" || regStatus === "rejected") return false;
+  if (String(user.status || "").trim().toLowerCase() === "inactive") return false;
+
   const roleValues = [
     user.companyRole,
     user.role,
@@ -1032,7 +1037,7 @@ const PageManagement = () => {
     const companyId = getStoredCompanyId();
     try {
       const [contextRes, jobRolesRes, sidebarConfigsRes] = await Promise.all([
-        axios.get("/page-permissions/data-visibility/context").catch(async (error) => {
+        axios.get("/page-permissions/data-visibility/context", { noCache: true }).catch(async (error) => {
           if (error?.response?.status !== 404) throw error;
           const [usersRes, branchesRes, departmentsRes] = await Promise.all([
             companyId ? axios.get("/users/company-users", { params: { companyId, limit: 250 } }) : Promise.resolve({ data: {} }),
@@ -1798,7 +1803,10 @@ const PageManagement = () => {
                     : selectedPageKey === page.pageKey;
                   const isDirty = Boolean(draftPagesByKey[realPage.pageKey]);
                   const statusLabel = getPageStatusLabel(workingRealPage);
-                  const viewUserIds = normalizeUserIds(workingRealPage.viewUsers);
+                  const rawViewUserIds = normalizeUserIds(workingRealPage.viewUsers);
+                  const viewUserIds = users.length
+                    ? rawViewUserIds.filter((uid) => usersById.has(uid))
+                    : rawViewUserIds;
 
                   return (
                     <article

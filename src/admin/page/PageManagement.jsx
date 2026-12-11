@@ -1,12 +1,12 @@
-import { accountStorage } from '../../utils/authSession';
-import React, { useEffect, useMemo, useState } from "react";
-import axios from "../../utils/axiosConfig";
-import { invalidateGetCache } from "../../utils/axiosConfig";
+import { accountStorage } from "../../utils/authSession";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import axios, { invalidateGetCache } from "../../utils/axiosConfig";
 import { invalidatePagePermissionCache } from "../../utils/pageAccess";
 import CIISLoader from "../../Loader/CIISLoader";
 import { collapseToCrmHubs, findCrmHubGroup, mergeHubPagePermissions } from "../../config/crmHubGroups";
 import {
   AssignmentIndOutlined,
+  Business,
   CalendarMonthOutlined,
   DeleteOutline,
   EditOutlined,
@@ -43,7 +43,6 @@ const PAYROLL_PERMISSION_ACTIONS = {
   "company-all-task": { view: "View", edit: "Edit Tasks", approve: "Approve Extensions", delete: "Delete" },
   "company-all-task-tasks": { view: "View", edit: "Edit Tasks", delete: "Delete" },
 };
-
 
 const ICON_MAP = {
   "emp-details": PersonOutline,
@@ -94,6 +93,41 @@ const ICON_MAP = {
   "change-password": LockOutlined,
 };
 
+const ICON_TONE_MAP = {
+  "emp-details": "blue",
+  "emp-leaves": "green",
+  "emp-assets": "amber",
+  "emp-attendance": "cyan",
+  department: "indigo",
+  JobRoleManagement: "violet",
+  "manage-groups": "blue",
+  "company-all-task": "indigo",
+  "task-management": "indigo",
+  "admin-task-create": "blue",
+  "company-assets": "cyan",
+  SidebarManagement: "violet",
+  "payroll-process": "teal",
+  "salary-component": "teal",
+  "salary-structure": "teal",
+  "salary-assignment": "teal",
+  "assign-salary": "teal",
+  payslip: "green",
+  "payroll-reports": "amber",
+  "client-plans": "violet",
+  "active-clients": "blue",
+};
+
+const AVATAR_GRADIENTS = [
+  "linear-gradient(135deg, #2563eb, #4f46e5)",
+  "linear-gradient(135deg, #f59e0b, #ea580c)",
+  "linear-gradient(135deg, #10b981, #0d9488)",
+  "linear-gradient(135deg, #8b5cf6, #6366f1)",
+  "linear-gradient(135deg, #ec4899, #be185d)",
+  "linear-gradient(135deg, #0284c7, #06b6d4)",
+];
+
+const DEFAULT_SCOPE = { branchIds: ["all"], departmentIds: ["all"] };
+
 const getRecordId = (value) => {
   if (!value) return "";
   if (typeof value === "object") {
@@ -122,15 +156,54 @@ const getRouteLeaf = (value) => normalizeAccessKey(value).split("/").filter(Bool
 const normalizeUserIds = (items = []) =>
   [...new Set((Array.isArray(items) ? items : []).map(getRecordId).filter(Boolean))];
 
+const getUserPrimaryBranchId = (user) =>
+  getRecordId(user?.branch) ||
+  getRecordId(user?.branchDetails) ||
+  (Array.isArray(user?.assignedBranches) ? getRecordId(user.assignedBranches[0]) : "");
+
+const getUserAssignedBranchIds = (user) =>
+  normalizeUserIds([
+    user?.branch,
+    user?.branchDetails,
+    ...(Array.isArray(user?.assignedBranches) ? user.assignedBranches : []),
+  ]);
+
+const areBranchIdListsEqual = (a = [], b = []) => {
+  const left = [...new Set(normalizeUserIds(a))].sort();
+  const right = [...new Set(normalizeUserIds(b))].sort();
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+};
+
+const getFixedPopoverCoords = (rect, width = 264, minBottomSpace = 220) => {
+  const openUp = window.innerHeight - rect.bottom < minBottomSpace && rect.top > minBottomSpace;
+  const alignRight = rect.left + width > window.innerWidth - 16;
+  return {
+    top: openUp ? "auto" : `${rect.bottom + 6}px`,
+    bottom: openUp ? `${window.innerHeight - rect.top + 6}px` : "auto",
+    left: alignRight ? "auto" : `${rect.left}px`,
+    right: alignRight ? `${window.innerWidth - rect.right}px` : "auto",
+  };
+};
+
 const normalizeScopeIds = (items = []) =>
   [...new Set((Array.isArray(items) ? items : []).map((item) => String(item).trim()).filter(Boolean))];
 
 const getUserLabel = (user) => user?.name || user?.fullName || user?.username || "Unnamed User";
+
 const getUserInitials = (user) => {
   const label = getUserLabel(user);
   const parts = label.split(" ").filter(Boolean);
   if (!parts.length) return "U";
   return parts.slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+};
+
+const getAvatarGradient = (seed) => {
+  const str = String(seed || "");
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  return AVATAR_GRADIENTS[Math.abs(hash) % AVATAR_GRADIENTS.length];
 };
 
 const getUserRoleText = (value) => {
@@ -158,13 +231,13 @@ const isCompanyEmployeeUser = (user) => {
 };
 
 const getPagePermissionMetric = (page) => ({
-  view: Number.isFinite(Number(page?.viewCount)) ? Number(page.viewCount) : normalizeUserIds(page?.viewUsers).length,
-  edit: Number.isFinite(Number(page?.editCount)) ? Number(page.editCount) : normalizeUserIds(page?.editUsers).length,
-  delete: Number.isFinite(Number(page?.deleteCount)) ? Number(page.deleteCount) : normalizeUserIds(page?.deleteUsers).length,
-  approve: Number.isFinite(Number(page?.approveCount)) ? Number(page.approveCount) : normalizeUserIds(page?.approvers).length,
-  generate: Number.isFinite(Number(page?.generateCount)) ? Number(page.generateCount) : normalizeUserIds(page?.generateUsers).length,
-  lock: Number.isFinite(Number(page?.lockCount)) ? Number(page.lockCount) : normalizeUserIds(page?.lockUsers).length,
-  unlock: Number.isFinite(Number(page?.unlockCount)) ? Number(page.unlockCount) : normalizeUserIds(page?.unlockUsers).length,
+  view: page?._detailsLoaded ? normalizeUserIds(page?.viewUsers).length : (Number.isFinite(Number(page?.viewCount)) ? Number(page.viewCount) : normalizeUserIds(page?.viewUsers).length),
+  edit: page?._detailsLoaded ? normalizeUserIds(page?.editUsers).length : (Number.isFinite(Number(page?.editCount)) ? Number(page.editCount) : normalizeUserIds(page?.editUsers).length),
+  delete: page?._detailsLoaded ? normalizeUserIds(page?.deleteUsers).length : (Number.isFinite(Number(page?.deleteCount)) ? Number(page.deleteCount) : normalizeUserIds(page?.deleteUsers).length),
+  approve: page?._detailsLoaded ? normalizeUserIds(page?.approvers).length : (Number.isFinite(Number(page?.approveCount)) ? Number(page.approveCount) : normalizeUserIds(page?.approvers).length),
+  generate: page?._detailsLoaded ? normalizeUserIds(page?.generateUsers).length : (Number.isFinite(Number(page?.generateCount)) ? Number(page.generateCount) : normalizeUserIds(page?.generateUsers).length),
+  lock: page?._detailsLoaded ? normalizeUserIds(page?.lockUsers).length : (Number.isFinite(Number(page?.lockCount)) ? Number(page.lockCount) : normalizeUserIds(page?.lockUsers).length),
+  unlock: page?._detailsLoaded ? normalizeUserIds(page?.unlockUsers).length : (Number.isFinite(Number(page?.unlockCount)) ? Number(page.unlockCount) : normalizeUserIds(page?.unlockUsers).length),
 });
 
 const getPageActionConfig = (page) => ({
@@ -212,32 +285,19 @@ const getPageAccessTypeOptions = (page) => {
   return options;
 };
 
-const getPageUserIdsForAccessType = (page, accessType) => {
-  if (!page) return [];
-  if (accessType === "approve") return normalizeUserIds(page.approvers);
-  if (accessType === "edit") return normalizeUserIds(page.editUsers);
-  if (accessType === "delete") return normalizeUserIds(page.deleteUsers);
-  if (accessType === "generate") return normalizeUserIds(page.generateUsers);
-  if (accessType === "lock") return normalizeUserIds(page.lockUsers);
-  if (accessType === "unlock") return normalizeUserIds(page.unlockUsers);
-  return normalizeUserIds(page.viewUsers);
+const getPageUserField = (accessType) => {
+  if (accessType === "approve") return "approvers";
+  if (accessType === "edit") return "editUsers";
+  if (accessType === "delete") return "deleteUsers";
+  if (accessType === "generate") return "generateUsers";
+  if (accessType === "lock") return "lockUsers";
+  if (accessType === "unlock") return "unlockUsers";
+  return "viewUsers";
 };
 
-const getPageScopeSummaryForAccessType = (page, accessType, branches = [], departments = []) => {
-  const scopes = Array.isArray(page?.userAccessScopes) ? page.userAccessScopes : [];
-  const scopeKey = accessType === "approve" ? "approve" : accessType;
-  const pageUserIds = new Set(getPageUserIdsForAccessType(page, scopeKey));
-
-  const summaries = scopes
-    .filter((scope) => String(scope?.accessType || "").trim().toLowerCase() === scopeKey)
-    .filter((scope) => {
-      const userId = getRecordId(scope?.user);
-      return !pageUserIds.size || pageUserIds.has(userId);
-    })
-    .map((scope) => getScopeSummary(scope, branches, departments));
-
-  if (!summaries.length) return "";
-  return [...new Set(summaries)].join(" | ");
+const getPageUserIdsForAccessType = (page, accessType) => {
+  if (!page) return [];
+  return normalizeUserIds(page[getPageUserField(accessType)]);
 };
 
 const getPageAccessScopeCategory = (page) => {
@@ -279,30 +339,11 @@ const getPermissionPatternLabel = (page) =>
 const getPermissionPatternTone = (page) =>
   page?.permissionPattern === "approveReject" ? "green" : "blue";
 
-const getActiveIdsForTab = (page, tab) => {
-  if (!page) return [];
-  if (tab === "generate") return normalizeUserIds(page.generateUsers);
-  if (tab === "lock") return normalizeUserIds(page.lockUsers);
-  if (tab === "unlock") return normalizeUserIds(page.unlockUsers);
-  if (tab === "approve") return normalizeUserIds(page.approvers);
-  if (page.permissionPattern === "approveReject") {
-    if (tab === "delete") return normalizeUserIds(page.deleteUsers);
-    return normalizeUserIds(page.viewUsers);
-  }
-
-  if (tab === "edit") return normalizeUserIds(page.editUsers);
-  if (tab === "delete") return normalizeUserIds(page.deleteUsers);
-  return normalizeUserIds(page.viewUsers);
-};
-
 const getPageTitleIcon = (pageKey) => ICON_MAP[pageKey] || DescriptionOutlined;
-const getAccessTypeIcon = (accessType) => {
-  if (accessType === "view") return VisibilityOutlined;
-  if (accessType === "delete") return DeleteOutline;
-  if (accessType === "approve") return ShieldOutlined;
-  if (accessType === "lock") return LockOutlined;
-  if (accessType === "unlock") return LockOpenOutlined;
-  return EditOutlined;
+
+const getPageIconTone = (page) => {
+  if (findCrmHubGroup(page)) return "violet";
+  return ICON_TONE_MAP[page?.pageKey] || "blue";
 };
 
 const getScopeLabel = (ids = [], options = [], fallback = "All") => {
@@ -317,11 +358,10 @@ const getScopeLabel = (ids = [], options = [], fallback = "All") => {
   return labels.length ? labels.join(", ") : fallback;
 };
 
-const getScopeSummary = (scope = {}, branches = [], departments = []) => {
-  const branchLabel = getScopeLabel(scope.branchIds, branches, "All Branches");
-  const departmentLabel = getScopeLabel(scope.departmentIds, departments, "All Departments");
-  return `${branchLabel} / ${departmentLabel}`;
-};
+const normalizeScopeValue = (scope = DEFAULT_SCOPE) => ({
+  branchIds: normalizeScopeIds(scope?.branchIds?.length ? scope.branchIds : ["all"]),
+  departmentIds: normalizeScopeIds(scope?.departmentIds?.length ? scope.departmentIds : ["all"]),
+});
 
 const getDepartmentBranchTokens = (department = {}) => [
   getRecordId(department?.branch),
@@ -348,32 +388,15 @@ const getDepartmentsForScopeBranches = (scope = {}, departments = [], branches =
   });
 };
 
-const DEFAULT_SCOPE = { branchIds: ["all"], departmentIds: ["all"] };
-
-const normalizeScopeValue = (scope = DEFAULT_SCOPE) => ({
-  branchIds: normalizeScopeIds(scope.branchIds || ["all"]),
-  departmentIds: normalizeScopeIds(scope.departmentIds || ["all"]),
-});
-
-const buildScopeMapByTab = (scopes = []) => {
-  const result = {
-    view: {},
-    edit: {},
-    delete: {},
-    approve: {},
-    generate: {},
-    lock: {},
-    unlock: {},
-  };
-
-  (Array.isArray(scopes) ? scopes : []).forEach((scope) => {
-    const accessType = String(scope?.accessType || "").trim().toLowerCase();
-    const userId = getRecordId(scope?.user);
-    if (!userId || !result[accessType]) return;
-    result[accessType][userId] = normalizeScopeValue(scope);
-  });
-
-  return result;
+const getUserPageScope = (page, userId) => {
+  const scopes = Array.isArray(page?.userAccessScopes) ? page.userAccessScopes : [];
+  const uid = String(userId || "").trim();
+  const userScopes = scopes.filter((scope) => getRecordId(scope?.user) === uid);
+  if (!userScopes.length) return DEFAULT_SCOPE;
+  const preferred =
+    userScopes.find((scope) => String(scope?.accessType || "").toLowerCase() === "view") ||
+    userScopes[0];
+  return normalizeScopeValue(preferred);
 };
 
 const getPageAccessKeys = (page) => {
@@ -399,17 +422,12 @@ const getRoleDisplayName = (value, jobRoleNameById) => {
   if (typeof value === "object") {
     return value.name || value.roleName || value.title || value.jobRoleName || "";
   }
-
   const raw = String(value).trim();
   return jobRoleNameById?.get(raw) || raw;
 };
 
 const getUserRoleTokens = (user, jobRoleNameById) => {
-  const rawValues = [
-    user?.jobRole,
-    user?.jobRoleName,
-  ];
-
+  const rawValues = [user?.jobRole, user?.jobRoleName];
   const tokens = new Set();
   rawValues.forEach((value) => {
     if (!value) return;
@@ -432,12 +450,10 @@ const getUserRoleTokens = (user, jobRoleNameById) => {
         });
       return;
     }
-
     tokens.add(normalizeRoleToken(value));
     const mapped = jobRoleNameById?.get(String(value).trim());
     if (mapped) tokens.add(normalizeRoleToken(mapped));
   });
-
   return [...tokens].filter(Boolean);
 };
 
@@ -445,7 +461,6 @@ const pageMatchesAccessKey = (pageKeys, accessKey) => {
   const normalized = normalizeAccessKey(accessKey);
   if (!normalized) return false;
   if (pageKeys.has(normalized)) return true;
-
   const leaf = getRouteLeaf(normalized);
   return Boolean(leaf && pageKeys.has(leaf));
 };
@@ -456,6 +471,8 @@ const normalizePage = (page) => ({
   path: page?.path || "",
   permissionPattern: page?.permissionPattern || "viewEdit",
   permissionActions: page?.permissionActions || PAYROLL_PERMISSION_ACTIONS[page?.pageKey] || null,
+  requiresExplicitGrant: page?.requiresExplicitGrant,
+  autoFullAccess: Boolean(page?.autoFullAccess),
   viewCount: Number.isFinite(Number(page?.viewCount)) ? Number(page.viewCount) : normalizeUserIds(page?.viewUsers || []).length,
   editCount: Number.isFinite(Number(page?.editCount)) ? Number(page.editCount) : normalizeUserIds(page?.editUsers || []).length,
   deleteCount: Number.isFinite(Number(page?.deleteCount)) ? Number(page.deleteCount) : normalizeUserIds(page?.deleteUsers || []).length,
@@ -488,13 +505,26 @@ const normalizePage = (page) => ({
   unlockUsers: normalizeUserIds(page?.unlockUsers || []),
 });
 
-const normalizeCatalogPages = (pages = []) => pages.map(entry => {
-  const page = normalizePage(entry);
-  return {
-    ...page,
-    permissionActions: page.permissionActions || PAYROLL_PERMISSION_ACTIONS[page.pageKey] || null,
-  };
-});
+const normalizeCatalogPages = (pages = []) =>
+  pages.map((entry) => {
+    const page = normalizePage(entry);
+    return {
+      ...page,
+      permissionActions: page.permissionActions || PAYROLL_PERMISSION_ACTIONS[page.pageKey] || null,
+    };
+  });
+
+const mergeCatalogWithAccess = (summaryPages = [], accessPages = []) => {
+  if (!Array.isArray(accessPages) || !accessPages.length) {
+    return normalizeCatalogPages(summaryPages);
+  }
+  const accessByKey = new Map(accessPages.map((p) => [p.pageKey, p]));
+  const merged = summaryPages.map((summary) => {
+    const full = accessByKey.get(summary.pageKey);
+    return full ? { ...summary, ...full, _detailsLoaded: true } : summary;
+  });
+  return normalizeCatalogPages(merged);
+};
 
 const readStoredJson = (key) => {
   try {
@@ -510,74 +540,484 @@ const getStoredCompanyId = () => {
   return String(company?._id || company?.id || company?.companyId || "").trim();
 };
 
+const getToggleColorClass = (actionKey) => {
+  if (actionKey === "view") return "is-green";
+  if (actionKey === "approve") return "is-violet";
+  if (actionKey === "delete") return "is-red";
+  if (actionKey === "generate" || actionKey === "lock" || actionKey === "unlock") return "is-amber";
+  return "is-blue";
+};
+
+const buildSavePayloadFromPage = (page) => {
+  const permissions = {
+    viewIds: normalizeUserIds(page.viewUsers),
+    editIds: normalizeUserIds(page.editUsers),
+    deleteIds: normalizeUserIds(page.deleteUsers),
+    approverIds: normalizeUserIds(page.approvers),
+    generateIds: normalizeUserIds(page.generateUsers),
+    lockIds: normalizeUserIds(page.lockUsers),
+    unlockIds: normalizeUserIds(page.unlockUsers),
+  };
+
+  const existingScopes = Array.isArray(page.userAccessScopes) ? page.userAccessScopes : [];
+  const scopeByTypeAndUser = new Map();
+  existingScopes.forEach((scope) => {
+    const type = String(scope?.accessType || "").trim().toLowerCase();
+    const uid = getRecordId(scope?.user);
+    if (type && uid) {
+      scopeByTypeAndUser.set(`${type}:${uid}`, normalizeScopeValue(scope));
+    }
+  });
+
+  const toScopeEntries = (accessType, ids) =>
+    normalizeUserIds(ids).map((id) => {
+      const scope =
+        scopeByTypeAndUser.get(`${accessType}:${id}`) ||
+        scopeByTypeAndUser.get(`view:${id}`) ||
+        DEFAULT_SCOPE;
+      return {
+        user: id,
+        accessType,
+        branchIds: scope.branchIds,
+        departmentIds: scope.departmentIds,
+      };
+    });
+
+  return {
+    viewUserIds: permissions.viewIds,
+    editUserIds: permissions.editIds,
+    deleteUserIds: permissions.deleteIds,
+    approverIds: permissions.approverIds,
+    generateUserIds: permissions.generateIds,
+    lockUserIds: permissions.lockIds,
+    unlockUserIds: permissions.unlockIds,
+    userAccessScopes: [
+      ...toScopeEntries("view", permissions.viewIds),
+      ...toScopeEntries("edit", permissions.editIds),
+      ...toScopeEntries("delete", permissions.deleteIds),
+      ...toScopeEntries("approve", permissions.approverIds),
+      ...toScopeEntries("generate", permissions.generateIds),
+      ...toScopeEntries("lock", permissions.lockIds),
+      ...toScopeEntries("unlock", permissions.unlockIds),
+    ],
+  };
+};
+
+// Applies a single user permission toggle on a Page object while enforcing the
+// PageManagement auto-view rule (granting any non-view action grants view).
+const applyUserToggleToPage = (page, userId, actionKey, nextEnabled) => {
+  const selectedIds = [String(userId)];
+  const nextPermissions = {
+    viewIds: normalizeUserIds(page.viewUsers),
+    editIds: normalizeUserIds(page.editUsers),
+    deleteIds: normalizeUserIds(page.deleteUsers),
+    approverIds: normalizeUserIds(page.approvers),
+    generateIds: normalizeUserIds(page.generateUsers),
+    lockIds: normalizeUserIds(page.lockUsers),
+    unlockIds: normalizeUserIds(page.unlockUsers),
+  };
+
+  const tabToStateKey = {
+    view: "viewIds",
+    edit: "editIds",
+    delete: "deleteIds",
+    approve: "approverIds",
+    generate: "generateIds",
+    lock: "lockIds",
+    unlock: "unlockIds",
+  };
+  const stateKey = tabToStateKey[actionKey] || "viewIds";
+
+  if (actionKey === "view" && !nextEnabled) {
+    Object.values(tabToStateKey).forEach((key) => {
+      nextPermissions[key] = nextPermissions[key].filter((id) => id !== selectedIds[0]);
+    });
+  } else {
+    const currentSet = new Set(nextPermissions[stateKey]);
+    if (nextEnabled) currentSet.add(selectedIds[0]);
+    else currentSet.delete(selectedIds[0]);
+    nextPermissions[stateKey] = [...currentSet];
+
+    if (actionKey !== "view" && nextEnabled) {
+      nextPermissions.viewIds = normalizeUserIds([...nextPermissions.viewIds, ...selectedIds]);
+    }
+  }
+
+  return normalizePage({
+    ...page,
+    _detailsLoaded: true,
+    viewUsers: nextPermissions.viewIds,
+    editUsers: nextPermissions.editIds,
+    deleteUsers: nextPermissions.deleteIds,
+    approvers: nextPermissions.approverIds,
+    generateUsers: nextPermissions.generateIds,
+    lockUsers: nextPermissions.lockIds,
+    unlockUsers: nextPermissions.unlockIds,
+  });
+};
+
+const applyUserScopeUpdateToPage = (page, userId, field, value, branches, departments) => {
+  const uid = String(userId);
+  const currentScope = getUserPageScope(page, uid);
+  const currentValues = normalizeScopeIds(currentScope[field] || ["all"]);
+  let nextValues;
+
+  if (value === "all") {
+    nextValues = ["all"];
+  } else {
+    const next = new Set(currentValues.filter((item) => item !== "all"));
+    if (next.has(value)) next.delete(value);
+    else next.add(value);
+    nextValues = [...next];
+    if (!nextValues.length) nextValues = ["all"];
+  }
+
+  const nextScope = {
+    ...currentScope,
+    [field]: nextValues,
+  };
+
+  if (field === "branchIds" && !nextValues.includes("all")) {
+    const availableDeptIds = new Set(
+      getDepartmentsForScopeBranches(nextScope, departments, branches).map(getRecordId).filter(Boolean)
+    );
+    const currentDeptIds = normalizeScopeIds(nextScope.departmentIds || ["all"]);
+    if (!currentDeptIds.includes("all")) {
+      const filteredDepts = currentDeptIds.filter((deptId) => availableDeptIds.has(deptId));
+      nextScope.departmentIds = filteredDepts.length ? filteredDepts : ["all"];
+    }
+  }
+
+  const accessTypes = getPageAccessTypeOptions(page).map((option) => option.value);
+  const otherScopes = (Array.isArray(page.userAccessScopes) ? page.userAccessScopes : []).filter(
+    (scope) => getRecordId(scope?.user) !== uid
+  );
+  const updatedUserScopes = accessTypes
+    .filter((type) => getPageUserIdsForAccessType(page, type).includes(uid))
+    .map((type) => ({
+      user: uid,
+      accessType: type,
+      branchIds: nextScope.branchIds,
+      departmentIds: nextScope.departmentIds,
+    }));
+
+  return normalizePage({
+    ...page,
+    _detailsLoaded: true,
+    userAccessScopes: [...otherScopes, ...updatedUserScopes],
+  });
+};
+
+const ChevronDownIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
+const OuterTogglePill = ({ label, checked, colorClass, onToggle, disabled }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    className={`pm-toggle-pill ${checked ? `is-on ${colorClass}` : ""}`}
+    onClick={onToggle}
+  >
+    <span className={`pm-switch ${checked ? `is-on ${colorClass}` : ""}`}>
+      <span className="pm-switch-thumb" />
+    </span>
+    <span className="pm-toggle-label">{label}</span>
+  </button>
+);
+
+const ScopeChipGroup = ({
+  popoverKey,
+  openPopoverKey,
+  setOpenPopoverKey,
+  scope,
+  branches,
+  departments,
+  onToggleScope,
+  disabled,
+}) => {
+  const [popoverCoords, setPopoverCoords] = useState(null);
+  const isBranchOpen = openPopoverKey === `${popoverKey}:branch`;
+  const isDeptOpen = openPopoverKey === `${popoverKey}:dept`;
+  const branchLabel = getScopeLabel(scope.branchIds, branches, "All Branches");
+  const deptLabel = getScopeLabel(scope.departmentIds, departments, "All Depts");
+  const branchScoped = !scope.branchIds.includes("all");
+  const deptScoped = !scope.departmentIds.includes("all");
+  const availableDepts = getDepartmentsForScopeBranches(scope, departments, branches);
+
+  const handleTogglePopover = (event, targetKey, isCurrentlyOpen) => {
+    if (isCurrentlyOpen) {
+      setOpenPopoverKey("");
+      return;
+    }
+    setPopoverCoords(getFixedPopoverCoords(event.currentTarget.getBoundingClientRect()));
+    setOpenPopoverKey(targetKey);
+  };
+
+  return (
+    <div className="pm-scope-chip-group" onClick={(event) => event.stopPropagation()}>
+      <div className="pm-scope-popover-anchor">
+        <button
+          type="button"
+          disabled={disabled}
+          className={`pm-scope-select-pill ${branchScoped ? "is-active" : ""}`}
+          onClick={(event) => handleTogglePopover(event, `${popoverKey}:branch`, isBranchOpen)}
+          title={`Branches: ${branchLabel}`}
+        >
+          <span className="pm-scope-text">{branchLabel}</span>
+          <ChevronDownIcon />
+        </button>
+
+        {isBranchOpen && popoverCoords && (
+          <div className="pm-scope-popover" style={popoverCoords}>
+            <div className="pm-scope-popover-title">Select Branches</div>
+            <div className="pm-scope-chip-wrap">
+              <button
+                type="button"
+                className={`pm-scope-chip ${scope.branchIds.includes("all") ? "is-active" : ""}`}
+                onClick={() => onToggleScope("branchIds", "all")}
+              >
+                All Branches
+              </button>
+              {branches.map((branch) => {
+                const id = getRecordId(branch);
+                const selected = scope.branchIds.includes(id);
+                return (
+                  <button
+                    key={id || branch?.name}
+                    type="button"
+                    className={`pm-scope-chip ${selected ? "is-active" : ""}`}
+                    onClick={() => onToggleScope("branchIds", id)}
+                  >
+                    {branch?.name || branch?.branchCode || "Branch"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="pm-scope-popover-anchor">
+        <button
+          type="button"
+          disabled={disabled}
+          className={`pm-scope-select-pill ${deptScoped ? "is-active" : ""}`}
+          onClick={(event) => handleTogglePopover(event, `${popoverKey}:dept`, isDeptOpen)}
+          title={`Departments: ${deptLabel}`}
+        >
+          <span className="pm-scope-text">{deptLabel}</span>
+          <ChevronDownIcon />
+        </button>
+
+        {isDeptOpen && popoverCoords && (
+          <div className="pm-scope-popover" style={popoverCoords}>
+            <div className="pm-scope-popover-title">Select Departments</div>
+            <div className="pm-scope-chip-wrap">
+              <button
+                type="button"
+                className={`pm-scope-chip ${scope.departmentIds.includes("all") ? "is-active" : ""}`}
+                onClick={() => onToggleScope("departmentIds", "all")}
+              >
+                All Depts
+              </button>
+              {availableDepts.map((dept) => {
+                const id = getRecordId(dept);
+                const selected = scope.departmentIds.includes(id);
+                return (
+                  <button
+                    key={id || dept?.name}
+                    type="button"
+                    className={`pm-scope-chip ${selected ? "is-active" : ""}`}
+                    onClick={() => onToggleScope("departmentIds", id)}
+                  >
+                    {dept?.name || dept?.departmentName || "Department"}
+                  </button>
+                );
+              })}
+              {!availableDepts.length && (
+                <span className="pm-scope-empty">No departments for selected branch.</span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const BranchAssignChip = ({
+  popoverKey,
+  openPopoverKey,
+  setOpenPopoverKey,
+  user,
+  assignedBranchIds,
+  primaryBranchId,
+  branches,
+  branchSummaryLabel,
+  isDirty,
+  saving,
+  onToggleBranch,
+  onSaveBranches,
+  onResetBranches,
+}) => {
+  const [popoverCoords, setPopoverCoords] = useState(null);
+  const isOpen = openPopoverKey === popoverKey;
+
+  const handleToggle = (event) => {
+    if (isOpen) {
+      setOpenPopoverKey("");
+      return;
+    }
+    setPopoverCoords(getFixedPopoverCoords(event.currentTarget.getBoundingClientRect(), 296, 250));
+    setOpenPopoverKey(popoverKey);
+  };
+
+  return (
+    <div className="pm-scope-popover-anchor" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        disabled={!user || !branches.length}
+        className={`pm-branch-assign-pill ${isDirty ? "is-dirty" : ""}`}
+        onClick={handleToggle}
+        title="Assign branches to this employee"
+      >
+        <Business className="pm-branch-assign-icon" />
+        <span>
+          Branches: <strong>{branchSummaryLabel}</strong>
+        </span>
+        {isDirty && <span className="pm-dirty-dot" title="Unsaved branch edits" />}
+        <ChevronDownIcon />
+      </button>
+
+      {isOpen && popoverCoords && (
+        <div className="pm-scope-popover pm-branch-assign-popover" style={popoverCoords}>
+          <div className="pm-branch-popover-head">
+            <span className="pm-scope-popover-title" style={{ marginBottom: 0 }}>
+              Assign Employee Branches
+            </span>
+            <span className="pm-branch-popover-count">{assignedBranchIds.length} selected</span>
+          </div>
+          <p className="pm-branch-popover-hint">
+            Select branches this employee belongs to. Existing home branch stays primary unless removed.
+          </p>
+          <div className="pm-scope-chip-wrap">
+            {branches.map((branch) => {
+              const id = getRecordId(branch);
+              const selected = assignedBranchIds.includes(id);
+              const isHome = id && id === primaryBranchId;
+              return (
+                <button
+                  key={id || branch?.name}
+                  type="button"
+                  className={`pm-scope-chip ${selected ? "is-active" : ""}`}
+                  onClick={() => onToggleBranch(id)}
+                >
+                  {branch?.name || branch?.branchCode || "Branch"}
+                  {isHome ? " · Home" : ""}
+                </button>
+              );
+            })}
+            {!branches.length && <span className="pm-scope-empty">No company branches found.</span>}
+          </div>
+          <div className="pm-branch-popover-foot">
+            {isDirty && (
+              <button
+                type="button"
+                className="pm-outline-btn pm-btn-xs"
+                onClick={onResetBranches}
+                disabled={saving}
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              className="pm-primary-btn pm-btn-xs"
+              onClick={onSaveBranches}
+              disabled={saving || !isDirty}
+            >
+              {saving ? "Saving..." : "Save Branches"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const PageManagement = () => {
   const [pages, setPages] = useState([]);
+  const [draftPagesByKey, setDraftPagesByKey] = useState({});
+  const [draftAssignedBranchesByUserId, setDraftAssignedBranchesByUserId] = useState({});
   const [users, setUsers] = useState([]);
   const [jobRoles, setJobRoles] = useState([]);
   const [sidebarConfigs, setSidebarConfigs] = useState([]);
   const [branches, setBranches] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [selectedPageKey, setSelectedPageKey] = useState("emp-details");
-  const [activeTab, setActiveTab] = useState("view");
+
+  const [viewMode, setViewMode] = useState("pages"); // "pages" | "employee"
+  const [selectedPageKey, setSelectedPageKey] = useState("emp-leaves");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+
   const [pageSearch, setPageSearch] = useState("");
   const [permissionTypeFilter, setPermissionTypeFilter] = useState("all");
   const [accessScopeFilter, setAccessScopeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [draftPermissions, setDraftPermissions] = useState({
-    viewIds: [],
-    editIds: [],
-    deleteIds: [],
-    approverIds: [],
-    generateIds: [],
-    lockIds: [],
-    unlockIds: [],
-  });
-  const [draftScopes, setDraftScopes] = useState({
-    view: { branchIds: ["all"], departmentIds: ["all"] },
-    edit: { branchIds: ["all"], departmentIds: ["all"] },
-    delete: { branchIds: ["all"], departmentIds: ["all"] },
-    approve: { branchIds: ["all"], departmentIds: ["all"] },
-    generate: { branchIds: ["all"], departmentIds: ["all"] },
-    lock: { branchIds: ["all"], departmentIds: ["all"] },
-    unlock: { branchIds: ["all"], departmentIds: ["all"] },
-  });
-  const [draftUserScopes, setDraftUserScopes] = useState({
-    view: {},
-    edit: {},
-    delete: {},
-    approve: {},
-    generate: {},
-    lock: {},
-    unlock: {},
-  });
+  const [userSearch, setUserSearch] = useState("");
+  const [showAllRoles, setShowAllRoles] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
-  const [addUsersOpen, setAddUsersOpen] = useState(false);
-  const [summaryModal, setSummaryModal] = useState({
-    open: false,
-    pageKey: "",
-    accessType: "view",
-  });
-  const [candidateSearch, setCandidateSearch] = useState("");
-  const [candidateSelection, setCandidateSelection] = useState(new Set());
-  const [candidateUserScopes, setCandidateUserScopes] = useState({});
   const [detailLoadingKey, setDetailLoadingKey] = useState("");
   const [editorContextLoaded, setEditorContextLoaded] = useState(false);
+
+  const [openScopePopover, setOpenScopePopover] = useState("");
+  const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
+  const [employeePickerSearch, setEmployeePickerSearch] = useState("");
+  const pickerRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (
+        openScopePopover &&
+        !event.target?.closest?.(".pm-scope-popover, .pm-scope-select-pill, .pm-branch-assign-pill")
+      ) {
+        setOpenScopePopover("");
+      }
+      if (employeePickerOpen && pickerRef.current && !pickerRef.current.contains(event.target)) {
+        setEmployeePickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [openScopePopover, employeePickerOpen]);
 
   const loadData = async () => {
     setLoading(true);
     setMessage(null);
     try {
-      const pagesRes = await axios.get("/page-permissions/pages", {noCache: true});
+      const pagesRes = await axios.get("/page-permissions/pages", {
+        params: { includeAccess: true },
+        noCache: true,
+      });
 
-      const loadedPages = pagesRes.data?.pages || [];
-      const normalizedPages = normalizeCatalogPages(loadedPages);
+      const summaryPages = pagesRes.data?.pages || [];
+      const accessPages = pagesRes.data?.accessPages || [];
+      const normalizedPages = mergeCatalogWithAccess(summaryPages, accessPages);
 
       setPages(normalizedPages);
+      setDraftPagesByKey({});
 
-      const currentPage = normalizedPages.find((page) => page.pageKey === selectedPageKey) || normalizedPages[0];
-      setSelectedPageKey(currentPage?.pageKey || normalizedPages[0]?.pageKey || "emp-details");
+      const currentPage =
+        normalizedPages.find((page) => page.pageKey === selectedPageKey) ||
+        normalizedPages[0];
+      setSelectedPageKey(currentPage?.pageKey || "emp-details");
     } catch (error) {
       console.error("Failed to load page management data:", error);
       setPages([]);
@@ -587,86 +1027,96 @@ const PageManagement = () => {
     }
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const selectedPage = useMemo(
-    () => pages.find((page) => page.pageKey === selectedPageKey) || pages[0] || null,
-    [pages, selectedPageKey]
-  );
-
-  const applyDraftFromPage = (page) => {
-    setDraftPermissions({
-      viewIds: normalizeUserIds(page.viewUsers),
-      editIds: normalizeUserIds(page.editUsers),
-      deleteIds: normalizeUserIds(page.deleteUsers),
-      approverIds: normalizeUserIds(page.approvers),
-      generateIds: normalizeUserIds(page.generateUsers),
-      lockIds: normalizeUserIds(page.lockUsers),
-      unlockIds: normalizeUserIds(page.unlockUsers),
-    });
-    const scopeByTab = { view: { branchIds: ["all"], departmentIds: ["all"] }, edit: { branchIds: ["all"], departmentIds: ["all"] }, delete: { branchIds: ["all"], departmentIds: ["all"] }, approve: { branchIds: ["all"], departmentIds: ["all"] }, generate: { branchIds: ["all"], departmentIds: ["all"] }, lock: { branchIds: ["all"], departmentIds: ["all"] }, unlock: { branchIds: ["all"], departmentIds: ["all"] } };
-    (Array.isArray(page.userAccessScopes) ? page.userAccessScopes : []).forEach((scope) => {
-      const accessType = String(scope?.accessType || "").trim().toLowerCase();
-      if (!["view", "edit", "delete", "approve", "generate", "lock", "unlock"].includes(accessType)) return;
-      if (!scopeByTab[accessType] || scopeByTab[accessType].branchIds[0] !== "all") return;
-      scopeByTab[accessType] = {
-        branchIds: normalizeScopeIds(scope.branchIds || ["all"]),
-        departmentIds: normalizeScopeIds(scope.departmentIds || ["all"]),
-      };
-    });
-    setDraftScopes(scopeByTab);
-    setDraftUserScopes(buildScopeMapByTab(page.userAccessScopes));
-    setCandidateSearch("");
-  };
-
   const ensureEditorContext = async () => {
     if (editorContextLoaded) return;
     const companyId = getStoredCompanyId();
-    const [contextRes, jobRolesRes, sidebarConfigsRes] = await Promise.all([
-      axios.get("/page-permissions/data-visibility/context").catch(async (error) => {
-        if (error?.response?.status !== 404) throw error;
-
-        const [usersRes, branchesRes, departmentsRes] = await Promise.all([
-          companyId ? axios.get("/users/company-users", { params: { companyId, limit: 250 } }) : Promise.resolve({ data: {} }),
-          companyId ? axios.get(`/branches/company/${companyId}`).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
-          companyId ? axios.get("/departments", { params: { company: companyId } }).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
-        ]);
-
-        return {
-          data: {
-            context: {
-              users: usersRes.data?.users || usersRes.data?.message?.users || [],
-              branches: branchesRes.data?.branches || branchesRes.data?.data || [],
-              departments: departmentsRes.data?.departments || departmentsRes.data?.data || [],
+    try {
+      const [contextRes, jobRolesRes, sidebarConfigsRes] = await Promise.all([
+        axios.get("/page-permissions/data-visibility/context").catch(async (error) => {
+          if (error?.response?.status !== 404) throw error;
+          const [usersRes, branchesRes, departmentsRes] = await Promise.all([
+            companyId ? axios.get("/users/company-users", { params: { companyId, limit: 250 } }) : Promise.resolve({ data: {} }),
+            companyId ? axios.get(`/branches/company/${companyId}`).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
+            companyId ? axios.get("/departments", { params: { company: companyId } }).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
+          ]);
+          return {
+            data: {
+              context: {
+                users: usersRes.data?.users || usersRes.data?.message?.users || [],
+                branches: branchesRes.data?.branches || branchesRes.data?.data || [],
+                departments: departmentsRes.data?.departments || departmentsRes.data?.data || [],
+              },
             },
-          },
-        };
-      }),
-      axios.get("/job-roles", companyId ? { params: { company: companyId } } : undefined).catch(() => ({ data: {} })),
-      companyId
-        ? axios.get("/sidebar", { params: { companyId } }).catch(() => ({ data: { data: [] } }))
-        : Promise.resolve({ data: { data: [] } }),
-    ]);
-    const loadedContext = contextRes.data?.context || {};
-    const loadedJobRoles = Array.isArray(jobRolesRes.data?.jobRoles)
-      ? jobRolesRes.data.jobRoles
-      : Array.isArray(jobRolesRes.data?.data)
-        ? jobRolesRes.data.data
-        : Array.isArray(jobRolesRes.data)
-          ? jobRolesRes.data
-          : [];
-    setUsers(Array.isArray(loadedContext.users) ? loadedContext.users.filter(isCompanyEmployeeUser) : []);
-    setJobRoles(loadedJobRoles);
-    setSidebarConfigs(Array.isArray(sidebarConfigsRes.data?.data) ? sidebarConfigsRes.data.data : []);
-    setBranches(Array.isArray(loadedContext.branches) ? loadedContext.branches : []);
-    setDepartments(Array.isArray(loadedContext.departments) ? loadedContext.departments : []);
-    setEditorContextLoaded(true);
+          };
+        }),
+        axios.get("/job-roles", companyId ? { params: { company: companyId } } : undefined).catch(() => ({ data: {} })),
+        companyId
+          ? axios.get("/sidebar", { params: { companyId } }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+      ]);
+
+      const loadedContext = contextRes.data?.context || {};
+      const loadedJobRoles = Array.isArray(jobRolesRes.data?.jobRoles)
+        ? jobRolesRes.data.jobRoles
+        : Array.isArray(jobRolesRes.data?.data)
+          ? jobRolesRes.data.data
+          : Array.isArray(jobRolesRes.data)
+            ? jobRolesRes.data
+            : [];
+
+      const loadedUsers = Array.isArray(loadedContext.users)
+        ? loadedContext.users.filter(isCompanyEmployeeUser)
+        : [];
+      setUsers(loadedUsers);
+      setJobRoles(loadedJobRoles);
+      setSidebarConfigs(Array.isArray(sidebarConfigsRes.data?.data) ? sidebarConfigsRes.data.data : []);
+      setBranches(Array.isArray(loadedContext.branches) ? loadedContext.branches : []);
+      setDepartments(Array.isArray(loadedContext.departments) ? loadedContext.departments : []);
+      setEditorContextLoaded(true);
+
+      if (loadedUsers.length && !selectedEmployeeId) {
+        setSelectedEmployeeId(getRecordId(loadedUsers[0]));
+      }
+    } catch (error) {
+      console.error("Failed to load editor context:", error);
+    }
   };
 
-  // For a CRM hub, the editor shows everyone who can open any page of the hub,
-  // so saving never takes a page away from someone who had it before.
+  useEffect(() => {
+    loadData();
+    ensureEditorContext();
+  }, []);
+
+  const workingPages = useMemo(
+    () => pages.map((page) => draftPagesByKey[page.pageKey] || page),
+    [draftPagesByKey, pages]
+  );
+
+  const dirtyPageKeys = useMemo(() => Object.keys(draftPagesByKey), [draftPagesByKey]);
+  const dirtyBranchUserIds = useMemo(
+    () => Object.keys(draftAssignedBranchesByUserId),
+    [draftAssignedBranchesByUserId]
+  );
+  const totalDirtyCount = dirtyPageKeys.length + dirtyBranchUserIds.length;
+
+  const ensureSinglePageDetails = async (page) => {
+    if (!page) return null;
+    if (page._detailsLoaded) return page;
+    setDetailLoadingKey(page.pageKey);
+    try {
+      const res = await axios.get("/page-permissions/by-path", { params: { path: page.path }, noCache: true });
+      if (res.data?.page?.entitled === false) {
+        setPages((previous) => previous.filter((item) => item.pageKey !== page.pageKey));
+        return null;
+      }
+      const detailedPage = normalizePage({ ...page, ...(res.data?.page || {}), _detailsLoaded: true });
+      setPages((prev) => prev.map((item) => (item.pageKey === detailedPage.pageKey ? { ...item, ...detailedPage } : item)));
+      return detailedPage;
+    } finally {
+      setDetailLoadingKey("");
+    }
+  };
+
   const ensurePageDetails = async (page) => {
     const detailed = await ensureSinglePageDetails(page);
     if (!detailed) return detailed;
@@ -680,63 +1130,21 @@ const PageManagement = () => {
     return { ...mergeHubPagePermissions(detailed, loadedMates), _detailsLoaded: true };
   };
 
-  const ensureSinglePageDetails = async (page) => {
-    if (!page) return null;
-    if (page._detailsLoaded) return page;
-    setDetailLoadingKey(page.pageKey);
-    try {
-      const res = await axios.get("/page-permissions/by-path", { params: { path: page.path }, noCache: true });
-      if (res.data?.page?.entitled === false) {
-        setPages(previous => previous.filter(item => item.pageKey !== page.pageKey));
-        return null;
-      }
-      const detailedPage = normalizePage({ ...page, ...(res.data?.page || {}), _detailsLoaded: true });
-      setPages((prev) => prev.map((item) => (item.pageKey === detailedPage.pageKey ? { ...item, ...detailedPage } : item)));
-      return detailedPage;
-    } finally {
-      setDetailLoadingKey("");
-    }
-  };
+  const selectedPage = useMemo(
+    () => workingPages.find((page) => page.pageKey === selectedPageKey) || workingPages[0] || null,
+    [selectedPageKey, workingPages]
+  );
 
   useEffect(() => {
-    if (!selectedPage) return;
-    // The access dialog picks its own tab and ticks that tab's users; switching
-    // to "view" here while it opens left existing users unticked, and saving
-    // then removed them.
-    if (!addUsersOpen) setActiveTab("view");
-    if (findCrmHubGroup(selectedPage)) {
-      let active = true;
-      ensurePageDetails(selectedPage).then((merged) => {
-        if (active && merged) applyDraftFromPage(merged);
-      });
-      return () => {
-        active = false;
-      };
-    }
-    if (selectedPage._detailsLoaded) {
-      applyDraftFromPage(selectedPage);
-    }
-    return undefined;
+    if (!selectedPage || selectedPage._detailsLoaded) return;
+    ensurePageDetails(selectedPage).catch((err) => {
+      console.error("Failed to hydrate page details:", err);
+    });
   }, [selectedPage?.pageKey]);
-
-  useEffect(() => {
-    const availableTabs = getPageAccessTypeOptions(selectedPage).map((option) => option.value);
-    if (availableTabs.length && !availableTabs.includes(activeTab)) {
-      setActiveTab(availableTabs[0]);
-    }
-  }, [activeTab, selectedPage]);
-
-  useEffect(() => {
-    if (selectedPage?.pageKey === "payroll-process") return;
-    const validTabs = getPageAccessTypeOptions(selectedPage).map((option) => option.value);
-    if (validTabs.length && !validTabs.includes(activeTab)) {
-      setActiveTab(validTabs[0]);
-    }
-  }, [activeTab, selectedPage]);
 
   const filteredPages = useMemo(() => {
     const query = pageSearch.trim().toLowerCase();
-    return pages.filter((page) => {
+    return workingPages.filter((page) => {
       const searchMatch = !query || `${page.name} ${page.path} ${page.pageKey}`.toLowerCase().includes(query);
       const permissionMatch = permissionTypeFilter === "all" || page.permissionPattern === permissionTypeFilter;
       const accessScopeKey = accessScopeFilter === "all-users" ? "all" : accessScopeFilter;
@@ -744,10 +1152,8 @@ const PageManagement = () => {
       const statusMatch = statusFilter === "all" || getPageStatusLabel(page).toLowerCase() === statusFilter;
       return searchMatch && permissionMatch && accessScopeMatch && statusMatch;
     });
-  }, [accessScopeFilter, pageSearch, pages, permissionTypeFilter, statusFilter]);
+  }, [accessScopeFilter, pageSearch, permissionTypeFilter, statusFilter, workingPages]);
 
-  // CRM pages are listed as their hubs, like the sidebar. A hub row opens its
-  // first page; saving copies the same permissions to every page of the hub.
   const visiblePages = useMemo(
     () => collapseToCrmHubs(filteredPages, (page) => page.pageKey),
     [filteredPages]
@@ -756,7 +1162,7 @@ const PageManagement = () => {
   const getHubPages = (page) => {
     const group = findCrmHubGroup(page);
     if (!group) return null;
-    return pages.filter((item) => findCrmHubGroup(item)?.key === group.key);
+    return workingPages.filter((item) => findCrmHubGroup(item)?.key === group.key);
   };
 
   const getHubLabel = (group) => `${group.category === "admin-telecaller" ? "Telecaller" : "CRM"} · ${group.name}`;
@@ -770,12 +1176,29 @@ const PageManagement = () => {
     jobRoles.forEach((role) => {
       const id = getRecordId(role);
       const name = role?.name || role?.roleName || role?.title || role?.jobRoleName || "";
-      if (id && name) {
-        map.set(id, name);
-      }
+      if (id && name) map.set(id, name);
     });
     return map;
   }, [jobRoles]);
+
+  const branchById = useMemo(() => {
+    const map = new Map();
+    branches.forEach((branch) => {
+      const id = getRecordId(branch);
+      if (id) map.set(id, branch);
+    });
+    return map;
+  }, [branches]);
+
+  const branchNameById = useMemo(() => {
+    const map = new Map();
+    branches.forEach((branch) => {
+      const id = getRecordId(branch);
+      const name = branch?.name || branch?.branchCode || "";
+      if (id && name) map.set(id, name);
+    });
+    return map;
+  }, [branches]);
 
   const usersById = useMemo(() => {
     const map = new Map();
@@ -786,145 +1209,137 @@ const PageManagement = () => {
     return map;
   }, [users]);
 
-  const selectedPageAccessKeys = useMemo(() => getPageAccessKeys(selectedPage), [selectedPage]);
-  const selectedSidebarConfigs = useMemo(() => {
-    if (!selectedPage || !selectedPageAccessKeys.size) return [];
-    return sidebarConfigs.filter((config) => (
-      Array.isArray(config?.menuItems) &&
-      config.menuItems.some((item) => pageMatchesAccessKey(selectedPageAccessKeys, item?.id || item?.path || item?.name))
-    ));
-  }, [selectedPage, selectedPageAccessKeys, sidebarConfigs]);
+  const getUserDisplayRole = (user) => {
+    const rawRole = getUserRoleText(user?.jobRole) || user?.jobRoleName || user?.companyRole || user?.role || "Employee";
+    return jobRoleNameById.get(rawRole) || rawRole;
+  };
 
-  const selectedPageRoleNames = useMemo(() => {
-    const fromSidebarConfigs = selectedSidebarConfigs
-      .flatMap((config) => {
-        const displayName = getRoleDisplayName(config?.role, jobRoleNameById);
-        return displayName ? [String(displayName).trim()] : [];
-      })
+  const getUserEffectiveBranchIds = (user) => {
+    const uid = getRecordId(user);
+    return uid && draftAssignedBranchesByUserId[uid]
+      ? draftAssignedBranchesByUserId[uid]
+      : getUserAssignedBranchIds(user);
+  };
+
+  const getUserEffectivePrimaryBranchId = (user) => {
+    const assignedIds = getUserEffectiveBranchIds(user);
+    const currentPrimary = getUserPrimaryBranchId(user);
+    return assignedIds.includes(currentPrimary) ? currentPrimary : (assignedIds[0] || currentPrimary);
+  };
+
+  const getUserBranchName = (user) => {
+    const assignedIds = getUserEffectiveBranchIds(user);
+    const primaryId = getUserEffectivePrimaryBranchId(user);
+    const primaryName =
+      branchNameById.get(primaryId) || user?.branch?.name || user?.branchCode || "All Branches";
+    return assignedIds.length > 1 ? `${primaryName} (+${assignedIds.length - 1})` : primaryName;
+  };
+
+  const getUserBranchesDetailedLabel = (user) => {
+    const assignedIds = getUserEffectiveBranchIds(user);
+    if (!assignedIds.length) return getUserBranchName(user);
+    const names = assignedIds
+      .map((id) => branchNameById.get(id))
       .filter(Boolean);
+    if (!names.length) return getUserBranchName(user);
+    return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
+  };
 
-    if (fromSidebarConfigs.length > 0) {
-      return [...new Set(fromSidebarConfigs)];
-    }
+  const getSidebarRolesForPage = (page) => {
+    if (!page) return [];
+    const keys = getPageAccessKeys(page);
+    const matchedConfigs = sidebarConfigs.filter(
+      (config) =>
+        Array.isArray(config?.menuItems) &&
+        config.menuItems.some((item) => pageMatchesAccessKey(keys, item?.id || item?.path || item?.name))
+    );
+    const fromSidebar = matchedConfigs
+      .map((config) => getRoleDisplayName(config?.role, jobRoleNameById))
+      .map((value) => String(value || "").trim())
+      .filter(Boolean);
+    if (fromSidebar.length) return [...new Set(fromSidebar)];
 
-    if (!selectedPage) return [];
-
-    const fromPageFields = [
-      selectedPage.jobRole,
-      ...(Array.isArray(selectedPage.jobRoles) ? selectedPage.jobRoles : []),
-      ...(Array.isArray(selectedPage.accessRoles) ? selectedPage.accessRoles : []),
+    const fromPage = [
+      page.jobRole,
+      ...(Array.isArray(page.jobRoles) ? page.jobRoles : []),
+      ...(Array.isArray(page.accessRoles) ? page.accessRoles : []),
     ]
       .map((value) => getRoleDisplayName(value, jobRoleNameById))
       .map((value) => String(value || "").trim())
       .filter(Boolean);
+    return [...new Set(fromPage)];
+  };
 
-    return [...new Set(fromPageFields)];
-  }, [jobRoleNameById, selectedPage, selectedSidebarConfigs]);
+  const selectedPageRoleNames = useMemo(
+    () => getSidebarRolesForPage(selectedPage),
+    [jobRoleNameById, selectedPage, sidebarConfigs]
+  );
 
   const selectedPageRoleTokenSet = useMemo(
     () => new Set(selectedPageRoleNames.map(normalizeRoleToken).filter(Boolean)),
     [selectedPageRoleNames]
   );
 
-  const getActiveScopeKey = () => {
-    if (["generate", "lock", "unlock", "approve"].includes(activeTab)) return activeTab;
-    if (selectedPage?.permissionPattern === "approveReject") {
-      if (activeTab === "delete") return "delete";
-      return "view";
-    }
-
-    if (activeTab === "edit") return "edit";
-    if (activeTab === "delete") return "delete";
-    return "view";
-  };
-
-  // Granting Asset Management must not depend on a role already having the
-  // page in its sidebar; that would prevent granting it to a new role.
-  const isAssetManagementPage = ['company-assets', 'companyassets', 'asset-management']
-    .includes(getRouteLeaf(selectedPage?.pageKey || selectedPage?.path));
+  const isAssetManagementPage = ["company-assets", "companyassets", "asset-management"].includes(
+    getRouteLeaf(selectedPage?.pageKey || selectedPage?.path)
+  );
   const isRoleScopedPage = !isAssetManagementPage && selectedPageRoleTokenSet.size > 0;
-  const isUserVisibleForSelectedPage = (user) => {
-    if (!isCompanyEmployeeUser(user)) return false;
 
-    // Always show Super Admin / Owner regardless of page role scoping
-    if (
-      user?.companyRole === "Super Admin" ||
-      user?.companyRole === "Owner" ||
-      user?.role === "Super Admin"
-    ) {
-      return true;
-    }
+  const inspectorUsers = useMemo(() => {
+    if (!selectedPage) return [];
+    const assignedIds = new Set([
+      ...normalizeUserIds(selectedPage.viewUsers),
+      ...normalizeUserIds(selectedPage.editUsers),
+      ...normalizeUserIds(selectedPage.deleteUsers),
+      ...normalizeUserIds(selectedPage.approvers),
+      ...normalizeUserIds(selectedPage.generateUsers),
+      ...normalizeUserIds(selectedPage.lockUsers),
+      ...normalizeUserIds(selectedPage.unlockUsers),
+    ]);
+    const query = userSearch.trim().toLowerCase();
 
-    if (!isRoleScopedPage) return true;
-    const userTokens = getUserRoleTokens(user, jobRoleNameById);
-    return userTokens.some((token) => selectedPageRoleTokenSet.has(token));
-  };
+    return users
+      .filter((user) => {
+        if (!isCompanyEmployeeUser(user)) return false;
+        const uid = getRecordId(user);
+        const isAssigned = assignedIds.has(uid);
+        const isAdmin = ["super_admin", "owner", "company_owner"].includes(normalizeRoleToken(user?.companyRole || user?.role));
+        const roleMatch = !isRoleScopedPage || showAllRoles || isAdmin || getUserRoleTokens(user, jobRoleNameById).some((t) => selectedPageRoleTokenSet.has(t));
+        if (!isAssigned && !roleMatch) return false;
+        if (!query) return true;
+        return `${getUserLabel(user)} ${user?.email || ""} ${getUserDisplayRole(user)} ${getUserBranchName(user)}`
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort((a, b) => {
+        const aGranted = assignedIds.has(getRecordId(a));
+        const bGranted = assignedIds.has(getRecordId(b));
+        if (aGranted !== bGranted) return aGranted ? -1 : 1;
+        return getUserLabel(a).localeCompare(getUserLabel(b));
+      });
+  }, [isRoleScopedPage, jobRoleNameById, selectedPage, selectedPageRoleTokenSet, showAllRoles, userSearch, users]);
 
-  const activeIds = useMemo(() => getActiveIdsForTab(
-    {
-      ...selectedPage,
-      viewUsers: draftPermissions.viewIds,
-      editUsers: draftPermissions.editIds,
-      deleteUsers: draftPermissions.deleteIds,
-      approvers: draftPermissions.approverIds,
-      generateUsers: draftPermissions.generateIds,
-      lockUsers: draftPermissions.lockIds,
-      unlockUsers: draftPermissions.unlockIds,
-    },
-    activeTab
-  ), [activeTab, draftPermissions, selectedPage]);
-
-  const visibleUsers = useMemo(
-    () => users.filter((user) => isUserVisibleForSelectedPage(user)),
-    [jobRoleNameById, isRoleScopedPage, selectedPageRoleTokenSet, users]
+  const selectedEmployee = useMemo(
+    () => usersById.get(selectedEmployeeId) || users[0] || null,
+    [selectedEmployeeId, users, usersById]
   );
 
-  const activeUserIdSet = useMemo(() => new Set(activeIds), [activeIds]);
-  // The role filter only narrows who is suggested. Anyone already holding any
-  // access to the page, or ticked now, is always listed: otherwise the list
-  // counted users the dialog never showed, and they could not be removed.
-  const assignedUserIdSet = useMemo(() => new Set([
-    ...draftPermissions.viewIds,
-    ...draftPermissions.editIds,
-    ...draftPermissions.deleteIds,
-    ...draftPermissions.approverIds,
-    ...draftPermissions.generateIds,
-    ...draftPermissions.lockIds,
-    ...draftPermissions.unlockIds,
-    ...candidateSelection,
-  ]), [candidateSelection, draftPermissions]);
-  const modalUsers = useMemo(() => {
-    const query = candidateSearch.trim().toLowerCase();
-    const visibleIds = new Set(visibleUsers.map(getRecordId));
-    const sourceUsers = users.filter((user) => {
-      const id = getRecordId(user);
-      return visibleIds.has(id) || assignedUserIdSet.has(id);
-    });
-
-    const filtered = !query
-      ? sourceUsers
-      : sourceUsers.filter((user) =>
-          [user?.name, user?.email, user?.jobRole, user?.companyRole]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(query)
-        );
-
-    return [...filtered].sort((left, right) => {
-      const leftSelected = candidateSelection.has(getRecordId(left));
-      const rightSelected = candidateSelection.has(getRecordId(right));
-      if (leftSelected === rightSelected) return 0;
-      return leftSelected ? -1 : 1;
-    });
-  }, [assignedUserIdSet, candidateSearch, candidateSelection, users, visibleUsers]);
+  const pickerFilteredUsers = useMemo(() => {
+    const query = employeePickerSearch.trim().toLowerCase();
+    if (!query) return users;
+    return users.filter((user) =>
+      `${getUserLabel(user)} ${user?.email || ""} ${getUserDisplayRole(user)} ${getUserBranchName(user)}`
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [employeePickerSearch, users]);
 
   const stats = useMemo(() => {
-    const totalPages = pages.length;
-    const totalViewAccess = pages.reduce((sum, page) => sum + getPagePermissionMetric(page).view, 0);
-    const totalEditAccess = pages.reduce((sum, page) => sum + getPagePermissionMetric(page).edit, 0);
-    const totalDeleteAccess = pages.reduce((sum, page) => sum + getPagePermissionMetric(page).delete, 0);
-    const totalApproveAccess = pages.reduce((sum, page) => sum + getPagePermissionMetric(page).approve, 0);
+    const totalPages = workingPages.length;
+    const totalViewAccess = workingPages.reduce((sum, page) => sum + getPagePermissionMetric(page).view, 0);
+    const totalEditAccess = workingPages.reduce((sum, page) => sum + getPagePermissionMetric(page).edit, 0);
+    const totalDeleteAccess = workingPages.reduce((sum, page) => sum + getPagePermissionMetric(page).delete, 0);
+    const totalApproveAccess = workingPages.reduce((sum, page) => sum + getPagePermissionMetric(page).approve, 0);
 
     return [
       { label: "Total Pages", value: totalPages, caption: "Active pages", tone: "violet", icon: ViewColumnOutlined },
@@ -933,392 +1348,356 @@ const PageManagement = () => {
       { label: "Delete Access", value: totalDeleteAccess, caption: "Users with access", tone: "red", icon: DeleteOutline },
       { label: "Approve / Reject", value: totalApproveAccess, caption: "Users with access", tone: "blue", icon: ShieldOutlined },
     ];
-  }, [pages, users.length]);
+  }, [workingPages]);
 
-  const buildDraftPermissionsForTab = (basePermissions, page, tab, nextIds) => {
-    const normalized = normalizeUserIds(nextIds);
-    const base = basePermissions || draftPermissions;
-    if (!page) return base;
-    if (tab === "generate") {
-      return { ...base, generateIds: normalized };
-    }
-    if (tab === "lock") {
-      return { ...base, lockIds: normalized };
-    }
-    if (tab === "unlock") {
-      return { ...base, unlockIds: normalized };
-    }
-    if (tab === "approve") {
-      return { ...base, approverIds: normalized };
-    }
-    if (page.permissionPattern === "approveReject") {
-      if (tab === "delete") return { ...base, deleteIds: normalized };
-      return { ...base, viewIds: normalized };
-    }
-
-    if (tab === "edit") {
-      return { ...base, editIds: normalized };
-    }
-    if (tab === "delete") {
-      return { ...base, deleteIds: normalized };
-    }
-    return { ...base, viewIds: normalized };
+  const resolvePageForEdit = async (page) => {
+    const working = draftPagesByKey[page.pageKey] || page;
+    if (working._detailsLoaded) return working;
+    return ensurePageDetails(working);
   };
 
-  const syncSelectionToActiveTab = (nextIds) => {
-    setDraftPermissions((prev) => buildDraftPermissionsForTab(prev, selectedPage, activeTab, nextIds));
+  const handleToggleUserAction = async (page, userId, actionKey) => {
+    const resolved = await resolvePageForEdit(page);
+    if (!resolved) return;
+    const currentEnabled = getPageUserIdsForAccessType(resolved, actionKey).includes(String(userId));
+    const updated = applyUserToggleToPage(resolved, userId, actionKey, !currentEnabled);
+    setDraftPagesByKey((prev) => ({ ...prev, [updated.pageKey]: updated }));
   };
 
-  const openAddUsersDialog = async (page = selectedPage, tab = activeTab) => {
-    if (!page) return;
-    const detailedPage = await ensurePageDetails(page);
-    await ensureEditorContext();
-    if (!detailedPage) return;
-    applyDraftFromPage(detailedPage);
-
-    const availableTypes = getPageAccessTypeOptions(detailedPage).map((option) => option.value);
-    const resolvedTab = availableTypes.includes(tab) ? tab : availableTypes[0];
-
-    const resolvedActiveIds = getActiveIdsForTab(
-      {
-        ...detailedPage,
-        viewUsers: detailedPage.viewUsers,
-        editUsers: detailedPage.editUsers,
-        deleteUsers: detailedPage.deleteUsers,
-        approvers: detailedPage.approvers,
-        generateUsers: detailedPage.generateUsers,
-        lockUsers: detailedPage.lockUsers,
-        unlockUsers: detailedPage.unlockUsers,
-      },
-      resolvedTab
-    );
-
-    setSelectedPageKey(detailedPage.pageKey);
-    setActiveTab(resolvedTab);
-    setCandidateSelection(new Set(resolvedActiveIds));
-    setCandidateSearch("");
-
-    const nextDraftScopes = buildScopeMapByTab(detailedPage.userAccessScopes);
-    const scopeKey = ["edit", "approve", "delete", "generate", "lock", "unlock"].includes(resolvedTab) ? resolvedTab : "view";
-    const existingScopes = nextDraftScopes[scopeKey] || {};
-    const nextCandidateScopes = {};
-
-    resolvedActiveIds.forEach((userId) => {
-      nextCandidateScopes[userId] = existingScopes[userId] || DEFAULT_SCOPE;
-    });
-
-    setCandidateUserScopes(nextCandidateScopes);
-    setAddUsersOpen(true);
+  const handleUpdateUserScope = async (page, userId, field, value) => {
+    const resolved = await resolvePageForEdit(page);
+    if (!resolved) return;
+    const updated = applyUserScopeUpdateToPage(resolved, userId, field, value, branches, departments);
+    setDraftPagesByKey((prev) => ({ ...prev, [updated.pageKey]: updated }));
   };
 
-  const toggleCandidateSelection = (userId) => {
-    const normalizedId = getRecordId(userId);
-    setCandidateSelection((prev) => {
-      const next = new Set(prev);
-      const scopeKey = getActiveScopeKey();
-      const baseScope = normalizeScopeValue(draftScopes[scopeKey] || DEFAULT_SCOPE);
+  const handleEnableAllViewForEmployee = async () => {
+    if (!selectedEmployee) return;
+    const empId = getRecordId(selectedEmployee);
+    const empBranchId = getRecordId(selectedEmployee?.branch) || getRecordId(selectedEmployee?.branchDetails);
+    const updates = {};
 
-      if (next.has(normalizedId)) {
-        next.delete(normalizedId);
-        setCandidateUserScopes((scopePrev) => {
-          const copy = { ...scopePrev };
-          delete copy[normalizedId];
-          return copy;
-        });
+    for (const page of visiblePages) {
+      const resolved = await resolvePageForEdit(page);
+      if (!resolved) continue;
+      if (getPageUserIdsForAccessType(resolved, "view").includes(empId)) continue;
+      let nextPage = applyUserToggleToPage(resolved, empId, "view", true);
+      if (empBranchId && branches.some((b) => getRecordId(b) === empBranchId)) {
+        nextPage = applyUserScopeUpdateToPage(nextPage, empId, "branchIds", empBranchId, branches, departments);
+      }
+      updates[nextPage.pageKey] = nextPage;
+    }
+
+    if (Object.keys(updates).length) {
+      setDraftPagesByKey((prev) => ({ ...prev, ...updates }));
+    }
+  };
+
+  const handleToggleEmployeeBranch = (user, branchId) => {
+    const uid = getRecordId(user);
+    if (!uid || !branchId) return;
+
+    const originalIds = getUserAssignedBranchIds(user);
+    const currentIds = draftAssignedBranchesByUserId[uid] || originalIds;
+    const isSelected = currentIds.includes(branchId);
+
+    if (isSelected && currentIds.length <= 1) {
+      setMessage({ type: "error", text: "Employee must stay assigned to at least one branch." });
+      return;
+    }
+
+    const nextIds = isSelected
+      ? currentIds.filter((id) => id !== branchId)
+      : [...currentIds, branchId];
+
+    setDraftAssignedBranchesByUserId((prev) => {
+      const next = { ...prev };
+      if (areBranchIdListsEqual(nextIds, originalIds)) {
+        delete next[uid];
       } else {
-        next.add(normalizedId);
-        setCandidateUserScopes((scopePrev) => ({
-          ...scopePrev,
-          [normalizedId]: scopePrev[normalizedId] || baseScope,
-        }));
+        next[uid] = nextIds;
       }
       return next;
     });
   };
 
-  const confirmCandidateSelection = () => {
-    const scopeKey = getActiveScopeKey();
-    const selectedIds = [...candidateSelection];
-    const nextUserScopes = {
-      ...draftUserScopes,
-      [scopeKey]: Object.fromEntries(
-        selectedIds.map((userId) => [
-          userId,
-          normalizeScopeValue(candidateUserScopes[userId] || DEFAULT_SCOPE),
-        ])
-      ),
-    };
-
-    const nextPermissions = buildDraftPermissionsForTab(draftPermissions, selectedPage, activeTab, selectedIds);
-
-    if (scopeKey !== "view") {
-      const currentViewScopes = { ...(nextUserScopes["view"] || {}) };
-      selectedIds.forEach((userId) => {
-        if (!currentViewScopes[userId] || scopeKey === "edit") {
-          currentViewScopes[userId] = normalizeScopeValue(candidateUserScopes[userId] || DEFAULT_SCOPE);
-        }
-      });
-      nextUserScopes["view"] = currentViewScopes;
-      nextPermissions.viewIds = normalizeUserIds([...nextPermissions.viewIds, ...selectedIds]);
-    } else {
-      const nonViewGrantIds = normalizeUserIds([
-        ...nextPermissions.editIds,
-        ...nextPermissions.approverIds,
-        ...nextPermissions.deleteIds,
-        ...nextPermissions.generateIds,
-        ...nextPermissions.lockIds,
-        ...nextPermissions.unlockIds,
-      ]);
-      nextPermissions.viewIds = normalizeUserIds([...nextPermissions.viewIds, ...nonViewGrantIds]);
-    }
-
-    setDraftUserScopes(nextUserScopes);
-    setDraftPermissions(nextPermissions);
-    setAddUsersOpen(false);
-    void savePermissions({ page: selectedPage, permissions: nextPermissions, userScopes: nextUserScopes });
-  };
-
-  const toggleCandidateUserScopeSelection = (userId, field, value) => {
-    const normalizedId = getRecordId(userId);
-    setCandidateUserScopes((prev) => {
-      const current = normalizeScopeValue(prev[normalizedId] || DEFAULT_SCOPE);
-      const currentValues = normalizeScopeIds(current[field] || ["all"]);
-      let nextValues;
-
-      if (value === "all") {
-        nextValues = ["all"];
-      } else {
-        const next = new Set(currentValues.filter((item) => item !== "all"));
-        if (next.has(value)) next.delete(value);
-        else next.add(value);
-        nextValues = [...next];
-        if (!nextValues.length) nextValues = ["all"];
-      }
-
-      const nextScope = {
-        ...current,
-        [field]: nextValues,
-      };
-
-      if (field === "branchIds" && !nextValues.includes("all")) {
-        const availableDepartmentIds = new Set(
-          getDepartmentsForScopeBranches(nextScope, departments, branches).map(getRecordId).filter(Boolean)
-        );
-        const currentDepartmentIds = normalizeScopeIds(nextScope.departmentIds || ["all"]);
-        if (!currentDepartmentIds.includes("all")) {
-          const filteredDepartmentIds = currentDepartmentIds.filter((departmentId) => availableDepartmentIds.has(departmentId));
-          nextScope.departmentIds = filteredDepartmentIds.length ? filteredDepartmentIds : ["all"];
-        }
-      }
-
-      return {
-        ...prev,
-        [normalizedId]: nextScope,
-      };
+  const handleResetEmployeeBranches = (userId) => {
+    const uid = String(userId || "").trim();
+    if (!uid) return;
+    setDraftAssignedBranchesByUserId((prev) => {
+      const next = { ...prev };
+      delete next[uid];
+      return next;
     });
   };
 
-  const draftPermissionsFromPage = (page) => ({
-    viewIds: normalizeUserIds(page?.viewUsers),
-    editIds: normalizeUserIds(page?.editUsers),
-    deleteIds: normalizeUserIds(page?.deleteUsers),
-    approverIds: normalizeUserIds(page?.approvers),
-    generateIds: normalizeUserIds(page?.generateUsers),
-    lockIds: normalizeUserIds(page?.lockUsers),
-    unlockIds: normalizeUserIds(page?.unlockUsers),
-  });
+  const saveBranchAssignmentsForUsers = async (targetUserIds = []) => {
+    const savedUsers = [];
+    for (const uid of targetUserIds) {
+      const selectedBranchIds = normalizeUserIds(draftAssignedBranchesByUserId[uid]);
+      if (!selectedBranchIds.length) continue;
 
-  const savePermissions = async (options = {}) => {
-    const pageToSave = options.page || selectedPage;
-    if (!pageToSave || saving) return;
+      const targetUser = usersById.get(uid);
+      const currentPrimaryBranchId = getUserPrimaryBranchId(targetUser);
+      const primaryBranchId = selectedBranchIds.includes(currentPrimaryBranchId)
+        ? currentPrimaryBranchId
+        : selectedBranchIds[0];
+      const primaryBranch = branchById.get(primaryBranchId);
+      const assignedBranches = [
+        primaryBranchId,
+        ...selectedBranchIds.filter((branchId) => branchId !== primaryBranchId),
+      ];
+
+      const res = await axios.put(`/users/admin-update/${uid}`, {
+        branch: primaryBranchId,
+        branchCode: primaryBranch?.branchCode || "",
+        assignedBranches,
+      });
+
+      if (res.data?.success === false) {
+        throw new Error(res.data?.error || res.data?.message || "Failed to update branch assignment.");
+      }
+
+      const apiUser = res.data?.message?.user || res.data?.user || res.data?.data?.user || null;
+      const hydratedUser = apiUser
+        ? apiUser
+        : {
+            ...(targetUser || { _id: uid }),
+            branch: primaryBranch || { _id: primaryBranchId },
+            branchCode: primaryBranch?.branchCode || "",
+            assignedBranches: assignedBranches.map((id) => branchById.get(id) || { _id: id }),
+          };
+      savedUsers.push({ uid, user: hydratedUser });
+    }
+
+    if (savedUsers.length) {
+      const updatedMap = new Map(savedUsers.map((entry) => [entry.uid, entry.user]));
+      setUsers((prev) =>
+        prev.map((item) => {
+          const itemId = getRecordId(item);
+          return updatedMap.has(itemId) ? { ...item, ...updatedMap.get(itemId) } : item;
+        })
+      );
+      setDraftAssignedBranchesByUserId((prev) => {
+        const next = { ...prev };
+        savedUsers.forEach((entry) => delete next[entry.uid]);
+        return next;
+      });
+      invalidateGetCache("/users");
+      invalidateGetCache("/page-permissions");
+    }
+
+    return savedUsers;
+  };
+
+  const handleSaveUserBranches = async (userId) => {
+    const uid = String(userId || "").trim();
+    if (!uid || !draftAssignedBranchesByUserId[uid] || saving) return;
+
     setSaving(true);
     setMessage(null);
-
     try {
-      let workingPage = pageToSave;
-      let workingPermissions = options.permissions || draftPermissions;
-      let workingUserScopes = options.userScopes || draftUserScopes;
-
-      if (!workingPage._detailsLoaded) {
-        const detailedPage = await ensurePageDetails(workingPage);
-        if (!detailedPage) throw new Error("Page details could not be loaded.");
-        workingPage = detailedPage;
-        if (!options.permissions) workingPermissions = draftPermissionsFromPage(detailedPage);
-        if (!options.userScopes) workingUserScopes = buildScopeMapByTab(detailedPage.userAccessScopes);
-        applyDraftFromPage(detailedPage);
-      }
-
-      const toScopeEntries = (accessType, ids) => {
-        const scopeKey = accessType === "approve" ? "approve" : accessType;
-        const scopeMap = workingUserScopes[scopeKey] || {};
-        const fallbackScope = normalizeScopeValue(draftScopes[scopeKey] || DEFAULT_SCOPE);
-
-        return normalizeUserIds(ids).map((id) => {
-          const scope = normalizeScopeValue(scopeMap[id] || fallbackScope);
-          return {
-            user: id,
-            accessType,
-            branchIds: scope.branchIds,
-            departmentIds: scope.departmentIds,
-          };
-        });
-      };
-
-      const payload = {
-        viewUserIds: workingPermissions.viewIds,
-        editUserIds: workingPermissions.editIds,
-        deleteUserIds: workingPermissions.deleteIds,
-        approverIds: workingPermissions.approverIds,
-        generateUserIds: workingPermissions.generateIds,
-        lockUserIds: workingPermissions.lockIds,
-        unlockUserIds: workingPermissions.unlockIds,
-        userAccessScopes: [
-          ...toScopeEntries("view", workingPermissions.viewIds),
-          ...toScopeEntries("edit", workingPermissions.editIds),
-          ...toScopeEntries("delete", workingPermissions.deleteIds),
-          ...toScopeEntries("approve", workingPermissions.approverIds),
-          ...toScopeEntries("generate", workingPermissions.generateIds),
-          ...toScopeEntries("lock", workingPermissions.lockIds),
-          ...toScopeEntries("unlock", workingPermissions.unlockIds),
-        ],
-      };
-
-      const hubPages = getHubPages(workingPage);
-      const otherHubPages = (hubPages || []).filter((page) => page.pageKey !== workingPage.pageKey);
-
-      const res = await axios.put(`/page-permissions/${workingPage.pageKey}`, payload);
-      const updatedPage = normalizePage({ ...(res.data?.page || workingPage), _detailsLoaded: true });
-      const updatedPages = [updatedPage];
-
-      for (const hubPage of otherHubPages) {
-        const hubRes = await axios.put(`/page-permissions/${hubPage.pageKey}`, payload);
-        updatedPages.push(normalizePage({ ...(hubRes.data?.page || hubPage), _detailsLoaded: true }));
-      }
-
-      invalidateGetCache("/page-permissions");
-      updatedPages.forEach((page) => invalidatePagePermissionCache(page.path));
-      window.dispatchEvent(new Event("ciis:page-permissions-refresh"));
-
-      const updatedByKey = new Map(updatedPages.map((page) => [page.pageKey, page]));
-      setPages((prev) =>
-        prev.map((page) => (updatedByKey.has(page.pageKey) ? { ...page, ...updatedByKey.get(page.pageKey) } : page))
-      );
-      setDraftUserScopes(buildScopeMapByTab(updatedPage.userAccessScopes));
-      setSelectedPageKey(updatedPage.pageKey);
-      setMessage({
-        type: "success",
-        text: otherHubPages.length
-          ? `Permissions saved for all ${updatedPages.length} pages of ${getDisplayName(workingPage)}.`
-          : "Page permissions saved successfully.",
-      });
+      const savedList = await saveBranchAssignmentsForUsers([uid]);
+      const targetName = getUserLabel(savedList[0]?.user || usersById.get(uid));
+      setOpenScopePopover("");
+      setMessage({ type: "success", text: `Branch assignments saved for ${targetName}.` });
     } catch (error) {
-      console.error("Failed to save page permissions:", error);
-      setMessage({ type: "error", text: error.response?.data?.error || "Unable to save page permissions." });
+      console.error("Failed to save branch assignment:", error);
+      setMessage({
+        type: "error",
+        text: error.response?.data?.error || error.response?.data?.message || error.message || "Unable to update branch assignment.",
+      });
     } finally {
       setSaving(false);
     }
   };
 
-  const summaryPage = useMemo(
-    () => pages.find((page) => page.pageKey === summaryModal.pageKey) || null,
-    [pages, summaryModal.pageKey]
-  );
+  const saveSinglePageToServer = async (pageToSave) => {
+    const payload = buildSavePayloadFromPage(pageToSave);
+    const hubPages = getHubPages(pageToSave);
+    const otherHubPages = (hubPages || []).filter((item) => item.pageKey !== pageToSave.pageKey);
 
-  const summaryAccessTypeLabel = getAccessTypeLabel(summaryModal.accessType, summaryPage);
-  const summaryPageAccessTypeOptions = getPageAccessTypeOptions(summaryPage);
-  const summaryAccessTypeIds = getPageUserIdsForAccessType(summaryPage, summaryModal.accessType);
-  const summaryUserScopeMap = useMemo(
-    () => buildScopeMapByTab(summaryPage?.userAccessScopes || []),
-    [summaryPage]
-  );
-  const summaryUserRows = useMemo(
-    () =>
-      summaryAccessTypeIds.map((userId) => {
-        const user = usersById.get(userId) || null;
-        const scopeKey = summaryModal.accessType === "approve" ? "approve" : summaryModal.accessType;
-        const scope = normalizeScopeValue(summaryUserScopeMap[scopeKey]?.[userId] || DEFAULT_SCOPE);
-        return { id: userId, user, scope };
-      }).filter(({ user }) => isCompanyEmployeeUser(user)),
-    [summaryAccessTypeIds, summaryModal.accessType, summaryUserScopeMap, usersById]
-  );
+    const res = await axios.put(`/page-permissions/${pageToSave.pageKey}`, payload);
+    const updatedPage = normalizePage({ ...(res.data?.page || pageToSave), _detailsLoaded: true });
+    const updatedPages = [updatedPage];
 
-  const openPermissionSummaryDialog = async (page, accessType) => {
-    if (!page) return;
-    const detailedPage = await ensurePageDetails(page);
-    await ensureEditorContext();
-    if (!detailedPage) return;
-    applyDraftFromPage(detailedPage);
-    const availableTypes = getPageAccessTypeOptions(detailedPage).map((option) => option.value);
-    const resolvedAccessType = availableTypes.includes(accessType) ? accessType : availableTypes[0];
-    setSelectedPageKey(detailedPage.pageKey);
-    setSummaryModal({
-      open: true,
-      pageKey: detailedPage.pageKey,
-      accessType: resolvedAccessType,
-    });
+    for (const hubPage of otherHubPages) {
+      const hubRes = await axios.put(`/page-permissions/${hubPage.pageKey}`, payload);
+      updatedPages.push(normalizePage({ ...(hubRes.data?.page || hubPage), _detailsLoaded: true }));
+    }
+    return updatedPages;
   };
 
-  const closePermissionSummaryDialog = () => {
-    setSummaryModal({
-      open: false,
-      pageKey: "",
-      accessType: "view",
-    });
+  const handleSavePages = async (targetKeys = null) => {
+    const isScopedSave = Array.isArray(targetKeys) && targetKeys.length > 0;
+    const keysToSave = isScopedSave
+      ? targetKeys.filter((key) => Boolean(draftPagesByKey[key]))
+      : dirtyPageKeys;
+    const branchUsersToSave = isScopedSave ? [] : dirtyBranchUserIds;
+
+    if ((!keysToSave.length && !branchUsersToSave.length) || saving) {
+      if (!keysToSave.length && !branchUsersToSave.length) {
+        setMessage({ type: "success", text: "All permissions and branch assignments are already up to date." });
+      }
+      return;
+    }
+
+    setSaving(true);
+    setMessage(null);
+    try {
+      const allUpdated = [];
+      for (const key of keysToSave) {
+        const draftPage = draftPagesByKey[key];
+        if (!draftPage) continue;
+        const savedList = await saveSinglePageToServer(draftPage);
+        allUpdated.push(...savedList);
+      }
+
+      if (allUpdated.length) {
+        invalidateGetCache("/page-permissions");
+        allUpdated.forEach((page) => invalidatePagePermissionCache(page.path));
+        window.dispatchEvent(new Event("ciis:page-permissions-refresh"));
+
+        const updatedByKey = new Map(allUpdated.map((page) => [page.pageKey, page]));
+        setPages((prev) =>
+          prev.map((page) => (updatedByKey.has(page.pageKey) ? { ...page, ...updatedByKey.get(page.pageKey) } : page))
+        );
+        setDraftPagesByKey((prev) => {
+          const next = { ...prev };
+          keysToSave.forEach((key) => delete next[key]);
+          return next;
+        });
+      }
+
+      const savedBranches = branchUsersToSave.length
+        ? await saveBranchAssignmentsForUsers(branchUsersToSave)
+        : [];
+
+      const updatedByKey = new Map(allUpdated.map((page) => [page.pageKey, page]));
+      if (keysToSave.length && savedBranches.length) {
+        setMessage({
+          type: "success",
+          text: `Saved ${keysToSave.length} page(s) and branch assignments for ${savedBranches.length} employee(s).`,
+        });
+      } else if (keysToSave.length) {
+        setMessage({
+          type: "success",
+          text: keysToSave.length === 1
+            ? `Permissions saved for ${getDisplayName(updatedByKey.get(keysToSave[0]) || draftPagesByKey[keysToSave[0]])}.`
+            : `Saved permissions for ${keysToSave.length} pages successfully.`,
+        });
+      } else if (savedBranches.length) {
+        setMessage({
+          type: "success",
+          text: savedBranches.length === 1
+            ? `Branch assignments saved for ${getUserLabel(savedBranches[0]?.user)}.`
+            : `Saved branch assignments for ${savedBranches.length} employees.`,
+        });
+      }
+    } catch (error) {
+      console.error("Failed to save changes:", error);
+      setMessage({
+        type: "error",
+        text: error.response?.data?.error || error.response?.data?.message || error.message || "Unable to save changes.",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const switchAccessType = (nextAccessType) => {
-    const page = selectedPage;
-    if (!page) return;
-
-    const availableTypes = getPageAccessTypeOptions(page).map((option) => option.value);
-    const resolved = availableTypes.includes(nextAccessType) ? nextAccessType : availableTypes[0];
-
-    const resolvedActiveIds = getActiveIdsForTab(
-      {
-        ...page,
-        viewUsers: draftPermissions.viewIds,
-        editUsers: draftPermissions.editIds,
-        deleteUsers: draftPermissions.deleteIds,
-        approvers: draftPermissions.approverIds,
-        generateUsers: draftPermissions.generateIds,
-        lockUsers: draftPermissions.lockIds,
-        unlockUsers: draftPermissions.unlockIds,
-      },
-      resolved
-    );
-
-    setActiveTab(resolved);
-    setCandidateSelection(new Set(resolvedActiveIds));
-    setCandidateSearch("");
-
-    const scopeKey = ["edit", "approve", "delete", "generate", "lock", "unlock"].includes(resolved) ? resolved : "view";
-    const existingScopes = draftUserScopes[scopeKey] || {};
-    const nextCandidateScopes = {};
-
-    resolvedActiveIds.forEach((userId) => {
-      nextCandidateScopes[userId] = existingScopes[userId] || normalizeScopeValue(draftScopes[scopeKey] || DEFAULT_SCOPE);
-    });
-
-    setCandidateUserScopes(nextCandidateScopes);
+  const handleDiscardChanges = (targetKey = null) => {
+    if (targetKey) {
+      setDraftPagesByKey((prev) => {
+        const next = { ...prev };
+        delete next[targetKey];
+        return next;
+      });
+      return;
+    }
+    setDraftPagesByKey({});
+    setDraftAssignedBranchesByUserId({});
+    setMessage(null);
   };
+
+  const selectedEmployeeIdStr = getRecordId(selectedEmployee);
+  const employeeGrantedCount = useMemo(() => {
+    if (!selectedEmployeeIdStr) return 0;
+    return visiblePages.filter((page) =>
+      getPageAccessTypeOptions(page).some((opt) =>
+        getPageUserIdsForAccessType(page, opt.value).includes(selectedEmployeeIdStr)
+      )
+    ).length;
+  }, [selectedEmployeeIdStr, visiblePages]);
 
   if (loading) return <CIISLoader />;
+
+  const selectedPageIsDirty = Boolean(selectedPage && draftPagesByKey[selectedPage.pageKey]);
+  const employeeCoveragePct = visiblePages.length ? Math.round((employeeGrantedCount / visiblePages.length) * 100) : 0;
 
   return (
     <div className="pm-page">
       <div className="pm-shell">
-        <div className="pm-topbar">
-          <div>
-            <h1 className="pm-title">Page Management</h1>
-            <p className="pm-subtitle">
-              Configure page-level permissions and control access for your organization.
-            </p>
+        <header className="pm-hero-bar">
+          <div className="pm-hero-brand">
+            <div className="pm-hero-shield">
+              <ShieldOutlined />
+            </div>
+            <div>
+              <div className="pm-title-row">
+                <h1 className="pm-title">Page Management</h1>
+                <span className="pm-sync-pill">
+                  <span className="pm-sync-dot" />
+                  Synced with Sidebar Config
+                </span>
+              </div>
+              <p className="pm-subtitle">
+                Configure page-level permissions, outer user toggles &amp; branch/department scopes without popups.
+              </p>
+            </div>
           </div>
-        </div>
+
+          <div className="pm-hero-actions">
+            <div className="pm-mode-switcher" role="tablist" aria-label="Page management view mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "pages"}
+                className={`pm-mode-btn ${viewMode === "pages" ? "is-active" : ""}`}
+                onClick={() => setViewMode("pages")}
+              >
+                Pages View
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "employee"}
+                className={`pm-mode-btn ${viewMode === "employee" ? "is-active" : ""}`}
+                onClick={() => setViewMode("employee")}
+              >
+                By Employee
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="pm-primary-btn"
+              onClick={() => handleSavePages()}
+              disabled={saving || !totalDirtyCount}
+            >
+              {saving ? "Saving..." : "Save Changes"}
+              {totalDirtyCount > 0 && (
+                <span className="pm-btn-badge">{totalDirtyCount}</span>
+              )}
+            </button>
+          </div>
+        </header>
 
         {message && (
           <div className={`pm-message pm-message-${message.type}`}>
-            {message.text}
+            <span>{message.text}</span>
+            <button type="button" className="pm-msg-close" onClick={() => setMessage(null)} aria-label="Dismiss">
+              <Close />
+            </button>
           </div>
         )}
 
@@ -1346,7 +1725,7 @@ const PageManagement = () => {
               <Search className="pm-search-icon" />
               <input
                 type="search"
-                placeholder="Search pages by name or path..."
+                placeholder="Search pages by name or /ciisUser/ path..."
                 value={pageSearch}
                 onChange={(event) => setPageSearch(event.target.value)}
               />
@@ -1382,7 +1761,7 @@ const PageManagement = () => {
             </div>
 
             <div className="pm-filter-actions">
-              <button type="button" className="pm-primary-btn">
+              <button type="button" className="pm-primary-btn pm-filter-btn">
                 <FilterAltOutlined />
                 Filter
               </button>
@@ -1403,346 +1782,479 @@ const PageManagement = () => {
           </div>
         </section>
 
-        <section className="pm-card pm-table-card">
-          <div className="pm-card-head pm-table-head">
-            <div>
-              <h2>Pages</h2>
-              <p>Click a page to manage its users, scope and permissions.</p>
-            </div>
-            <div className="pm-card-head-actions">
-              <button type="button" className="pm-outline-btn" onClick={savePermissions} disabled={saving || detailLoadingKey || !selectedPage}>
-                {saving ? "Saving..." : detailLoadingKey ? "Loading Details..." : "Save Changes"}
-              </button>
-            </div>
-          </div>
+        {viewMode === "pages" ? (
+          <div className="pm-workbench">
+            <div className="pm-bento-grid">
+              {visiblePages.length ? (
+                visiblePages.map((page) => {
+                  const realPage = page._members ? page._members[0] : page;
+                  const workingRealPage = draftPagesByKey[realPage.pageKey] || realPage;
+                  const Icon = getPageTitleIcon(page.pageKey);
+                  const tone = getPageIconTone(page);
+                  const metrics = getPagePermissionMetric(workingRealPage);
+                  const accessOptions = getPageAccessTypeOptions(workingRealPage);
+                  const isSelected = page._memberIds
+                    ? page._memberIds.includes(selectedPageKey)
+                    : selectedPageKey === page.pageKey;
+                  const isDirty = Boolean(draftPagesByKey[realPage.pageKey]);
+                  const statusLabel = getPageStatusLabel(workingRealPage);
+                  const viewUserIds = normalizeUserIds(workingRealPage.viewUsers);
 
-          <div className="pm-table-wrap pm-table-wrap-wide">
-            <table className="pm-table pm-overview-table">
-              <thead>
-                <tr>
-                  <th>Page</th>
-                  <th>Path & Pattern</th>
-                  <th>Permission Summary</th>
-                  <th>Access Scope</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visiblePages.length ? (
-                  visiblePages.map((page) => {
-                    const realPage = page._members ? page._members[0] : page;
-                    const Icon = getPageTitleIcon(page.pageKey);
-                    const metrics = getPagePermissionMetric(page);
-                    const isSelected = page._memberIds
-                      ? page._memberIds.includes(selectedPageKey)
-                      : selectedPageKey === page.pageKey;
-                    const accessScopeLabel = getPageAccessScopeLabel(page);
-                    const accessOptions = getPageAccessTypeOptions(page);
-                    const primaryAccessType = accessOptions.find((option) => option.value !== "view")?.value || "view";
-                    const primaryAccessLabel = getAccessTypeLabel(primaryAccessType, page);
-                    return (
-                      <tr
-                        key={page.pageKey}
-                        className={isSelected ? "is-selected" : ""}
-                        onClick={() => setSelectedPageKey(page.pageKey)}
-                      >
-                        <td>
-                          <div className="pm-page-cell">
-                            <span className="pm-page-icon pm-page-icon-soft">
-                              <Icon />
-                            </span>
-                            <div>
-                              <strong>
-                                {page._hub ? getHubLabel(page._hub) : page.name}
-                                {page._memberIds && (
-                                  <em className="pm-hub-count">{page.hubPageCount} {page.hubPageCount === 1 ? "page" : "pages"}</em>
-                                )}
-                              </strong>
-                              <span>{page._memberIds ? page._hub.labels.join(" · ") : page.pageKey}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pm-path-stack">
-                            <span>{page.path}</span>
-                            <small className={`pm-pattern-pill pm-pattern-${getPermissionPatternTone(page)}`}>
-                              {getPermissionPatternLabel(page)}
-                            </small>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pm-permission-summary">
-                            {accessOptions.map((option) => {
-                              const AccessIcon = getAccessTypeIcon(option.value);
-                              const scopeSummary = getPageScopeSummaryForAccessType(page, option.value, branches, departments);
-                              return (
-                                <button
-                                  key={option.value}
-                                  type="button"
-                                  className="pm-summary-icon-btn"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    openPermissionSummaryDialog(realPage, option.value);
-                                  }}
-                                >
-                                  <AccessIcon />
-                                  <span>
-                                    <strong>{metrics[option.value] || 0}</strong>
-                                    <small>{option.label}</small>
-                                    {scopeSummary && <em>{scopeSummary}</em>}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`pm-scope-badge pm-scope-${getPageAccessScopeCategory(page)}`}>
-                            {accessScopeLabel}
-                          </span>
-                        </td>
-                        <td>
-                          <span className={`pm-status-pill ${getPageStatusLabel(page).toLowerCase() === "active" ? "is-active" : "is-inactive"}`}>
-                            {getPageStatusLabel(page)}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="pm-row-actions">
-                            <button
-                              type="button"
-                              className="pm-row-action"
-                              aria-label={`Manage ${primaryAccessLabel} for ${page.name}`}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                openAddUsersDialog(realPage, primaryAccessType);
-                              }}
-                            >
-                              <EditOutlined />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={6} className="pm-empty-row">
-                      No pages found for the selected filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-        </section>
-
-      </div>
-
-      {addUsersOpen && (
-        <div className="pm-modal-backdrop" role="presentation" onClick={() => setAddUsersOpen(false)}>
-          <div className="pm-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="pm-modal-header">
-              <div>
-                <h3>Manage Page Access</h3>
-                <p>
-                  {getDisplayName(selectedPage) || "Select a page"} - choose users, scope and access type.
-                  {getHubPages(selectedPage)?.length > 1 && ` Applies to all ${getHubPages(selectedPage).length} pages of this hub.`}
-                </p>
-              </div>
-              <button type="button" className="pm-icon-btn" onClick={() => setAddUsersOpen(false)} aria-label="Close">
-                <Close />
-              </button>
-            </div>
-
-            <div className="pm-access-type-strip">
-              <span className="pm-access-type-label">Access Type</span>
-              <div className="pm-access-type-wrap">
-                {getPageAccessTypeOptions(selectedPage).map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={`pm-access-type-chip ${activeTab === option.value ? "is-active" : ""}`}
-                    onClick={() => switchAccessType(option.value)}
-                    disabled={Boolean(detailLoadingKey)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pm-search-row pm-modal-search">
-              <div className="pm-search">
-                <Search className="pm-search-icon" />
-                <input
-                  type="search"
-                  placeholder="Search users..."
-                  value={candidateSearch}
-                  onChange={(event) => setCandidateSearch(event.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="pm-modal-list">
-              {modalUsers.length ? (
-                modalUsers.map((user) => {
-                  const userId = getRecordId(user);
-                  const checked = candidateSelection.has(userId);
-                  const scope = normalizeScopeValue(candidateUserScopes[userId] || DEFAULT_SCOPE);
-                  const scopeDepartments = getDepartmentsForScopeBranches(scope, departments, branches);
                   return (
-                    <label key={userId} className={`pm-modal-user ${checked ? "is-selected" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleCandidateSelection(user)}
-                      />
-                      <span className="pm-user-badge">{getUserInitials(user)}</span>
-                      <span className="pm-modal-user-meta">
-                        <strong>{getUserLabel(user)}</strong>
-                        {activeUserIdSet.has(userId) && (
-                          <span className="pm-modal-user-tag">Already assigned</span>
-                        )}
-                      </span>
-                      {checked && (
-                        <div className="pm-modal-user-scope" onClick={(event) => event.stopPropagation()}>
-                          <div className="pm-modal-user-scope-head">
-                            <strong>Scope</strong>
-                            <span>{getScopeSummary(scope, branches, departments)}</span>
-                          </div>
-
-                          <div className="pm-modal-user-scope-grid">
-                            <div className="pm-modal-user-scope-card">
-                              <label>Branches</label>
-                              <div className="pm-scope-chip-wrap">
-                                <button
-                                  type="button"
-                                  className={`pm-scope-chip ${scope.branchIds.includes("all") ? "is-active" : ""}`}
-                                  onClick={() => toggleCandidateUserScopeSelection(userId, "branchIds", "all")}
-                                >
-                                  All Branches
-                                </button>
-                                {branches.map((branch) => {
-                                  const id = getRecordId(branch);
-                                  const selected = scope.branchIds.includes(id);
-                                  return (
-                                    <button
-                                      key={id || branch?.name}
-                                      type="button"
-                                      className={`pm-scope-chip ${selected ? "is-active" : ""}`}
-                                      onClick={() => toggleCandidateUserScopeSelection(userId, "branchIds", id)}
-                                    >
-                                      {branch?.name || branch?.branchCode || "Branch"}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="pm-modal-user-scope-card">
-                              <label>Departments</label>
-                              <div className="pm-scope-chip-wrap">
-                                <button
-                                  type="button"
-                                  className={`pm-scope-chip ${scope.departmentIds.includes("all") ? "is-active" : ""}`}
-                                  onClick={() => toggleCandidateUserScopeSelection(userId, "departmentIds", "all")}
-                                >
-                                  All Departments
-                                </button>
-                                {scopeDepartments.map((department) => {
-                                  const id = getRecordId(department);
-                                  const selected = scope.departmentIds.includes(id);
-                                  return (
-                                    <button
-                                      key={id || department?.name}
-                                      type="button"
-                                      className={`pm-scope-chip ${selected ? "is-active" : ""}`}
-                                      onClick={() => toggleCandidateUserScopeSelection(userId, "departmentIds", id)}
-                                    >
-                                      {department?.name || department?.departmentName || "Department"}
-                                    </button>
-                                  );
-                                })}
-                                {!scopeDepartments.length && (
-                                  <span className="pm-scope-empty">No departments for selected branch.</span>
-                                )}
-                              </div>
-                            </div>
+                    <article
+                      key={page.pageKey}
+                      className={`pm-bento-card ${isSelected ? "is-selected" : ""}`}
+                      onClick={() => {
+                        setSelectedPageKey(realPage.pageKey);
+                        setOpenScopePopover("");
+                      }}
+                    >
+                      <div className="pm-bento-top">
+                        <div className="pm-bento-id">
+                          <span className={`pm-squircle pm-tone-${tone}`}>
+                            <Icon />
+                          </span>
+                          <div className="pm-bento-titles">
+                            <h3>
+                              {page._hub ? getHubLabel(page._hub) : page.name}
+                              {page._memberIds && (
+                                <span className="pm-hub-pill">{page.hubPageCount} pages</span>
+                              )}
+                              {isDirty && <span className="pm-dirty-dot" title="Unsaved edits" />}
+                            </h3>
+                            <span className="pm-bento-path">{page.path}</span>
                           </div>
                         </div>
-                      )}
-                    </label>
+
+                        <span className={`pm-status-dot-pill ${statusLabel === "Active" ? "is-active" : "is-inactive"}`}>
+                          <i />
+                          {statusLabel}
+                        </span>
+                      </div>
+
+                      <div className="pm-bento-metrics">
+                        {accessOptions.slice(0, 4).map((opt) => (
+                          <span key={opt.value} className={`pm-metric-chip pm-chip-${opt.value}`}>
+                            {metrics[opt.value] || 0} {opt.label.split("/")[0].trim()}
+                          </span>
+                        ))}
+                        {accessOptions.length > 4 && (
+                          <span className="pm-metric-chip">+{accessOptions.length - 4} more</span>
+                        )}
+                      </div>
+
+                      <div className="pm-bento-foot">
+                        <div className="pm-avatar-stack">
+                          {viewUserIds.slice(0, 3).map((uid) => {
+                            const u = usersById.get(uid);
+                            return (
+                              <span
+                                key={uid}
+                                className="pm-av-sm"
+                                style={{ background: getAvatarGradient(uid) }}
+                                title={u ? getUserLabel(u) : uid}
+                              >
+                                {u ? getUserInitials(u) : "U"}
+                              </span>
+                            );
+                          })}
+                          <span className="pm-av-count">
+                            {viewUserIds.length > 3
+                              ? `+${viewUserIds.length - 3} users`
+                              : viewUserIds.length
+                                ? `${viewUserIds.length} ${viewUserIds.length === 1 ? "user" : "users"}`
+                                : "No users"}
+                          </span>
+                        </div>
+
+                        <div className="pm-bento-tags">
+                          <span className="pm-scope-tag">{getPageAccessScopeLabel(workingRealPage)}</span>
+                          <span className={`pm-pattern-pill pm-pattern-${getPermissionPatternTone(workingRealPage)}`}>
+                            {getPermissionPatternLabel(workingRealPage)}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
                   );
                 })
               ) : (
-                <div className="pm-empty-row">No available users found.</div>
+                <div className="pm-empty-card">No pages found for the selected filters.</div>
               )}
             </div>
 
-            <div className="pm-modal-footer">
-              <button type="button" className="pm-outline-btn" onClick={() => setAddUsersOpen(false)}>
-                Cancel
-              </button>
-              <button type="button" className="pm-primary-btn" onClick={confirmCandidateSelection} disabled={saving}>
-                {saving ? "Saving..." : "Save Selection"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {summaryModal.open && summaryPage && (
-        <div className="pm-modal-backdrop" role="presentation" onClick={closePermissionSummaryDialog}>
-          <div className="pm-modal pm-summary-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="pm-modal-header">
-              <div>
-                <h3>
-                  {getDisplayName(summaryPage)} - {summaryAccessTypeLabel}
-                </h3>
-                <p>Showing company employees who have been granted this access permission for this page.</p>
-              </div>
-              <button type="button" className="pm-icon-btn" onClick={closePermissionSummaryDialog} aria-label="Close">
-                <Close />
-              </button>
-            </div>
-
-            <div className="pm-summary-switch">
-              {summaryPageAccessTypeOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`pm-summary-switch-btn ${summaryModal.accessType === option.value ? "is-active" : ""}`}
-                  onClick={() => setSummaryModal((prev) => ({ ...prev, accessType: option.value }))}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="pm-summary-list">
-              {summaryUserRows.length ? (
-                summaryUserRows.map(({ id, user, scope }) => (
-                  <div key={id} className="pm-summary-user-row">
-                    <div className="pm-user-cell">
-                      <span className="pm-user-badge">{getUserInitials(user)}</span>
+            <aside className="pm-inspector">
+              {selectedPage ? (
+                <>
+                  <div className="pm-insp-head">
+                    <div className="pm-insp-title-row">
                       <div>
-                        <strong>{getUserLabel(user)}</strong>
+                        <h2>{getDisplayName(selectedPage)}</h2>
+                        <div className="pm-insp-path">
+                          {selectedPage.path} · Live Outer Toggles
+                          {getHubPages(selectedPage)?.length > 1 && ` (${getHubPages(selectedPage).length} hub pages)`}
+                        </div>
                       </div>
+                      <span className={`pm-pattern-pill pm-pattern-${getPermissionPatternTone(selectedPage)}`}>
+                        {getPermissionPatternLabel(selectedPage)}
+                      </span>
                     </div>
-                    <div className="pm-summary-user-meta">
-                      <span className="pm-scope-cell">{getScopeSummary(scope, branches, departments)}</span>
+
+                    <div className="pm-insp-roles">
+                      <span className="pm-insp-roles-label">Sidebar Roles:</span>
+                      {selectedPageRoleNames.length && !isAssetManagementPage ? (
+                        selectedPageRoleNames.map((roleName) => (
+                          <span key={roleName} className="pm-role-pill">{roleName}</span>
+                        ))
+                      ) : (
+                        <span className="pm-role-pill">All Roles</span>
+                      )}
+                      {isRoleScopedPage && (
+                        <label className="pm-show-all-check">
+                          <input
+                            type="checkbox"
+                            checked={showAllRoles}
+                            onChange={(event) => setShowAllRoles(event.target.checked)}
+                          />
+                          Show all
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="pm-insp-search">
+                      <Search />
+                      <input
+                        type="search"
+                        placeholder="Search eligible users..."
+                        value={userSearch}
+                        onChange={(event) => setUserSearch(event.target.value)}
+                      />
                     </div>
                   </div>
-                ))
+
+                  <div className="pm-insp-body" onScroll={() => openScopePopover && setOpenScopePopover("")}>
+                    {detailLoadingKey === selectedPage.pageKey ? (
+                      <div className="pm-empty-row">Loading user permissions...</div>
+                    ) : inspectorUsers.length ? (
+                      inspectorUsers.map((user) => {
+                        const uid = getRecordId(user);
+                        const accessOptions = getPageAccessTypeOptions(selectedPage);
+                        const hasView = getPageUserIdsForAccessType(selectedPage, "view").includes(uid);
+                        const hasAnyAccess = accessOptions.some((opt) =>
+                          getPageUserIdsForAccessType(selectedPage, opt.value).includes(uid)
+                        );
+                        const scope = getUserPageScope(selectedPage, uid);
+
+                        return (
+                          <div key={uid} className={`pm-user-toggle-card ${hasAnyAccess ? "is-granted" : ""}`}>
+                            <div className="pm-utc-top">
+                              <div className="pm-utc-person">
+                                <span className="pm-av-md" style={{ background: getAvatarGradient(uid) }}>
+                                  {getUserInitials(user)}
+                                </span>
+                                <div className="pm-utc-meta">
+                                  <div className="pm-utc-name">
+                                    <strong>{getUserLabel(user)}</strong>
+                                    <span className="pm-utc-role">{getUserDisplayRole(user)}</span>
+                                  </div>
+                                  <span className="pm-utc-sub">
+                                    {getUserBranchName(user)}{user?.email ? ` · ${user.email}` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                              <span className={`pm-grant-status ${hasAnyAccess ? "is-on" : ""}`}>
+                                {hasAnyAccess ? "● Granted" : "No Access"}
+                              </span>
+                            </div>
+
+                            <div className="pm-utc-toggles">
+                              {accessOptions.map((option) => {
+                                const enabled = getPageUserIdsForAccessType(selectedPage, option.value).includes(uid);
+                                return (
+                                  <OuterTogglePill
+                                    key={option.value}
+                                    label={option.label}
+                                    checked={enabled}
+                                    colorClass={getToggleColorClass(option.value)}
+                                    onToggle={() => handleToggleUserAction(selectedPage, uid, option.value)}
+                                  />
+                                );
+                              })}
+                            </div>
+
+                            {hasView && (
+                              <div className="pm-utc-scope">
+                                <span className="pm-scope-label">Scope</span>
+                                <ScopeChipGroup
+                                  popoverKey={`insp:${selectedPage.pageKey}:${uid}`}
+                                  openPopoverKey={openScopePopover}
+                                  setOpenPopoverKey={setOpenScopePopover}
+                                  scope={scope}
+                                  branches={branches}
+                                  departments={departments}
+                                  onToggleScope={(field, value) => handleUpdateUserScope(selectedPage, uid, field, value)}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="pm-empty-row">No eligible users match your search.</div>
+                    )}
+                  </div>
+
+                  <div className="pm-insp-foot">
+                    <span className="pm-insp-hint">Any non-View toggle auto-enables View</span>
+                    <div className="pm-insp-foot-btns">
+                      {selectedPageIsDirty && (
+                        <button
+                          type="button"
+                          className="pm-outline-btn pm-btn-sm"
+                          onClick={() => handleDiscardChanges(selectedPage.pageKey)}
+                          disabled={saving}
+                        >
+                          Discard
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="pm-primary-btn pm-btn-sm"
+                        onClick={() => handleSavePages([selectedPage.pageKey])}
+                        disabled={saving || !selectedPageIsDirty}
+                      >
+                        {saving ? "Saving..." : `Save ${getDisplayName(selectedPage)}`}
+                      </button>
+                    </div>
+                  </div>
+                </>
               ) : (
-                <div className="pm-empty-row">No users assigned for this access type.</div>
+                <div className="pm-empty-row">Select a page card to manage permissions.</div>
+              )}
+            </aside>
+          </div>
+        ) : (
+          <div className="pm-employee-view">
+            <section className="pm-emp-hero">
+              <div className="pm-emp-hero-left">
+                <div
+                  className="pm-av-lg"
+                  style={{ background: getAvatarGradient(selectedEmployeeIdStr || "default") }}
+                >
+                  {selectedEmployee ? getUserInitials(selectedEmployee) : "U"}
+                </div>
+                <div className="pm-emp-meta">
+                  <div className="pm-emp-name-row" ref={pickerRef}>
+                    <h2>{selectedEmployee ? getUserLabel(selectedEmployee) : "Select Employee"}</h2>
+                    {selectedEmployee && (
+                      <span className="pm-emp-role-badge">{getUserDisplayRole(selectedEmployee)}</span>
+                    )}
+                    <button
+                      type="button"
+                      className="pm-switch-emp-btn"
+                      onClick={() => {
+                        setEmployeePickerOpen((prev) => !prev);
+                        setEmployeePickerSearch("");
+                      }}
+                    >
+                      Switch Employee <ChevronDownIcon />
+                    </button>
+
+                    {employeePickerOpen && (
+                      <div className="pm-emp-dropdown">
+                        <div className="pm-emp-dropdown-search">
+                          <Search />
+                          <input
+                            type="search"
+                            placeholder="Search employee..."
+                            value={employeePickerSearch}
+                            onChange={(event) => setEmployeePickerSearch(event.target.value)}
+                            autoFocus
+                          />
+                        </div>
+                        <div className="pm-emp-dropdown-list">
+                          {pickerFilteredUsers.map((u) => {
+                            const uid = getRecordId(u);
+                            const active = uid === selectedEmployeeIdStr;
+                            return (
+                              <button
+                                key={uid}
+                                type="button"
+                                className={`pm-emp-dropdown-item ${active ? "is-active" : ""}`}
+                                onClick={() => {
+                                  setSelectedEmployeeId(uid);
+                                  setEmployeePickerOpen(false);
+                                }}
+                              >
+                                <span className="pm-av-sm" style={{ background: getAvatarGradient(uid), marginLeft: 0 }}>
+                                  {getUserInitials(u)}
+                                </span>
+                                <div className="pm-emp-dropdown-copy">
+                                  <strong>{getUserLabel(u)}</strong>
+                                  <span>{getUserDisplayRole(u)} · {getUserBranchName(u)}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {selectedEmployee && (
+                    <div className="pm-emp-sub-row">
+                      <span className="pm-emp-email">
+                        {selectedEmployee.email || ""}
+                        {selectedEmployee.department?.name ? ` · Dept: ${selectedEmployee.department.name}` : ""}
+                      </span>
+                      <BranchAssignChip
+                        popoverKey={`emp-assign:${selectedEmployeeIdStr}`}
+                        openPopoverKey={openScopePopover}
+                        setOpenPopoverKey={setOpenScopePopover}
+                        user={selectedEmployee}
+                        assignedBranchIds={getUserEffectiveBranchIds(selectedEmployee)}
+                        primaryBranchId={getUserEffectivePrimaryBranchId(selectedEmployee)}
+                        branches={branches}
+                        branchSummaryLabel={getUserBranchesDetailedLabel(selectedEmployee)}
+                        isDirty={Boolean(draftAssignedBranchesByUserId[selectedEmployeeIdStr])}
+                        saving={saving}
+                        onToggleBranch={(branchId) => handleToggleEmployeeBranch(selectedEmployee, branchId)}
+                        onSaveBranches={() => handleSaveUserBranches(selectedEmployeeIdStr)}
+                        onResetBranches={() => handleResetEmployeeBranches(selectedEmployeeIdStr)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="pm-emp-hero-right">
+                <div className="pm-coverage-box">
+                  <div className="pm-coverage-label">
+                    Pages Granted: <strong>{employeeGrantedCount} / {visiblePages.length}</strong>
+                  </div>
+                  <div className="pm-prog-track">
+                    <div className="pm-prog-fill" style={{ width: `${employeeCoveragePct}%` }} />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="pm-outline-btn"
+                  onClick={handleEnableAllViewForEmployee}
+                  disabled={!selectedEmployee || saving}
+                >
+                  Enable All View
+                </button>
+                <button
+                  type="button"
+                  className="pm-primary-btn"
+                  onClick={() => handleSavePages()}
+                  disabled={saving || !totalDirtyCount}
+                >
+                  {saving ? "Saving..." : `Save ${selectedEmployee ? getUserLabel(selectedEmployee).split(" ")[0] : "Employee"}'s Access`}
+                </button>
+              </div>
+            </section>
+
+            <div className="pm-emp-matrix-list" onScroll={() => openScopePopover && setOpenScopePopover("")}>
+              {visiblePages.length ? (
+                visiblePages.map((page) => {
+                  const realPage = page._members ? page._members[0] : page;
+                  const workingPage = draftPagesByKey[realPage.pageKey] || realPage;
+                  const Icon = getPageTitleIcon(page.pageKey);
+                  const tone = getPageIconTone(page);
+                  const accessOptions = getPageAccessTypeOptions(workingPage);
+                  const hasView = getPageUserIdsForAccessType(workingPage, "view").includes(selectedEmployeeIdStr);
+                  const hasAnyAccess = accessOptions.some((opt) =>
+                    getPageUserIdsForAccessType(workingPage, opt.value).includes(selectedEmployeeIdStr)
+                  );
+                  const scope = getUserPageScope(workingPage, selectedEmployeeIdStr);
+                  const isDirty = Boolean(draftPagesByKey[workingPage.pageKey]);
+
+                  return (
+                    <article key={page.pageKey} className={`pm-emp-page-card ${hasAnyAccess ? "is-active" : ""}`}>
+                      <div className="pm-epc-id">
+                        <span className={`pm-squircle pm-tone-${tone}`}>
+                          <Icon />
+                        </span>
+                        <div className="pm-epc-titles">
+                          <div className="pm-epc-name">
+                            <strong>{page._hub ? getHubLabel(page._hub) : page.name}</strong>
+                            {page._memberIds && <span className="pm-hub-pill">{page.hubPageCount} pages</span>}
+                            {isDirty && <span className="pm-dirty-dot" title="Unsaved edits" />}
+                          </div>
+                          <div className="pm-epc-sub">
+                            <span className="pm-bento-path">{page.path}</span>
+                            <span className={`pm-pattern-pill pm-pattern-${getPermissionPatternTone(workingPage)}`}>
+                              {getPermissionPatternLabel(workingPage)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pm-epc-toggles">
+                        {accessOptions.map((option) => {
+                          const enabled = getPageUserIdsForAccessType(workingPage, option.value).includes(selectedEmployeeIdStr);
+                          return (
+                            <OuterTogglePill
+                              key={option.value}
+                              label={option.label}
+                              checked={enabled}
+                              colorClass={getToggleColorClass(option.value)}
+                              onToggle={() => handleToggleUserAction(workingPage, selectedEmployeeIdStr, option.value)}
+                              disabled={!selectedEmployeeIdStr}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <div className="pm-epc-scope">
+                        <ScopeChipGroup
+                          popoverKey={`emp:${workingPage.pageKey}:${selectedEmployeeIdStr}`}
+                          openPopoverKey={openScopePopover}
+                          setOpenPopoverKey={setOpenScopePopover}
+                          scope={scope}
+                          branches={branches}
+                          departments={departments}
+                          onToggleScope={(field, value) => handleUpdateUserScope(workingPage, selectedEmployeeIdStr, field, value)}
+                          disabled={!hasView}
+                        />
+                      </div>
+
+                      <div className="pm-epc-status">
+                        <span className={`pm-status-dot-pill ${hasAnyAccess ? "is-active" : "is-inactive"}`}>
+                          <i />
+                          {hasAnyAccess ? "Active" : "Off"}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })
+              ) : (
+                <div className="pm-empty-card">No pages found for the selected filters.</div>
               )}
             </div>
+
+            {totalDirtyCount > 0 && (
+              <div className="pm-docked-footer">
+                <span className="pm-docked-info">
+                  <strong>
+                    {dirtyPageKeys.length > 0 && `${dirtyPageKeys.length} unsaved ${dirtyPageKeys.length === 1 ? "page" : "pages"}`}
+                    {dirtyPageKeys.length > 0 && dirtyBranchUserIds.length > 0 && " · "}
+                    {dirtyBranchUserIds.length > 0 && `${dirtyBranchUserIds.length} branch ${dirtyBranchUserIds.length === 1 ? "assignment" : "assignments"}`}
+                  </strong>{" "}
+                  · Any non-View toggle auto-enables View
+                </span>
+                <div className="pm-docked-btns">
+                  <button type="button" className="pm-outline-btn" onClick={() => handleDiscardChanges()} disabled={saving}>
+                    Discard
+                  </button>
+                  <button type="button" className="pm-primary-btn" onClick={() => handleSavePages()} disabled={saving}>
+                    {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
